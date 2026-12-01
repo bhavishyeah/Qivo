@@ -80,4 +80,39 @@ describe("UserMenu (profile menu)", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
+
+  it("shows the 'More links' group above the divider before log out", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <UserMenu
+          name="Asha Rao"
+          email="asha@example.com"
+          preference="system"
+          onPreferenceChange={() => {}}
+          onLogout={() => {}}
+          moreLinks={[
+            { id: "more-shared", label: "Shared with me", href: "/shared" },
+            { id: "more-team", label: "Team", href: "/team" },
+            { id: "more-admin", label: "Admin", href: "/admin" },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Profile menu" }));
+    // Each more link is a menuitem linking to its route.
+    expect(screen.getByRole("menuitem", { name: "Shared with me" }).getAttribute("href")).toBe("/shared");
+    expect(screen.getByRole("menuitem", { name: "Team" }).getAttribute("href")).toBe("/team");
+    expect(screen.getByRole("menuitem", { name: "Admin" }).getAttribute("href")).toBe("/admin");
+    // Account settings and log out are still present.
+    expect(screen.getByRole("menuitem", { name: "Account settings" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Log out" })).toBeTruthy();
+    // The more-links group sits above the log-out divider: Shared with me comes
+    // before Log out in DOM order.
+    const items = Array.from(document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'));
+    const sharedIdx = items.findIndex((el) => el.textContent === "Shared with me");
+    const logoutIdx = items.findIndex((el) => el.textContent === "Log out");
+    expect(sharedIdx).toBeGreaterThanOrEqual(0);
+    expect(logoutIdx).toBeGreaterThan(sharedIdx);
+  });
 });

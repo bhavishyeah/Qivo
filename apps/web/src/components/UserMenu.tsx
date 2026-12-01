@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { ThemePreference } from "../lib/colorScheme";
-import PopoverMenu from "./PopoverMenu";
+import PopoverMenu, { type PopoverMenuItem } from "./PopoverMenu";
+
+type MoreLink = { id: string; label: string; href: string };
 
 type UserMenuProps = {
   name: string;
@@ -11,6 +13,13 @@ type UserMenuProps = {
   /** Custom trigger content and class (mobile bottom nav). Defaults to avatar + name. */
   trigger?: ReactNode;
   triggerClassName?: string;
+  /**
+   * Extra top-level navigation links shown as a "More links" group above the
+   * divider before "Log out" (used by the mobile bottom-nav Profile menu, whose
+   * desktop top-nav equivalents are hidden on narrow screens). Omitted/empty on
+   * the desktop instance so its profile menu is unchanged.
+   */
+  moreLinks?: MoreLink[];
 };
 
 export default function UserMenu({
@@ -21,6 +30,7 @@ export default function UserMenu({
   onLogout,
   trigger,
   triggerClassName,
+  moreLinks,
 }: UserMenuProps) {
   const initial = (name.trim()[0] ?? "?").toUpperCase();
   const choice = (id: ThemePreference, label: string) => ({
@@ -29,6 +39,14 @@ export default function UserMenu({
     checked: preference === id,
     onSelect: () => onPreferenceChange(id),
   });
+
+  const moreItems: PopoverMenuItem[] =
+    moreLinks && moreLinks.length > 0
+      ? [
+          { id: "more-links-divider", label: "", divider: true },
+          ...moreLinks.map((link) => ({ id: link.id, label: link.label, href: link.href })),
+        ]
+      : [];
 
   return (
     <PopoverMenu
@@ -59,6 +77,7 @@ export default function UserMenu({
         },
         { id: "settings", label: "Account settings", href: "/settings" },
         { id: "password", label: "Change password", href: "/settings#password" },
+        ...moreItems,
         { id: "divider", label: "", divider: true },
         { id: "logout", label: "Log out", danger: true, onSelect: onLogout },
       ]}

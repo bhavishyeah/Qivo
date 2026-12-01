@@ -17,6 +17,21 @@ const NavIcons = {
 
 type UserInfo = { id: string; name: string; email: string };
 
+/**
+ * Navigation destinations that have a top-nav link on desktop but no slot on
+ * the mobile bottom tab bar. They surface in the mobile profile menu's "More
+ * links" group. Admin mirrors the desktop: the desktop top nav shows the Admin
+ * link to everyone and the route itself is API-gated (FORBIDDEN for non-admins),
+ * so the mobile menu does the same — there is no client-side admin flag today.
+ */
+const MOBILE_MORE_LINKS = [
+  { id: "more-shared", label: "Shared with me", href: "/shared" },
+  { id: "more-team", label: "Team", href: "/team" },
+  { id: "more-audit", label: "Audit", href: "/audit" },
+  { id: "more-events", label: "Events", href: "/events" },
+  { id: "more-admin", label: "Admin", href: "/admin" },
+];
+
 export default function AppLayout({
   user,
   children,
@@ -105,7 +120,7 @@ export default function AppLayout({
       {isEditorRoute ? null : <nav className="app-nav app-root">
         <div className="app-nav-inner">
           <Link to="/dashboard" className="app-nav-brand" aria-label="Qivo">
-            <Logo size="md" />
+            <Logo size="md" iconOnly />
           </Link>
 
           <div className="app-nav-links">
@@ -215,6 +230,7 @@ export default function AppLayout({
           preference={themePref}
           onPreferenceChange={setThemePref}
           onLogout={() => void handleLogout()}
+          moreLinks={MOBILE_MORE_LINKS}
           triggerClassName={`app-bottom-nav-item ${isActive("/settings") ? "active" : ""}`}
           trigger={
             <>
