@@ -3861,7 +3861,7 @@ form {
    accent is set --editor-accent-dark is undefined and consumers fall back
    to --qivo-primary. */
 [data-color-scheme="dark"] .editor-themed {
-  --editor-bg: var(--qivo-page-bg) !important;
+  --editor-bg: var(--editor-bg-dark, var(--qivo-page-bg)) !important;
   --editor-accent: var(--editor-accent-dark) !important;
   --editor-accent-soft: var(--editor-accent-dark) !important;
 }

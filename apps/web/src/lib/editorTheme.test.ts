@@ -6,6 +6,8 @@ import {
   mix,
   normalizeHex,
   readableTextOn,
+  relativeLuminance,
+  tintForDark,
 } from "./editorTheme";
 
 describe("editorTheme", () => {
@@ -51,6 +53,25 @@ describe("editorTheme", () => {
     expect(v["--editor-font"]).toContain("Inter");
   });
 
+  it("derives readable on-background text for dark, mid, light and saturated tints", () => {
+    const cases = ["#0b1f4d", "#6b7280", "#f5f5f4", "#b2fd00", "#ffffff", "#7c3aed", "#dc2626", "#000000"];
+    for (const bg of cases) {
+      const v = buildEditorThemeVars({ background: bg });
+      expect(v["--editor-bg"]).toBe(bg);
+      expect(contrastRatio(v["--editor-on-bg"]!, bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(v["--editor-on-bg-dark"]!, v["--editor-bg-dark"]!)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(buildEditorThemeVars({ background: "#0b1f4d" })["--editor-on-bg"]).toBe("#ffffff");
+    expect(buildEditorThemeVars({ background: "#b2fd00" })["--editor-on-bg"]).toBe("#0f172a");
+  });
+  it("tones saturated backgrounds down for the dark chrome", () => {
+    const lime = tintForDark("#b2fd00");
+    expect(lime).not.toBe("#b2fd00");
+    expect(contrastRatio(lime, "#ffffff")).toBeGreaterThan(contrastRatio("#b2fd00", "#ffffff"));
+    expect(relativeLuminance(lime)).toBeLessThan(0.2);
+    expect(tintForDark("#ffffff")).not.toBe("#ffffff");
+    expect(relativeLuminance(tintForDark("#ffffff"))).toBeLessThan(0.2);
+  });
   it("returns {} for empty or invalid input", () => {
     expect(buildEditorThemeVars({})).toEqual({});
     expect(buildEditorThemeVars({ accent: "", background: "", fontFamily: "" })).toEqual({});

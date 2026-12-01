@@ -24,6 +24,7 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
 const KEEP_OPEN_SELECTOR = [
   ".editor-question", // the card itself (other cards activate themselves on click)
   ".editor-floating-toolbar",
+  ".editor-row-icon-btn", // the section row's + inserts after the open question
   ".editor-card-header", // "+ Add question"
   ".add-question-form",
   ".editor-topnav", // undo / redo / publish

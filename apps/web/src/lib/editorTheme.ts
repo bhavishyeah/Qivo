@@ -75,6 +75,14 @@ export function liftForDark(accent: string, surface: string = DARK_SURFACE): str
   return WHITE;
 }
 
+/** Page base of the dark chrome (--color-bg in dark mode). */
+const DARK_BASE = "#12001a";
+
+/** Tone a form background down for the dark chrome: 25% of the colour over the dark base. */
+export function tintForDark(background: string, base: string = DARK_BASE): string {
+  return mix(base, normalizeHex(background) ?? base, 0.25);
+}
+
 export function buildEditorThemeVars(input: {
   accent?: string;
   background?: string;
@@ -89,7 +97,14 @@ export function buildEditorThemeVars(input: {
     vars["--editor-accent-dark"] = liftForDark(accent);
   }
   const background = normalizeHex(input.background);
-  if (background) vars["--editor-bg"] = background;
+  if (background) {
+    vars["--editor-bg"] = background;
+    // Text that sits directly on the tint (never inside the white panels).
+    vars["--editor-on-bg"] = readableTextOn(background);
+    // Dark chrome: keep a hint of the hue but let the dark base dominate.
+    vars["--editor-bg-dark"] = tintForDark(background);
+    vars["--editor-on-bg-dark"] = readableTextOn(vars["--editor-bg-dark"]);
+  }
   const font = input.fontFamily
     ? resolveTheme({ fontFamily: input.fontFamily }).fontFamily
     : undefined;

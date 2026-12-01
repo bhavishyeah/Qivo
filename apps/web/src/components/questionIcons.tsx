@@ -118,6 +118,29 @@ export function DuplicateIcon(p: IconProps) {
 export function TrashIcon(p: IconProps) {
   return <Svg {...p}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></Svg>;
 }
+export function HomeIcon(p: IconProps) {
+  return <Svg {...p}><path d="M3 11.5 12 4l9 7.5" /><path d="M5.5 10v9a1 1 0 0 0 1 1H10v-5h4v5h3.5a1 1 0 0 0 1-1v-9" /></Svg>;
+}
+export function SaveIcon(p: IconProps) {
+  return <Svg {...p}><path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" /><path d="M8 4v5h7V4M8 20v-6h8v6" /></Svg>;
+}
+/** Image outline with a small plus (add / change cover image). */
+export function ImagePlusIcon(p: IconProps) {
+  return <Svg {...p}><path d="M13 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" /><path d="m4 17 4.5-4.5a1.5 1.5 0 0 1 2.1 0L16 18" /><circle cx="9" cy="8.5" r="1.5" /><path d="M18 3v6M15 6h6" /></Svg>;
+}
+export function BoldIcon(p: IconProps) {
+  return <Svg {...p}><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" /></Svg>;
+}
+export function ItalicIcon(p: IconProps) {
+  return <Svg {...p}><path d="M10 5h8M6 19h8M14.5 5 9.5 19" /></Svg>;
+}
+export function UnderlineIcon(p: IconProps) {
+  return <Svg {...p}><path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" /></Svg>;
+}
+/** "T" with a slash: remove formatting. */
+export function ClearFormatIcon(p: IconProps) {
+  return <Svg {...p}><path d="M5 5h13M11.5 5 9 19M4 20 20 4" /></Svg>;
+}
 export function KebabIcon(p: IconProps) {
   return (
     <Svg {...p}>

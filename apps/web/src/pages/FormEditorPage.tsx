@@ -4,11 +4,13 @@ import {
   useMemo,
   useRef,
   useState,
+  Fragment,
   type CSSProperties,
   type DragEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiRequestError } from "../lib/api";
 import { PIPING_TOKEN_RE } from "../lib/piping";
 import { buildEditorThemeVars } from "../lib/editorTheme";
@@ -44,8 +46,11 @@ import {
   DuplicateIcon,
   EyeIcon,
   GripIcon,
+  HomeIcon,
   ImageIcon,
+  ImagePlusIcon,
   RedoIcon,
+  SaveIcon,
   UndoIcon,
   KebabIcon,
   InviteIcon,
@@ -146,6 +151,7 @@ function toDatetimeLocal(iso: string | null | undefined): string {
 
 export default function FormEditorPage() {
   const { formId } = useParams<{ formId: string }>();
+  const navigate = useNavigate();
 
   const [form, setForm] = useState<FormRecord | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -176,12 +182,6 @@ export default function FormEditorPage() {
   const history = useRef<HistoryEntry[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
   const [redoDepth, setRedoDepth] = useState(0);
-
-  // Add question form
-  const [showAddQuestion, setShowAddQuestion] = useState(false);
-  const [newQuestionType, setNewQuestionType] = useState<QuestionType>("SHORT_TEXT");
-  const [newQuestionLabel, setNewQuestionLabel] = useState("");
-  const [addingQuestion, setAddingQuestion] = useState(false);
 
   // Settings
   const [collectEmail, setCollectEmail] = useState(false);
@@ -568,6 +568,21 @@ export default function FormEditorPage() {
     };
   }, [activeQuestionId, hoveredQuestionId, questions.length, sections.length, loading, activeTab]);
 
+  // Narrow screens: the add toolbar is a fixed bottom bar, so lift the open card's footer above it.
+  useEffect(() => {
+    if (!activeQuestionId || typeof window.matchMedia !== "function" || !window.matchMedia("(max-width: 768px)").matches) return;
+    const frame = requestAnimationFrame(() => {
+      const card = canvasRef.current?.querySelector<HTMLElement>(`[data-question-id="${CSS.escape(activeQuestionId)}"]`);
+      const bar = toolbarRef.current;
+      if (!card || !bar) return;
+      const cardRect = card.getBoundingClientRect();
+      const overlap = cardRect.bottom - bar.getBoundingClientRect().top + 8;
+      const room = Math.max(0, cardRect.top - 60);
+      if (overlap > 0 && room > 0) window.scrollBy({ top: Math.min(overlap, room), behavior: "auto" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeQuestionId]);
+
   // Scroll a freshly inserted question/section into view.
   useEffect(() => {
     const id = pendingScrollId ?? pendingSectionScroll;
@@ -586,8 +601,8 @@ export default function FormEditorPage() {
 
   // ─── Form description (inline, real-time) ─────────────────────────────────
 
-  async function saveDescription(value: string) {
-    if (!formId) return;
+  async function saveDescription(value: string): Promise<boolean> {
+    if (!formId) return true;
     const trimmed = value.trim();
     setSaveStatus("saving");
     try {
@@ -598,9 +613,11 @@ export default function FormEditorPage() {
       setForm((current) => (current ? { ...current, updatedAt: data.form.updatedAt } : current));
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 3000);
+      return true;
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Unable to save description.");
       setSaveStatus("error");
+      return false;
     }
   }
 
@@ -658,7 +675,15 @@ export default function FormEditorPage() {
     }, 1500);
   }
 
-  async function flushAutosaves() {
+  // Flushes run one after another so "Save now" waits for a save already in flight.
+  const flushChain = useRef<Promise<void>>(Promise.resolve());
+  function flushAutosaves(): Promise<void> {
+    const run = flushChain.current.then(flushAutosavesOnce);
+    flushChain.current = run.catch(() => undefined);
+    return run;
+  }
+
+  async function flushAutosavesOnce() {
     if (!formId || pendingSaves.current.size === 0) return;
 
     // Snapshot and clear the queue so edits made during the flush are batched
@@ -686,7 +711,11 @@ export default function FormEditorPage() {
             imageWidth: question.imageUrl ? (question.imageWidth ?? null) : null,
           });
         } catch (err) {
+          // Re-queue the failed question and everything not yet sent, keeping newer edits.
           pendingSaves.current.set(question.id, question);
+          for (const rest of batch.slice(batch.indexOf(question) + 1)) {
+            if (!pendingSaves.current.has(rest.id)) pendingSaves.current.set(rest.id, rest);
+          }
           throw err;
         }
       }
@@ -707,6 +736,48 @@ export default function FormEditorPage() {
     if (pendingSaves.current.size > 0) void flushAutosaves();
     else setSaveStatus((s) => (s === "offline" ? "idle" : s));
   });
+
+  // "Save now": flush the debounced description and question edits immediately.
+  // Resolves true when nothing is left unsaved.
+  const [savingNow, setSavingNow] = useState(false);
+  async function saveNow(opts: { silent?: boolean } = {}): Promise<boolean> {
+    if (!formId) return true;
+    if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+    setSavingNow(true);
+    let ok = true;
+    try {
+      if (descTimer.current) {
+        clearTimeout(descTimer.current);
+        descTimer.current = null;
+        const value = form?.description ?? "";
+        if (value !== descLastSaved.current) ok = await saveDescription(value);
+      }
+      await flushAutosaves();
+      ok = ok && pendingSaves.current.size === 0;
+    } catch {
+      ok = false;
+    } finally {
+      setSavingNow(false);
+    }
+    if (ok) {
+      if (!opts.silent) toast.show("Saved");
+      setError("");
+    } else {
+      toast.show("Could not save your changes. Check your connection and try again.", "error");
+    }
+    return ok;
+  }
+
+  // Home: save first when anything is pending, then leave. A failed save asks before leaving.
+  async function goHome() {
+    const pending =
+      pendingSaves.current.size > 0 || saveTimer.current !== null || descTimer.current !== null || saveStatus === "saving";
+    if (pending) {
+      const ok = await saveNow({ silent: true });
+      if (!ok && !confirm("Leave without saving?")) return;
+    }
+    navigate("/dashboard");
+  }
 
   async function saveTitle(newTitle: string) {
     if (!formId || !newTitle.trim()) return;
@@ -824,31 +895,16 @@ export default function FormEditorPage() {
     }
   }
 
-  async function addEditorQuestion(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!formId || !newQuestionLabel.trim()) return;
-    setAddingQuestion(true);
-    try {
-      const created = await createAfterSelected({
-        label: newQuestionLabel.trim(),
-        type: newQuestionType,
-        required: false,
-        ...(RATING_TYPES.has(newQuestionType) ? { settings: { min: 1, max: 5 } } : {}),
-        ...(isGridType(newQuestionType) ? { settings: defaultSettingsFor(newQuestionType) } : {}),
-        ...(newQuestionType === "LINEAR_SCALE" ? { settings: { min: 1, max: 10, minLabel: "Low", maxLabel: "High" } } : {}),
-        ...(CHOICE_TYPES.has(newQuestionType)
-          ? { options: [{ value: "option_1", label: "Option 1" }] }
-          : {}),
-        ...(newQuestionType === "FILE_UPLOAD" ? { settings: { maxFileSizeMB: 5, allowedFileTypes: ["image/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint"] } } : {}),
-      });
-      if (created) {
-        setNewQuestionLabel("");
-        setNewQuestionType("SHORT_TEXT");
-        setShowAddQuestion(false);
-      }
-    } finally {
-      setAddingQuestion(false);
+  // The + in a section row: insert after the selected question when it belongs to this
+  // section, otherwise append to the end of this section.
+  async function addQuestionFromRow(sectionId?: string) {
+    const active = questions.find((q) => q.id === activeQuestionId);
+    const activeSectionId = active ? (active.sectionId ?? sections[0]?.id) : undefined;
+    if (!sectionId || (active && activeSectionId === sectionId)) {
+      await createAfterSelected({ label: "Untitled question", type: "SHORT_TEXT", required: false });
+      return;
     }
+    await addQuestionToSection(sectionId);
   }
 
   // Toolbar actions: each inserts right after the selected item.
@@ -1658,25 +1714,36 @@ export default function FormEditorPage() {
             e.target.value = "";
           }}
         />
-        <div className={coverImageUrl ? "editor-form-banner has-image" : "editor-form-banner"}>
+        {/* Cover image control: icon only, top-right corner of the card. */}
+        <div className={`editor-form-cover-ctl${coverImageUrl ? " has-image" : ""}`}>
           {coverImageUrl ? (
-            <>
-              <img className="editor-form-banner-img" src={coverImageUrl} alt="Form banner" />
-              <div className="editor-form-banner-actions">
-                <button type="button" className="editor-banner-btn" disabled={uploadingCover} onClick={() => coverInputRef.current?.click()}>
-                  <ImageIcon size={16} /> Change
-                </button>
-                <button type="button" className="editor-banner-btn" disabled={uploadingCover} onClick={() => void removeBanner()}>
-                  <TrashIcon size={16} /> Remove
-                </button>
-              </div>
-            </>
+            <PopoverMenu
+              label="Change cover image"
+              trigger={<ImagePlusIcon size={22} />}
+              triggerClassName="editor-cover-btn"
+              items={[
+                { id: "change", label: "Change image", icon: <ImageIcon size={16} />, onSelect: () => coverInputRef.current?.click(), disabled: uploadingCover },
+                { id: "remove", label: "Remove image", icon: <TrashIcon size={16} />, onSelect: () => void removeBanner(), disabled: uploadingCover, danger: true },
+              ]}
+            />
           ) : (
-            <button type="button" className="editor-banner-add" disabled={uploadingCover} onClick={() => coverInputRef.current?.click()}>
-              <ImageIcon size={16} /> {uploadingCover ? "Uploading..." : "Add image"}
+            <button
+              type="button"
+              className="editor-cover-btn"
+              aria-label="Add cover image"
+              title={uploadingCover ? "Uploading..." : "Add cover image"}
+              disabled={uploadingCover}
+              onClick={() => coverInputRef.current?.click()}
+            >
+              <ImagePlusIcon size={22} />
             </button>
           )}
-          {uploadingCover && coverImageUrl ? <small className="muted">Uploading...</small> : null}
+        </div>
+        <div className={coverImageUrl ? "editor-form-banner has-image" : "editor-form-banner"}>
+          {coverImageUrl ? (
+            <img className="editor-form-banner-img" src={coverImageUrl} alt="Form banner" />
+          ) : null}
+          {uploadingCover ? <small className="muted">Uploading...</small> : null}
           {coverError ? <p className="submit-error" role="alert">{coverError}</p> : null}
         </div>
         <div className="editor-form-header-content">
@@ -1720,48 +1787,12 @@ export default function FormEditorPage() {
 
       {/* ── Questions ── */}
       <section className="editor-questions" aria-label="Questions">
-        <div className="editor-questions-bar">
-          <button className="secondary-button compact" type="button" onClick={() => setShowAddQuestion((v) => !v)}>
-            {showAddQuestion ? "Cancel" : "+ Add question"}
-          </button>
-        </div>
-
-        {/* ── Add question form ── */}
-        {showAddQuestion ? (
-          <form className="add-question-form" onSubmit={addEditorQuestion}>
-            {activeQuestionId && questions.some((q) => q.id === activeQuestionId) ? (
-              <p className="muted" style={{ gridColumn: "1 / -1", margin: 0, fontSize: "0.8rem" }}>
-                Will be added after question {questions.findIndex((q) => q.id === activeQuestionId) + 1}.
-              </p>
-            ) : null}
-            <div>
-              <label htmlFor="new-question-label">Question label</label>
-              <input
-                id="new-question-label"
-                type="text"
-                value={newQuestionLabel}
-                onChange={(e) => setNewQuestionLabel(e.target.value)}
-                placeholder="e.g. What could we improve?"
-                autoFocus
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="new-question-type">Type</label>
-              <Select id="new-question-type" value={newQuestionType} onChange={(v) => setNewQuestionType(v as QuestionType)} options={(Object.keys(QUESTION_TYPE_LABELS) as QuestionType[]).filter((t) => isAnswerable({ type: t })).map((t) => ({ value: t, label: QUESTION_TYPE_LABELS[t] }))} />
-            </div>
-            <div className="add-question-actions">
-              <button className="secondary-button compact" type="submit" disabled={addingQuestion || !newQuestionLabel.trim()}>
-                {addingQuestion ? "Adding..." : "Add"}
-              </button>
-            </div>
-          </form>
-        ) : null}
-
         {questions.length === 0 && sections.length <= 1 ? (
           <div className="empty-state" style={{ textAlign: "center", padding: "32px 0" }}>
-            <p style={{ fontSize: "1.5rem", marginBottom: 8 }}>📝</p>
-            <p className="muted">No questions yet. Click "+ Add question" to start.</p>
+            <p className="muted">No questions yet.</p>
+            <button className="secondary-button compact" type="button" onClick={() => void addQuestionFromRow(sections[0]?.id)} style={{ marginTop: 12 }}>
+              <PlusIcon size={16} /> Add question
+            </button>
           </div>
         ) : (
           <div className="editor-canvas-with-toolbar" ref={canvasRef} onPointerEnter={() => toolbarLeave.cancel()} onPointerLeave={() => toolbarLeave.schedule()}>
@@ -1794,36 +1825,43 @@ export default function FormEditorPage() {
                   const laterSections = sections.slice(sectionIndex + 1);
                   return (
                     <div key={section.id} className="editor-section-group" data-section-id={section.id}>
-                      {showSectionChrome ? (
-                        <div
-                          className="editor-section-header"
-                          style={{ display: "flex", alignItems: "center", gap: 10, margin: "8px 0 12px" }}
-                        >
+                      {/* One straight row: [section name] [+ add question] [trash]. A form with a
+                          single section has no name or trash, only the + (same row layout). */}
+                      <div className={`editor-section-header editor-section-row${showSectionChrome ? "" : " is-single"}`}>
+                        {showSectionChrome ? (
                           <input
                             type="text"
+                            className="editor-section-title-input"
                             defaultValue={section.title}
                             onBlur={(e) => {
                               if (e.target.value.trim() && e.target.value.trim() !== section.title) {
                                 void renameSection(section.id, e.target.value);
                               }
                             }}
-                            style={{
-                              flex: 1, fontWeight: 700, fontSize: "1rem",
-                              border: "none", borderBottom: "2px solid var(--color-border)",
-                              padding: "6px 2px", background: "transparent",
-                            }}
                             aria-label="Section title"
                           />
+                        ) : null}
+                        <button
+                          type="button"
+                          className="editor-row-icon-btn"
+                          aria-label="Add question"
+                          title="Add question"
+                          onClick={() => void addQuestionFromRow(section.id)}
+                        >
+                          <PlusIcon size={22} />
+                        </button>
+                        {showSectionChrome ? (
                           <button
                             type="button"
-                            className="secondary-button compact"
-                            onClick={() => void deleteSectionById(section.id)}
+                            className="editor-row-icon-btn is-danger"
+                            aria-label="Delete section"
                             title="Delete section"
+                            onClick={() => void deleteSectionById(section.id)}
                           >
-                            Delete
+                            <TrashIcon size={20} />
                           </button>
-                        </div>
-                      ) : null}
+                        ) : null}
+                      </div>
 
                       {showSectionChrome ? (
                         <SectionJumpEditor
@@ -1878,16 +1916,6 @@ export default function FormEditorPage() {
                         />
                       ))}
 
-                      {showSectionChrome ? (
-                        <button
-                          type="button"
-                          className="secondary-button compact"
-                          style={{ marginTop: 4 }}
-                          onClick={() => void addQuestionToSection(section.id)}
-                        >
-                          + Question in this section
-                        </button>
-                      ) : null}
                     </div>
                   );
                 });
@@ -1897,22 +1925,35 @@ export default function FormEditorPage() {
             {/* Floating creation toolbar */}
             <div className="editor-floating-toolbar" role="toolbar" aria-orientation="vertical" aria-label="Add to form" ref={toolbarRef} style={{ ["--toolbar-top" as string]: `${toolbarTop}px` }}>
               {([
+                { id: "home", label: "Back to forms", icon: <HomeIcon size={22} />, run: goHome },
+                {
+                  id: "save",
+                  label: "Save now",
+                  icon: savingNow ? <span className="editor-spinner" aria-hidden="true" /> : <SaveIcon size={22} />,
+                  run: () => saveNow(),
+                  disabled: savingNow,
+                  divider: true,
+                },
                 { id: "question", label: "Add question", icon: <PlusIcon size={22} />, run: addToolbarQuestion },
                 { id: "text", label: "Add title and description", icon: <TextBlockIcon size={22} />, run: addTextBlock },
                 { id: "image", label: "Add image", icon: <ImageIcon size={22} />, run: addImageBlock },
                 { id: "section", label: "Add section", icon: <SectionIcon size={22} />, run: addSection },
-              ]).map((action) => (
-                <button
-                  key={action.id}
-                  className="editor-floating-btn"
-                  type="button"
-                  aria-label={action.label}
-                  title={action.label}
-                  data-tooltip={action.label}
-                  onClick={() => void action.run()}
-                >
-                  {action.icon}
-                </button>
+              ] as { id: string; label: string; icon: ReactNode; run: () => unknown; disabled?: boolean; divider?: boolean }[]).map((action) => (
+                <Fragment key={action.id}>
+                  <button
+                    className="editor-floating-btn"
+                    type="button"
+                    aria-label={action.label}
+                    title={action.label}
+                    data-tooltip={action.label}
+                    disabled={action.disabled}
+                    aria-busy={action.id === "save" && savingNow ? true : undefined}
+                    onClick={() => void action.run()}
+                  >
+                    {action.icon}
+                  </button>
+                  {action.divider ? <span className="editor-floating-divider" aria-hidden="true" /> : null}
+                </Fragment>
               ))}
             </div>
           </div>

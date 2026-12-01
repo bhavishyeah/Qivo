@@ -170,3 +170,148 @@ test('the header has labelled undo, redo and preview controls and no bottom tab 
   await expect(page.getByRole('link', { name: 'Preview' })).toBeVisible()
   await expect(page.locator('.app-bottom-nav')).toHaveCount(0)
 })
+test('the header card has an icon-only cover button in its top-right corner', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+
+  const button = page.getByRole('button', { name: 'Add cover image' })
+  await expect(button).toBeVisible()
+  await expect(button).toHaveText('')
+  const cardBox = (await page.locator('.editor-form-header-card').boundingBox())!
+  const box = (await button.boundingBox())!
+  expect(box.width).toBeGreaterThanOrEqual(40)
+  expect(cardBox.x + cardBox.width - (box.x + box.width)).toBeLessThanOrEqual(10)
+  expect(box.y - cardBox.y).toBeLessThanOrEqual(10)
+  const style = await button.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { border: s.borderTopWidth, bg: s.backgroundColor }
+  })
+  expect(style.border).toBe('0px')
+  expect(style.bg).toBe('rgba(0, 0, 0, 0)')
+  // The title starts close to the top of the card (no empty banner row above it).
+  const titleBox = (await page.locator('.editor-form-header-title').boundingBox())!
+  expect(titleBox.y - cardBox.y).toBeLessThan(40)
+})
+
+test('each section row is one line: name, + and trash icon buttons', async ({ page, api }) => {
+  const form = api.addForm({ title: 'Two sections', extraSections: ['Second section'] }, [
+    { label: 'Alpha', type: 'SHORT_TEXT', required: false },
+    { label: 'Beta', type: 'SHORT_TEXT', required: false },
+  ])
+  api.questionsOf(form.id)[1]!.sectionId = 'section_2'
+  await page.goto(`/forms/${form.id}/edit`)
+
+  await expect(page.getByRole('button', { name: 'Add question', exact: true })).toHaveCount(2 + 1)
+  const row = page.locator('.editor-section-row').nth(1)
+  const input = (await row.getByRole('textbox', { name: 'Section title' }).boundingBox())!
+  const plus = (await row.getByRole('button', { name: 'Add question' }).boundingBox())!
+  const trash = (await row.getByRole('button', { name: 'Delete section' }).boundingBox())!
+  expect(plus.width).toBe(40)
+  expect(trash.width).toBe(40)
+  expect(Math.abs(plus.y + plus.height / 2 - (input.y + input.height / 2))).toBeLessThanOrEqual(2)
+  expect(Math.abs(trash.y + trash.height / 2 - (plus.y + plus.height / 2))).toBeLessThanOrEqual(1)
+  expect(plus.x).toBeLessThan(trash.x)
+  await expect(page.getByRole('button', { name: '+ Question in this section' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '+ Add question' })).toHaveCount(0)
+
+  // No selected question: the + appends to the end of THIS section.
+  await row.getByRole('button', { name: 'Add question' }).click()
+  await expect.poll(() => api.callsTo('POST', /\/questions$/).at(-1)?.body).toMatchObject({ sectionId: 'section_2' })
+})
+
+test('the + in a section row inserts after the selected question of that section', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+
+  await card(page, 'First question').click()
+  await page.locator('.editor-section-row').first().getByRole('button', { name: 'Add question' }).click()
+
+  await expect
+    .poll(() => api.questionsOf(form.id).map((q) => q.label))
+    .toEqual(['First question', 'Untitled question', 'Second question', 'Third question'])
+})
+
+test('the floating toolbar starts with Home and Save now', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+
+  await expect(toolbar(page).getByRole('button')).toHaveCount(6)
+  const names = await toolbar(page).getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
+  expect(names).toEqual([
+    'Back to forms',
+    'Save now',
+    'Add question',
+    'Add title and description',
+    'Add image',
+    'Add section',
+  ])
+})
+
+test('Save now flushes pending edits at once and confirms with a toast', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  await card(page, 'First question').click()
+  await page.getByRole('textbox', { name: 'Question title' }).fill('Renamed question')
+
+  await toolbar(page).getByRole('button', { name: 'Save now' }).click()
+
+  await expect(page.locator('.toast', { hasText: 'Saved' })).toBeVisible()
+  expect(api.callsTo('PATCH', /\/questions\/[^/]+$/).at(-1)?.body).toMatchObject({ label: 'Renamed question' })
+})
+
+test('Home saves pending edits first, then returns to the dashboard', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  await card(page, 'First question').click()
+  await page.getByRole('textbox', { name: 'Question title' }).fill('Saved before leaving')
+
+  await toolbar(page).getByRole('button', { name: 'Back to forms' }).click()
+
+  await expect(page).toHaveURL(/\/dashboard$/)
+  expect(api.callsTo('PATCH', /\/questions\/[^/]+$/).at(-1)?.body).toMatchObject({ label: 'Saved before leaving' })
+})
+
+test('Home asks before leaving when the save fails', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  await card(page, 'First question').click()
+  await page.getByRole('textbox', { name: 'Question title' }).fill('Unsaved')
+  await page.route('**/api/forms/*/questions/*', (route) =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({ success: false, error: { code: 'SERVER', message: 'Boom' } }),
+        })
+      : route.fallback(),
+  )
+  const dialogs: string[] = []
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message())
+    void dialog.dismiss()
+  })
+
+  await toolbar(page).getByRole('button', { name: 'Back to forms' }).click()
+
+  await expect.poll(() => dialogs).toEqual(['Leave without saving?'])
+  await expect(page).toHaveURL(/\/edit$/)
+  await expect(page.locator('.toast.toast-error')).toBeVisible()
+})
+
+test('on a phone the toolbar is a bottom bar that stays clear of the open card footer', async ({ page, api }) => {
+  await page.setViewportSize({ width: 375, height: 700 })
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  await card(page, 'Third question').click()
+
+  const bar = (await toolbar(page).boundingBox())!
+  expect(bar.x).toBeGreaterThanOrEqual(0)
+  expect(bar.x + bar.width).toBeLessThanOrEqual(375)
+  await expect(toolbar(page).getByRole('button')).toHaveCount(6)
+  await expect.poll(async () => {
+    const footer = (await page.locator('article.active-card .editor-question-footer').boundingBox())!
+    const current = (await toolbar(page).boundingBox())!
+    return footer.y + footer.height <= current.y + 1
+  }).toBe(true)
+})

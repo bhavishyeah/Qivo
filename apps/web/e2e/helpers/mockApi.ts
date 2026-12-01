@@ -45,6 +45,8 @@ export type MockForm = {
   confirmationMessage?: string
   paymentsAllowed: boolean
   manualUpi?: Json
+  /** Extra sections after the main one (ids section_2, section_3, ...). */
+  extraSections?: string[]
 }
 
 export type MockCall = { method: string; path: string; query: URLSearchParams; body: Json | null }
@@ -123,7 +125,10 @@ export class MockApi {
   private schemaFor(form: MockForm) {
     return {
       version: 1,
-      sections: [{ id: SECTION_ID, title: 'Section 1', questions: this.questionsOf(form.id) }],
+      sections: [
+        { id: SECTION_ID, title: 'Section 1' },
+        ...(form.extraSections ?? []).map((title, i) => ({ id: `section_${i + 2}`, title })),
+      ].map((s) => ({ ...s, questions: this.questionsOf(form.id).filter((q) => q.sectionId === s.id) })),
       settings: form.settings,
       ...(form.confirmationMessage ? { confirmationMessage: form.confirmationMessage } : {}),
     }
@@ -321,7 +326,7 @@ export class MockApi {
           label: String(body?.label ?? ''),
           type: String(body?.type ?? 'SHORT_TEXT'),
           required: body?.required === true,
-          sectionId: SECTION_ID,
+          sectionId: typeof body?.sectionId === 'string' ? body.sectionId : SECTION_ID,
           ...(body?.options ? { options: body.options as MockQuestion['options'] } : {}),
           ...(body?.settings ? { settings: body.settings as Json } : {}),
         }

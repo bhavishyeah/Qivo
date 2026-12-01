@@ -462,9 +462,48 @@ form.invite-form {
   background: var(--color-warning-text);
 }
 
-/* Header card: calm spacing, Add image on the right. */
+/* Floating toolbar: nav/save group, a divider, then the add tools. */
+.editor-floating-divider {
+  align-self: center;
+  width: 28px;
+  height: 1px;
+  margin: 2px 0;
+  background: var(--color-border);
+}
+
+.editor-floating-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Desktop: the toolbar sits on the tint, beside the white panel (panel padding + border). */
+@media (min-width: 1101px) {
+  .editor-floating-toolbar {
+    right: -73px;
+  }
+}
+
+.editor-spinner {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-spinner {
+    animation-duration: 2s;
+  }
+}
+
+/* Header card: tight top spacing, the cover control sits in the top-right corner. */
 .editor-form-header-card {
+  position: relative;
   margin-bottom: var(--space-3);
+  color: var(--color-text);
 }
 
 .editor-form-header-accent {
@@ -472,69 +511,166 @@ form.invite-form {
 }
 
 .editor-form-header-content {
-  padding: var(--space-2) var(--space-4) var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-4);
 }
 
-.editor-form-banner {
-  display: flex;
-  flex-wrap: wrap;
+.editor-form-header-title {
+  padding-right: 44px;
+}
+
+.editor-form-cover-ctl {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+}
+
+/* Over a cover photo the icon gets a soft disc so it stays visible. */
+.editor-form-cover-ctl.has-image .editor-cover-btn {
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  box-shadow: var(--shadow-1);
+}
+
+/* Icon-only ghost buttons: 40px tap target, no border or box, tint on hover/focus. */
+.editor-cover-btn,
+.editor-row-icon-btn {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-3) var(--space-4) 0;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  box-shadow: none;
 }
 
+.editor-cover-btn:hover:not(:disabled),
+.editor-row-icon-btn:hover:not(:disabled),
+.editor-cover-btn:focus-visible,
+.editor-row-icon-btn:focus-visible,
+.editor-cover-btn[aria-expanded="true"] {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.editor-cover-btn:focus-visible,
+.editor-row-icon-btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.editor-cover-btn:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.editor-row-icon-btn.is-danger:hover:not(:disabled) {
+  background: var(--color-danger-tint);
+  color: var(--color-danger-text);
+}
+
+.editor-form-banner,
 .editor-form-banner.has-image {
   display: block;
   padding: 0;
 }
 
-.editor-form-banner-actions {
-  top: var(--space-3);
-  right: var(--space-4);
-}
-
-.editor-banner-btn,
-.editor-banner-add {
-  min-height: 32px;
-  margin: 0;
-  border-color: var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.editor-banner-btn:hover:not(:disabled),
-.editor-banner-add:hover:not(:disabled) {
-  background: var(--color-hover);
-}
-
-.editor-form-banner > .editor-banner-add {
-  margin: 0;
+.editor-form-banner:empty {
+  display: none;
 }
 
 .editor-form-banner > small,
 .editor-form-banner > .submit-error {
-  flex-basis: 100%;
+  display: block;
   margin: 0;
-  text-align: right;
-}
-
-.editor-form-banner.has-image > small,
-.editor-form-banner.has-image > .submit-error {
   padding: var(--space-2) var(--space-4) 0;
+  text-align: left;
 }
 
-/* Questions: no outer card. A flat list inside the page gutter. */
+/* Builder canvas: the Appearance background tints the page AROUND the content.
+   Everything readable lives on white (token surface) panels, so text colour never
+   depends on the chosen colour. The tint runs edge to edge (negative margin cancels
+   the shell gutter) and keeps a 12px gutter on phones. */
+.editor-shell {
+  --editor-pad: 40px;
+}
+
+.editor-shell:has(> .editor-themed) {
+  padding-bottom: 0;
+}
+
+.editor-themed {
+  max-width: none;
+  margin: 0 calc(-1 * var(--editor-pad));
+  padding: var(--space-3) var(--editor-pad) var(--space-6);
+  border-radius: 0;
+  color: var(--editor-on-bg, var(--color-text));
+}
+
+.editor-themed .editor-card,
+.editor-themed .editor-form-header-card,
+.editor-themed .editor-questions {
+  color: var(--color-text);
+}
+
+[data-color-scheme="dark"] .editor-themed {
+  color: var(--editor-on-bg-dark, var(--color-text));
+}
+
+/* Questions: ONE white panel with flat rows and hairline dividers inside. */
 .editor-questions {
   width: min(100%, 980px);
   margin: 0 auto var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-1);
 }
 
-.editor-questions-bar {
+/* Section row: [name] [+] [trash] on one straight line. */
+.editor-section-row {
   display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1);
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.editor-section-row.is-single {
   justify-content: flex-end;
-  margin: 0 0 var(--space-2);
+}
+
+.editor-section-title-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font-size: 1rem;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.editor-section-title-input:hover,
+.editor-section-title-input:focus {
+  background: var(--color-hover);
+}
+
+.editor-section-title-input:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
 }
 
 .editor-questions .editor-question-list {
@@ -659,11 +795,16 @@ form.invite-form {
 
 @media (max-width: 700px) {
   .editor-shell {
-    padding: 0 var(--space-3) calc(88px + env(safe-area-inset-bottom));
+    --editor-pad: var(--space-3);
+    padding: 0 var(--space-3) var(--space-5);
   }
 
   .editor-topnav {
     margin: 0 calc(-1 * var(--space-3)) var(--space-2);
+  }
+
+  .editor-questions {
+    padding: var(--space-1) var(--space-3) var(--space-2);
   }
 
   .editor-questions .editor-question.active-card {
@@ -681,12 +822,38 @@ form.invite-form {
     padding-bottom: 0;
   }
 
+  /* Fixed bottom bar with safe-area padding. The canvas ends with enough padding and the
+     page scrolls with a matching offset, so the last rows and the open card's footer
+     (Duplicate, Delete, Required, menu) are never hidden behind it. */
   .app-layout.is-editor .editor-floating-toolbar {
-    bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+    bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+    gap: var(--space-1);
+    padding: 6px var(--space-2);
+    background: var(--color-surface);
+    backdrop-filter: none;
+  }
+
+  .app-layout.is-editor .editor-floating-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .editor-floating-divider {
+    width: 1px;
+    height: 28px;
+    margin: 0 var(--space-1);
+  }
+
+  .editor-themed {
+    padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  }
+
+  html:has(.app-layout.is-editor) {
+    scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom));
   }
 
   body:has(.app-layout.is-editor) .toast-region {
-    bottom: calc(88px + env(safe-area-inset-bottom));
+    bottom: calc(96px + env(safe-area-inset-bottom));
   }
 
   .toast-region {
