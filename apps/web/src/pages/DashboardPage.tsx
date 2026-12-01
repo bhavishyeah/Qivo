@@ -238,9 +238,6 @@ export default function DashboardPage() {
     <main className="dashboard-shell">
       <header className="dashboard-header">
         <div>
-          <p className="dash-kicker">
-            {workspaces.find((w) => w.id === activeWorkspaceId)?.name ?? "Workspace"}
-          </p>
           <h1>Your forms</h1>
           <p className="dash-count">
             {forms.length} form{forms.length !== 1 ? "s" : ""}
@@ -254,7 +251,7 @@ export default function DashboardPage() {
             <Select size="sm" fullWidth={false} aria-label="Workspace" value={activeWorkspaceId} onChange={(v) => void switchWorkspace(v)} options={workspaces.map((ws) => ({ value: ws.id, label: ws.name }))} />
           ) : null}
 
-          <button className="btn btn-primary" type="button" onClick={() => navigate("/forms/new")}>
+          <button className="btn btn-primary dashboard-new-form-btn" type="button" onClick={() => navigate("/forms/new")}>
             + New form
           </button>
         </div>
