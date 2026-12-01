@@ -299,6 +299,44 @@ test('Home asks before leaving when the save fails', async ({ page, api }) => {
   await expect(page.locator('.toast.toast-error')).toBeVisible()
 })
 
+test('a failed description save is retried by Save now and still blocks Home', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  let failing = true
+  await page.route(new RegExp(`/api/forms/${form.id}$`), (route) =>
+    failing && route.request().method() === 'PATCH'
+      ? route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({ success: false, error: { code: 'SERVER', message: 'Boom' } }),
+        })
+      : route.fallback(),
+  )
+  const dialogs: string[] = []
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message())
+    void dialog.dismiss()
+  })
+  await page.getByRole('button', { name: 'Add a description' }).click()
+  await page.getByRole('textbox', { name: 'Form description' }).fill('Needs saving')
+  await page.getByRole('textbox', { name: 'Form description' }).blur()
+  await expect(page.getByText('Error saving')).toBeVisible()
+
+  await toolbar(page).getByRole('button', { name: 'Save now' }).click()
+  await expect(page.locator('.toast.toast-error')).toBeVisible()
+  await expect(page.locator('.toast', { hasText: /^Saved$/ })).toHaveCount(0)
+
+  await toolbar(page).getByRole('button', { name: 'Back to forms' }).click()
+  await expect.poll(() => dialogs).toEqual(['Leave without saving?'])
+  await expect(page).toHaveURL(/\/edit$/)
+
+  failing = false
+  await toolbar(page).getByRole('button', { name: 'Save now' }).click()
+  await expect(page.locator('.toast', { hasText: /^Saved$/ })).toBeVisible()
+  expect(api.callsTo('PATCH', new RegExp(`/api/forms/${form.id}$`)).at(-1)?.body).toMatchObject({ description: 'Needs saving' })
+})
+
 test('on a phone the toolbar is a bottom bar that stays clear of the open card footer', async ({ page, api }) => {
   await page.setViewportSize({ width: 375, height: 700 })
   const form = seedForm(api)

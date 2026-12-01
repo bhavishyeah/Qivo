@@ -295,6 +295,7 @@ export default function FormEditorPage() {
   const descTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const descBeforeEdit = useRef("");
   const descLastSaved = useRef("");
+  const descDirty = useRef(false);
 
   // Inline title editing
   const [editingTitle, setEditingTitle] = useState(false);
@@ -614,6 +615,7 @@ export default function FormEditorPage() {
         description: trimmed ? trimmed : null,
       });
       descLastSaved.current = value;
+      if (!descTimer.current) descDirty.current = false;
       setForm((current) => (current ? { ...current, updatedAt: data.form.updatedAt } : current));
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 3000);
@@ -627,6 +629,7 @@ export default function FormEditorPage() {
 
   function changeDescription(value: string) {
     setForm((current) => (current ? { ...current, description: value } : current));
+    descDirty.current = true;
     if (descTimer.current) clearTimeout(descTimer.current);
     descTimer.current = setTimeout(() => void saveDescription(value), 800);
   }
@@ -651,6 +654,7 @@ export default function FormEditorPage() {
     const before = descBeforeEdit.current;
     setForm((current) => (current ? { ...current, description: before } : current));
     if (before !== descLastSaved.current) void saveDescription(before);
+    else descDirty.current = false;
     setEditingDesc(false);
   }
 
@@ -755,11 +759,14 @@ export default function FormEditorPage() {
       if (descTimer.current) {
         clearTimeout(descTimer.current);
         descTimer.current = null;
+      }
+      if (descDirty.current) {
         const value = form?.description ?? "";
         if (value !== descLastSaved.current) ok = await saveDescription(value);
+        else descDirty.current = false;
       }
       await flushAutosaves();
-      ok = ok && pendingSaves.current.size === 0;
+      ok = ok && pendingSaves.current.size === 0 && !descDirty.current;
     } catch {
       ok = false;
     } finally {
@@ -777,7 +784,7 @@ export default function FormEditorPage() {
   // Home: save first when anything is pending, then leave. A failed save asks before leaving.
   async function goHome() {
     const pending =
-      pendingSaves.current.size > 0 || saveTimer.current !== null || descTimer.current !== null || saveStatus === "saving";
+      pendingSaves.current.size > 0 || saveTimer.current !== null || descTimer.current !== null || descDirty.current || saveStatus === "saving";
     if (pending) {
       const ok = await saveNow({ silent: true });
       if (!ok && !confirm("Leave without saving?")) return;
