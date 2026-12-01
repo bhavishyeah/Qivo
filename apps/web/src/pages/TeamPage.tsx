@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiRequestError } from "../lib/api";
 import Select, { type SelectOption } from "../components/Select";
+import ColorPicker from "../components/ColorPicker";
 import type { WorkspaceRecord } from "../types";
 
 type Member = {
@@ -404,14 +405,16 @@ export default function TeamPage() {
               <input id="brand-logo" className="input" type="url" value={brandLogoUrl} onChange={(e) => setBrandLogoUrl(e.target.value)} placeholder="https://example.com/logo.png" />
               <small className="field-help">Direct URL to your logo image. 200px wide recommended.</small>
             </div>
-            <div className="field">
-              <label className="field-label" htmlFor="brand-color">Accent color (optional)</label>
-              <div className="field-row">
-                <input className="input input-color" type="color" aria-label="Pick accent color" value={brandColor || "#2563eb"} onChange={(e) => setBrandColor(e.target.value)} />
-                <input id="brand-color" className="input input-mono" type="text" value={brandColor} onChange={(e) => setBrandColor(e.target.value)} placeholder="#2563eb" />
-              </div>
-              <small className="field-help">Used for buttons and links on your public forms.</small>
-            </div>
+            <ColorPicker
+              id="brand-color"
+              label="Accent color (optional)"
+              help="Used for buttons and links on your public forms."
+              value={brandColor}
+              fallback="#2563eb"
+              onChange={setBrandColor}
+              placeholder="#2563eb"
+              showContrast
+            />
 
             {/* Live preview: mirrors how branding appears on a public form */}
             <div className="field">

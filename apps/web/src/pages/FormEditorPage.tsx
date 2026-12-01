@@ -34,7 +34,7 @@ import { GridEditor } from "../components/GridEditor";
 import { IMAGE_SIZES } from "../components/QuestionImage";
 import Modal from "../components/Modal";
 import Select from "../components/Select";
-import ColorField from "../components/ColorField";
+import ColorPicker from "../components/ColorPicker";
 import { InvitePeople } from "../components/InvitePeople";
 import { defaultSettingsFor, isGridType } from "../lib/questionTypes";
 import ChoiceOptionsEditor from "../components/ChoiceOptionsEditor";
@@ -2169,8 +2169,9 @@ export default function FormEditorPage() {
                 />
               </div>
 
-              <ColorField
+              <ColorPicker
                 id="a-accent"
+                showContrast
                 label="Accent color"
                 help="Overrides the workspace brand color for this form."
                 value={accentColor}
@@ -2180,7 +2181,7 @@ export default function FormEditorPage() {
                 placeholder="Workspace color"
               />
 
-              <ColorField
+              <ColorPicker
                 id="a-bg"
                 label="Background color"
                 value={backgroundColor}

@@ -315,3 +315,41 @@ test('on a phone the toolbar is a bottom bar that stays clear of the open card f
     return footer.y + footer.height <= current.y + 1
   }).toBe(true)
 })
+test('Appearance colours use the custom picker: preset, hex and Escape', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.locator('input[type="color"]')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Accent color: pick a colour' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Accent color picker' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).not.toHaveClass(/is-sheet/)
+  await dialog.getByRole('radio', { name: 'Violet #7c3aed' }).click()
+  await expect(page.getByRole('textbox', { name: 'Accent color hex value' })).toHaveValue('#7c3aed')
+  await expect(dialog.getByRole('status')).toHaveText('Good contrast with white text')
+  await dialog.getByLabel('Hex').fill('12')
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Accent color: pick a colour' })).toBeFocused()
+})
+
+test('on a phone the colour picker is a bottom sheet with a backdrop', async ({ page, api }) => {
+  await page.setViewportSize({ width: 375, height: 700 })
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  await page.getByRole('button', { name: 'Appearance' }).click()
+
+  await page.getByRole('button', { name: 'Background color: pick a colour' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Background color picker' })
+  await expect(sheet).toHaveClass(/is-sheet/)
+  const box = (await sheet.boundingBox())!
+  expect(box.x).toBe(0)
+  expect(box.width).toBe(375)
+  expect(Math.round(box.y + box.height)).toBe(700)
+  await sheet.getByRole('radio', { name: 'Mint #d7f2e3' }).click()
+  await page.locator('.cp-backdrop').click({ position: { x: 20, y: 20 } })
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Background color hex value' })).toHaveValue('#d7f2e3')
+})
