@@ -22,7 +22,7 @@ test('creates a form from the template dropdown and opens the editor', async ({ 
 
   const [create] = api.callsTo('POST', /\/api\/forms\/from-template$/)
   expect(create?.body).toMatchObject({ title: 'Spring Fest Feedback', templateId: 'tpl-feedback' })
-  await expect(page.getByText('2 questions').first()).toBeVisible()
+  await expect(page.locator('article.editor-question')).toHaveCount(2)
 })
 
 test('clicking a form card opens its editor', async ({ page, api }) => {

@@ -421,3 +421,297 @@ form.invite-form {
     padding-block: 8px;
   }
 }
+/* ---------- Editor polish: header controls, flat question list, no bottom bar ---------- */
+
+/* Header icon buttons: 40px targets, full-contrast icons, 40% when disabled. */
+.editor-topnav-actions {
+  gap: 2px;
+}
+
+.editor-topnav-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+}
+
+.editor-topnav-btn svg {
+  stroke-width: 2.25;
+}
+
+.editor-topnav-btn:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.editor-topnav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.editor-topnav-btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+/* Offline: a small amber dot beside the save status replaces the old text chip. */
+.editor-offline-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-warning-text);
+}
+
+/* Header card: calm spacing, Add image on the right. */
+.editor-form-header-card {
+  margin-bottom: var(--space-3);
+}
+
+.editor-form-header-accent {
+  height: 6px;
+}
+
+.editor-form-header-content {
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
+
+.editor-form-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.editor-form-banner.has-image {
+  display: block;
+  padding: 0;
+}
+
+.editor-form-banner-actions {
+  top: var(--space-3);
+  right: var(--space-4);
+}
+
+.editor-banner-btn,
+.editor-banner-add {
+  min-height: 32px;
+  margin: 0;
+  border-color: var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.editor-banner-btn:hover:not(:disabled),
+.editor-banner-add:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.editor-form-banner > .editor-banner-add {
+  margin: 0;
+}
+
+.editor-form-banner > small,
+.editor-form-banner > .submit-error {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: right;
+}
+
+.editor-form-banner.has-image > small,
+.editor-form-banner.has-image > .submit-error {
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+/* Questions: no outer card. A flat list inside the page gutter. */
+.editor-questions {
+  width: min(100%, 980px);
+  margin: 0 auto var(--space-4);
+}
+
+.editor-questions-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 var(--space-2);
+}
+
+.editor-questions .editor-question-list {
+  gap: 0;
+}
+
+.editor-questions .editor-section-group + .editor-section-group {
+  margin-top: var(--space-5);
+}
+
+.editor-questions .editor-section-header {
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.editor-questions .editor-question.inactive-card {
+  padding: 0 36px 0 var(--space-1);
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.editor-questions .editor-question.inactive-card:hover {
+  border-color: var(--color-border);
+  background: var(--color-hover);
+  box-shadow: none;
+}
+
+/* The open question is the one clear card: ring, accent bar and shadow. */
+.editor-questions .editor-question.active-card {
+  margin: var(--space-2) 0;
+  padding: 20px 40px 8px 20px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+}
+
+.editor-questions .editor-question.active-card .editor-question-footer {
+  margin: 16px -40px 0 -20px;
+}
+
+.editor-questions .editor-question-summary {
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: start;
+  min-height: 44px;
+  padding: var(--space-3) 0;
+}
+
+.editor-question-index-slot {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+  display: flex;
+}
+
+.editor-questions .editor-question-summary-head {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  min-width: 0;
+}
+
+.editor-questions .editor-summary-thumb,
+.editor-questions .editor-question-summary-options,
+.editor-questions .editor-question-summary-type {
+  grid-column: 2;
+  padding-left: 0;
+}
+
+.editor-questions .editor-summary-thumb {
+  margin-top: var(--space-1);
+}
+
+/* Drag grip: far right edge, 32x40 hit area, muted and darker on hover/active. */
+.editor-questions .editor-question-grip {
+  top: 50%;
+  right: 2px;
+  left: auto;
+  width: 32px;
+  height: 40px;
+  transform: translateY(-50%);
+  opacity: 1;
+  color: var(--color-text-subtle);
+}
+
+.editor-questions .editor-question.active-card .editor-question-grip {
+  top: 22px;
+  transform: none;
+}
+
+.editor-questions .editor-question-grip:hover,
+.editor-questions .editor-question-grip:active,
+.editor-questions .editor-question.dragging .editor-question-grip {
+  color: var(--color-text);
+}
+
+/* Brief ring on a block that was just added. */
+@keyframes editor-just-added {
+  from { box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-focus); }
+  to { box-shadow: 0 0 0 2px transparent, 0 0 0 4px transparent; }
+}
+
+.editor-questions .editor-question.just-added,
+.editor-questions .editor-section-group.just-added {
+  border-radius: var(--radius-md);
+  animation: editor-just-added 1.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-questions .editor-question.just-added,
+  .editor-questions .editor-section-group.just-added {
+    animation: none;
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+@media (max-width: 700px) {
+  .editor-shell {
+    padding: 0 var(--space-3) calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .editor-topnav {
+    margin: 0 calc(-1 * var(--space-3)) var(--space-2);
+  }
+
+  .editor-questions .editor-question.active-card {
+    padding: 22px 40px 8px 14px;
+  }
+
+  .editor-questions .editor-question.active-card .editor-question-footer {
+    margin: 16px -40px 0 -14px;
+  }
+}
+
+/* No app bottom bar in the editor: the floating add toolbar sits at the bottom edge. */
+@media (max-width: 768px) {
+  .app-content.is-editor {
+    padding-bottom: 0;
+  }
+
+  .app-layout.is-editor .editor-floating-toolbar {
+    bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+  }
+
+  body:has(.app-layout.is-editor) .toast-region {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .toast-region {
+    right: var(--space-4);
+    left: var(--space-4);
+    max-width: none;
+    align-items: center;
+  }
+}
+@media (max-width: 480px) {
+  .editor-topnav {
+    padding: 0 var(--space-1);
+  }
+
+  .editor-topnav-left {
+    gap: var(--space-1);
+  }
+
+  .editor-topnav-title {
+    min-width: 0;
+    max-width: none;
+    padding: 6px var(--space-1);
+  }
+
+  .editor-topnav-publish {
+    padding: 6px 10px;
+  }
+}

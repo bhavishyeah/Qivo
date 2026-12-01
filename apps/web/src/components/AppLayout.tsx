@@ -102,7 +102,7 @@ export default function AppLayout({
 
   return (
     <ToastProvider>
-    <div className="app-layout">
+    <div className={isEditorRoute ? "app-layout is-editor" : "app-layout"}>
       {sessionExpired ? (
         <div className="app-root notice-banner" role="alert">
           <span>
@@ -191,10 +191,10 @@ export default function AppLayout({
         </div>
       </nav>}
 
-      <div className={isPreviewRoute ? "app-content" : "app-content app-root app-shell"}>{children}</div>
+      <div className={isPreviewRoute ? "app-content" : isEditorRoute ? "app-content app-root app-shell is-editor" : "app-content app-root app-shell"}>{children}</div>
 
-      {/* Mobile bottom nav */}
-      <nav className="app-bottom-nav app-root">
+      {/* Mobile bottom nav (hidden in the editor, which has its own floating toolbar) */}
+      {isEditorRoute ? null : <nav className="app-bottom-nav app-root">
         <Link
           to="/dashboard"
           className={`app-bottom-nav-item ${isActive("/dashboard") ? "active" : ""}`}
@@ -239,7 +239,7 @@ export default function AppLayout({
             </>
           }
         />
-      </nav>
+      </nav>}
     </div>
     </ToastProvider>
   );

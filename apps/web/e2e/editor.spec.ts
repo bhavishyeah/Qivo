@@ -133,3 +133,40 @@ test('option choices are listed in the editor for a choice question', async ({ p
   await expect(page.getByRole('textbox', { name: 'Option 1' })).toHaveValue('Tea')
   await expect(page.getByRole('textbox', { name: 'Option 2' })).toHaveValue('Coffee')
 })
+
+test('confirms adding a title block with a toast, not a pinned banner', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+
+  await toolbar(page).getByRole('button', { name: 'Add title and description' }).click()
+
+  await expect(page.locator('.toast', { hasText: 'Title and description added.' })).toBeVisible()
+  await expect(page.locator('.editor-message')).toHaveCount(0)
+})
+
+test('shows offline and back-online toasts with a dot instead of a chip', async ({ page, api, context }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Offline' })).toHaveCount(0)
+
+  await context.setOffline(true)
+  await expect(page.locator('.toast', { hasText: "You're offline. Changes will sync when you're back online." })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Offline' })).toBeVisible()
+  await expect(page.getByText('Offline ⚠')).toHaveCount(0)
+
+  await context.setOffline(false)
+  await expect(page.locator('.toast').getByText('Back online', { exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Offline' })).toHaveCount(0)
+})
+
+test('the header has labelled undo, redo and preview controls and no bottom tab bar', async ({ page, api }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Redo' })).toBeDisabled()
+  await expect(page.getByRole('link', { name: 'Preview' })).toBeVisible()
+  await expect(page.locator('.app-bottom-nav')).toHaveCount(0)
+})

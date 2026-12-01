@@ -37,10 +37,16 @@ import { InvitePeople } from "../components/InvitePeople";
 import { defaultSettingsFor, isGridType } from "../lib/questionTypes";
 import ChoiceOptionsEditor from "../components/ChoiceOptionsEditor";
 import DateTimePicker from "../components/DateTimePicker";
+import { useToast } from "../components/Toast";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import {
+  ClipboardCheckIcon,
   DuplicateIcon,
+  EyeIcon,
   GripIcon,
   ImageIcon,
+  RedoIcon,
+  UndoIcon,
   KebabIcon,
   InviteIcon,
   LinkIcon,
@@ -151,7 +157,10 @@ export default function FormEditorPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  // Transient confirmations go to the toast region (visible wherever the user is
+  // working), not to a banner pinned at the top of the page.
+  const toast = useToast();
+  const setMessage = useCallback((text: string) => { if (text) toast.show(text); }, [toast]);
 
   // Autosave
   type SaveStatus = "idle" | "saving" | "saved" | "error" | "offline";
@@ -567,7 +576,10 @@ export default function FormEditorPage() {
     const el = canvasRef.current?.querySelector<HTMLElement>(selector);
     if (!el) return;
     const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    // Brief highlight ring (CSS handles prefers-reduced-motion) so the new block is easy to spot.
+    el.classList.add("just-added");
+    window.setTimeout(() => el.classList.remove("just-added"), 1200);
     setPendingScrollId(null);
     setPendingSectionScroll(null);
   }, [pendingScrollId, pendingSectionScroll, questions, sections]);
@@ -689,6 +701,12 @@ export default function FormEditorPage() {
       }
     }
   }
+
+  // Offline/online toasts. Failed autosaves are re-queued, so reconnecting retries them.
+  const online = useOnlineStatus(() => {
+    if (pendingSaves.current.size > 0) void flushAutosaves();
+    else setSaveStatus((s) => (s === "offline" ? "idle" : s));
+  });
 
   async function saveTitle(newTitle: string) {
     if (!formId || !newTitle.trim()) return;
@@ -904,6 +922,7 @@ export default function FormEditorPage() {
         setPendingSectionScroll(data.section.id);
       } else {
         setSections((current) => [...current, { id: data.section.id, title: data.section.title }]);
+        setPendingSectionScroll(data.section.id);
       }
       setMessage("Section added. Use “+ Question” within it to add questions.");
     } catch (err) {
@@ -966,6 +985,7 @@ export default function FormEditorPage() {
       );
       setQuestions((current) => [...current, { ...data.question, sectionId }]);
       setActiveQuestionId(data.question.id);
+      setPendingScrollId(data.question.id);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Unable to add question.");
     }
@@ -1412,6 +1432,7 @@ export default function FormEditorPage() {
               </button>
             )}
             <SaveStatusBadge status={saveStatus} />
+            {!online || saveStatus === "offline" ? <span className="editor-offline-dot" role="img" aria-label="Offline" title="Offline" /> : null}
           </div>
 
           {/* Right: actions */}
@@ -1421,19 +1442,19 @@ export default function FormEditorPage() {
               type="button"
               onClick={undo}
               disabled={undoDepth === 0}
+              aria-label="Undo"
               title="Undo (Ctrl+Z)"
-              style={{ opacity: undoDepth === 0 ? 0.3 : 1 }}
-            >↩</button>
+            ><UndoIcon size={22} /></button>
             <button
               className="editor-topnav-btn"
               type="button"
               onClick={redo}
               disabled={redoDepth === 0}
+              aria-label="Redo"
               title="Redo (Ctrl+Y)"
-              style={{ opacity: redoDepth === 0 ? 0.3 : 1 }}
-            >↪</button>
+            ><RedoIcon size={22} /></button>
 
-            <Link className="editor-topnav-btn" to={`/forms/${formId}/preview`} title="Preview">👁</Link>
+            <Link className="editor-topnav-btn" to={`/forms/${formId}/preview`} aria-label="Preview" title="Preview"><EyeIcon size={22} /></Link>
 
             <button
               className="editor-topnav-btn hide-narrow"
@@ -1443,25 +1464,25 @@ export default function FormEditorPage() {
               title="Invite people"
               data-tooltip="Invite people"
             >
-              <InviteIcon size={18} />
+              <InviteIcon size={20} />
             </button>
             {isPublished ? (
               <button className="editor-topnav-btn hide-narrow" type="button" onClick={() => void copyFormLink()} aria-label="Copy link" title="Copy link">
-                <LinkIcon size={18} />
+                <LinkIcon size={20} />
               </button>
             ) : null}
             {isPublished ? (
               <button className="editor-topnav-btn danger hide-narrow" type="button" disabled={saving} onClick={() => setConfirmClose(true)} aria-label="Close form" title="Close form">
-                <LockIcon size={18} />
+                <LockIcon size={20} />
               </button>
             ) : null}
             {isClosed ? (
               <button className="editor-topnav-btn hide-narrow" type="button" disabled={saving} onClick={() => void publishEditorForm()} aria-label="Reopen form" title="Reopen form">
-                <UnlockIcon size={18} />
+                <UnlockIcon size={20} />
               </button>
             ) : null}
             {canSubmitForReview ? (
-              <button className="editor-topnav-btn hide-narrow" type="button" disabled={saving} onClick={() => void openReviewPanel()} title="Submit for review" aria-label="Submit for review">{"\u{1F4CB}"}</button>
+              <button className="editor-topnav-btn hide-narrow" type="button" disabled={saving} onClick={() => void openReviewPanel()} title="Submit for review" aria-label="Submit for review"><ClipboardCheckIcon size={20} /></button>
             ) : null}
             {canPublish ? (
               <button
@@ -1483,7 +1504,7 @@ export default function FormEditorPage() {
             ) : null}
             <PopoverMenu
               label="More actions"
-              trigger={<KebabIcon size={18} />}
+              trigger={<KebabIcon size={20} />}
               triggerClassName="editor-topnav-btn"
               items={[
                 { id: "invite", label: "Invite people", onSelect: () => setShowInvite(true) },
@@ -1528,7 +1549,6 @@ export default function FormEditorPage() {
           </div>
         </Modal>
       ) : null}
-      {message ? <p className="editor-message" role="status">{message}</p> : null}
       {error ? <p className="submit-error" role="alert">{error}</p> : null}
 
       {/* ── Workspace Tabs ── */}
@@ -1638,16 +1658,16 @@ export default function FormEditorPage() {
             e.target.value = "";
           }}
         />
-        <div className="editor-form-banner">
+        <div className={coverImageUrl ? "editor-form-banner has-image" : "editor-form-banner"}>
           {coverImageUrl ? (
             <>
               <img className="editor-form-banner-img" src={coverImageUrl} alt="Form banner" />
               <div className="editor-form-banner-actions">
                 <button type="button" className="editor-banner-btn" disabled={uploadingCover} onClick={() => coverInputRef.current?.click()}>
-                  Change
+                  <ImageIcon size={16} /> Change
                 </button>
                 <button type="button" className="editor-banner-btn" disabled={uploadingCover} onClick={() => void removeBanner()}>
-                  Remove
+                  <TrashIcon size={16} /> Remove
                 </button>
               </div>
             </>
@@ -1692,9 +1712,6 @@ export default function FormEditorPage() {
               {form.status.replace(/_/g, " ")}
             </span>
             <span className="muted" style={{ fontSize: "0.78rem" }}>
-              {answerableQuestions(questions).length} question{answerableQuestions(questions).length !== 1 ? "s" : ""}
-            </span>
-            <span className="muted" style={{ fontSize: "0.78rem" }}>
               Updated {new Date(form.updatedAt).toLocaleDateString()}
             </span>
           </div>
@@ -1702,13 +1719,9 @@ export default function FormEditorPage() {
       </section>
 
       {/* ── Questions ── */}
-      <section className="editor-card">
-        <div className="editor-card-header">
-          <div>
-            <p className="eyebrow">Questions</p>
-            <h2>{answerableQuestions(questions).length} question{answerableQuestions(questions).length !== 1 ? "s" : ""}</h2>
-          </div>
-          <button className="secondary-button" type="button" onClick={() => setShowAddQuestion((v) => !v)}>
+      <section className="editor-questions" aria-label="Questions">
+        <div className="editor-questions-bar">
+          <button className="secondary-button compact" type="button" onClick={() => setShowAddQuestion((v) => !v)}>
             {showAddQuestion ? "Cancel" : "+ Add question"}
           </button>
         </div>
@@ -2463,10 +2476,14 @@ function QuestionCard({
         {/* ── Collapsed view: compact summary ── */}
         {!isActive ? (
           <button type="button" className="editor-question-summary" onClick={onActivate}>
-            <span className="editor-question-summary-head">
+            {/* Two columns: a fixed number gutter (empty for blocks) and one text column
+                shared by the title, thumbnail and sub-label so they align on every row. */}
+            <span className="editor-question-index-slot">
               {displayNum !== null ? (
                 <span className="editor-question-index" aria-label={`Question ${displayNum}`}>{displayNum}</span>
               ) : null}
+            </span>
+            <span className="editor-question-summary-head">
               <span className="editor-question-summary-title">
                 {answerable ? titleText : question.label || (question.type === "IMAGE_BLOCK" ? "Image" : "Untitled title")}
                 {question.required ? <span className="editor-required-mark" aria-label="required"> *</span> : null}
@@ -2994,7 +3011,7 @@ function QuestionImageEditor({
         <div className="editor-image-kebab">
           <PopoverMenu
             label="Image menu"
-            trigger={<KebabIcon size={18} />}
+            trigger={<KebabIcon size={20} />}
             items={items}
             triggerClassName="editor-image-kebab-btn"
           />
@@ -3203,13 +3220,12 @@ function SettingsGroup({
 // ─── Save Status Badge ────────────────────────────────────────────────────────
 
 function SaveStatusBadge({ status }: { status: string }) {
-  if (status === "idle") return null;
+  if (status === "idle" || status === "offline") return null;
 
   const config: Record<string, { text: string; color: string; bg: string }> = {
     saving: { text: "Saving…", color: "var(--color-text-subtle)", bg: "var(--color-surface-sunken)" },
     saved: { text: "Saved ✓", color: "var(--color-success-text)", bg: "var(--color-success-tint)" },
     error: { text: "Error saving", color: "var(--color-danger-text)", bg: "var(--color-danger-tint)" },
-    offline: { text: "Offline ⚠", color: "var(--color-warning-text)", bg: "var(--color-warning-tint)" },
   };
 
   const c = config[status] ?? config["saving"];

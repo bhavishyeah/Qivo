@@ -73,6 +73,18 @@ export function MultiEntryIcon(p: IconProps) {
 export function InviteIcon(p: IconProps) {
   return <Svg {...p}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6" /></Svg>;
 }
+export function UndoIcon(p: IconProps) {
+  return <Svg {...p}><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></Svg>;
+}
+export function RedoIcon(p: IconProps) {
+  return <Svg {...p}><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></Svg>;
+}
+export function EyeIcon(p: IconProps) {
+  return <Svg {...p}><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></Svg>;
+}
+export function ClipboardCheckIcon(p: IconProps) {
+  return <Svg {...p}><rect x="8" y="3" width="8" height="4" rx="1" /><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></Svg>;
+}
 export function LockIcon(p: IconProps) {
   return <Svg {...p}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Svg>;
 }
@@ -118,12 +130,14 @@ export function KebabIcon(p: IconProps) {
 export function CaretIcon(p: IconProps) {
   return <Svg {...p}><path d="m6 9 6 6 6-6" /></Svg>;
 }
+/** Six-dot vertical grip (2 columns, 3 rows). `size` is the height. */
 export function GripIcon({ size = 20 }: IconProps) {
   return (
-    <svg width={size} height={Math.round((size * 12) / 20)} viewBox="0 0 20 12" aria-hidden="true" focusable="false">
+    <svg width={Math.round((size * 12) / 20)} height={size} viewBox="0 0 12 20" aria-hidden="true" focusable="false">
       <g fill="currentColor">
-        <circle cx="5" cy="2" r="1.5" /><circle cx="10" cy="2" r="1.5" /><circle cx="15" cy="2" r="1.5" />
-        <circle cx="5" cy="9" r="1.5" /><circle cx="10" cy="9" r="1.5" /><circle cx="15" cy="9" r="1.5" />
+        <circle cx="3" cy="3" r="1.6" /><circle cx="9" cy="3" r="1.6" />
+        <circle cx="3" cy="10" r="1.6" /><circle cx="9" cy="10" r="1.6" />
+        <circle cx="3" cy="17" r="1.6" /><circle cx="9" cy="17" r="1.6" />
       </g>
     </svg>
   );
