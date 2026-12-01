@@ -2,19 +2,22 @@ import { useRef } from "react";
 import { Link } from "react-router-dom";
 import Logo from "../components/Logo";
 import { useReveal } from "../lib/useReveal";
+import HeroStage from "./landing/HeroStage";
 import LandingDemo from "./landing/LandingDemo";
+import { useHeroIntro, useHeroScroll, useMagnetic } from "./landing/motion";
+import StorySection from "./landing/StorySection";
 import "../styles/landing.css";
 
-const STRIP = ["olive", "moss", "cream", "lime", "orchid", "stone", "berry", "deep"] as const;
+const STRIP = ["plum", "forest", "cherry", "midnight", "wine", "leaf", "sand", "milk"] as const;
 
-const FACTS: ReadonlyArray<readonly [string, string]> = [
-  ["UPI payments", "Collect fees with Razorpay or your own UPI ID."],
-  ["Seats limit", "Set the number of seats. The form shows when they run out."],
-  ["Resume later", "Respondents save progress and finish another day."],
-  ["Quiz mode", "Mark answers and show a score automatically."],
-  ["Webhooks", "Send every response to your own system."],
-  ["Works as an app", "Install Qivo from the browser, on phone or desktop."],
-];
+const MARQUEE = [
+  "UPI payments",
+  "Seat limits",
+  "Resume later",
+  "Quiz mode",
+  "Webhooks",
+  "Installable app",
+] as const;
 
 const FEATURES: ReadonlyArray<readonly [string, string]> = [
   [
@@ -40,12 +43,6 @@ const FEATURES: ReadonlyArray<readonly [string, string]> = [
   ["Installable app", "Add Qivo to your home screen like any other app."],
 ];
 
-const STEPS: ReadonlyArray<readonly [string, string, string]> = [
-  ["01", "Build the form", "Add your questions and set a seat limit. Turn on a UPI fee if the event is paid."],
-  ["02", "Share the link", "Send the link or show the QR code on a projector."],
-  ["03", "Review responses", "Check payments, watch the numbers, and export to Excel."],
-];
-
 const INDIA: ReadonlyArray<readonly [string, string]> = [
   ["Fees by UPI", "Collect registration fees through Razorpay or your own UPI ID. Amounts are in rupees."],
   ["College events", "Fests, hackathons, workshops and seminars, with a seat limit on each."],
@@ -68,7 +65,11 @@ function Strip({ className = "" }: { className?: string }) {
 
 export default function LandingPage() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const heroRef = useRef<HTMLElement>(null);
+  const heroScroll = useHeroScroll(heroRef);
   useReveal(rootRef);
+  useHeroIntro(heroRef);
+  useMagnetic(rootRef);
 
   return (
     <div className="app-root app-shell l-root" ref={rootRef}>
@@ -76,10 +77,10 @@ export default function LandingPage() {
         Skip to content
       </a>
 
-      <header className="l-hero">
+      <header className="l-hero" ref={heroRef}>
         <div className="l-wrap">
           <nav className="l-nav" aria-label="Primary">
-            <Logo to="/" size="lg" tone="on-indigo" />
+            <Logo to="/" size="lg" />
             <ul className="l-nav-links">
               <li className="l-nav-anchor">
                 <a href="#features">Features</a>
@@ -96,7 +97,7 @@ export default function LandingPage() {
                 </Link>
               </li>
               <li>
-                <Link to="/signup" className="btn btn-sm l-nav-cta">
+                <Link to="/signup" className="l-btn l-btn-solid l-btn-sm" data-magnetic>
                   Get started
                 </Link>
               </li>
@@ -105,42 +106,76 @@ export default function LandingPage() {
 
           <div className="l-hero-grid">
             <div className="l-hero-copy">
-              <p className="l-kicker">Forms for colleges, clubs and events in India</p>
-              <h1 className="l-h1">Registrations and fees, in one form.</h1>
-              <p className="l-lede">
+              <p className="l-kicker" data-intro-item>
+                Forms for colleges, clubs and events in India
+              </p>
+              <h1 className="l-h1">
+                <span className="l-h1-line">
+                  <span className="l-h1-inner" data-intro-line>
+                    Registrations
+                  </span>
+                </span>
+                <span className="l-h1-line l-h1-script-line">
+                  <span className="l-h1-inner l-script" data-intro-line>
+                    and fees,
+                  </span>
+                </span>
+                <span className="l-h1-line">
+                  <span className="l-h1-inner" data-intro-line>
+                    in one form.
+                  </span>
+                </span>
+              </h1>
+              <p className="l-lede" data-intro-item>
                 Qivo is a form builder for colleges, teachers, student clubs and event organisers. Take fees by UPI,
                 cap the number of seats, and see every response in one place.
               </p>
-              <div className="l-actions">
-                <Link to="/signup" className="btn btn-accent btn-lg">
+              <div className="l-actions" data-intro-item>
+                <Link to="/signup" className="l-btn l-btn-accent l-btn-lg" data-magnetic>
                   Get started
                 </Link>
-                <a href="#how" className="btn btn-lg l-btn-outline">
+                <a href="#how" className="l-btn l-btn-outline l-btn-lg" data-magnetic>
                   See how it works
                 </a>
               </div>
             </div>
-            <div className="l-hero-demo">
-              <LandingDemo />
-            </div>
+            <HeroStage scroll={heroScroll} />
           </div>
         </div>
       </header>
 
-      <main id="main">
-        <section className="l-facts" aria-labelledby="facts-h">
-          <h2 id="facts-h" className="sr-only">
-            What Qivo does
-          </h2>
-          <div className="l-wrap">
-            <ul className="l-facts-grid">
-              {FACTS.map(([term, line]) => (
-                <li key={term} className="l-fact reveal">
-                  <p className="l-fact-term">{term}</p>
-                  <p className="l-fact-line">{line}</p>
+      <div className="l-marquee" aria-hidden="true">
+        <div className="l-marquee-track">
+          {[0, 1].map((copy) => (
+            <ul key={copy} className="l-marquee-list">
+              {MARQUEE.map((term) => (
+                <li key={term} className="l-marquee-item">
+                  {term}
                 </li>
               ))}
             </ul>
+          ))}
+        </div>
+      </div>
+
+      <main id="main">
+        <StorySection />
+
+        <section className="l-try" aria-labelledby="try-h">
+          <div className="l-wrap l-try-grid">
+            <div className="l-try-copy">
+              <p className="l-label">Try it</p>
+              <h2 id="try-h" className="l-h2 reveal">
+                Fill in a <span className="l-script">sample</span> form.
+              </h2>
+              <p className="l-body reveal">
+                This is what your respondents see. Pick a year, continue to payment, and paste a UTR. Nothing leaves
+                this page.
+              </p>
+            </div>
+            <div className="l-try-demo reveal">
+              <LandingDemo />
+            </div>
           </div>
         </section>
 
@@ -149,7 +184,7 @@ export default function LandingPage() {
             <div className="l-features-head reveal">
               <p className="l-label">Features</p>
               <h2 id="features-h" className="l-h2">
-                Everything on the form, and what happens after.
+                Everything on the form, and <span className="l-script">what happens after.</span>
               </h2>
             </div>
             <ul className="l-list">
@@ -163,26 +198,6 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="l-how" id="how" aria-labelledby="how-h">
-          <div className="l-wrap">
-            <p className="l-label">How it works</p>
-            <h2 id="how-h" className="l-h2 reveal">
-              Three steps.
-            </h2>
-            <ol className="l-steps">
-              {STEPS.map(([num, title, line]) => (
-                <li key={num} className="l-step reveal">
-                  <span className="l-step-num" aria-hidden="true">
-                    {num}
-                  </span>
-                  <p className="l-step-title">{title}</p>
-                  <p className="l-step-line">{line}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
         <section className="l-india" id="india" aria-labelledby="india-h">
           <div className="l-wrap l-india-grid">
             <p className="l-rupee" aria-hidden="true">
@@ -190,9 +205,9 @@ export default function LandingPage() {
             </p>
             <div className="l-india-body">
               <h2 id="india-h" className="l-h2 reveal">
-                Made for how Indian colleges run events.
+                Made for how Indian colleges <span className="l-script">run events.</span>
               </h2>
-              <ul className="l-list l-list-on-berry">
+              <ul className="l-list l-list-on-dark">
                 {INDIA.map(([term, line]) => (
                   <li key={term} className="l-list-item reveal">
                     <p className="l-list-term">{term}</p>
@@ -208,14 +223,16 @@ export default function LandingPage() {
         <section className="l-close" aria-labelledby="close-h">
           <div className="l-wrap">
             <h2 id="close-h" className="l-h2 l-close-h reveal">
-              Build your first form today.
+              Build your first form <span className="l-script">today.</span>
             </h2>
-            <p className="l-lede">Set up a registration form, share the link, and watch the responses come in.</p>
-            <div className="l-actions">
-              <Link to="/signup" className="btn btn-accent btn-lg">
+            <p className="l-lede reveal">
+              Set up a registration form, share the link, and watch the responses come in.
+            </p>
+            <div className="l-actions reveal">
+              <Link to="/signup" className="l-btn l-btn-inverse l-btn-lg" data-magnetic>
                 Get started
               </Link>
-              <Link to="/login" className="btn btn-lg l-btn-outline">
+              <Link to="/login" className="l-btn l-btn-outline-inverse l-btn-lg" data-magnetic>
                 Log in
               </Link>
             </div>
