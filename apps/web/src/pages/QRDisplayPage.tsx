@@ -1,3 +1,4 @@
+import { stripRichText } from "../lib/richText";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
@@ -85,7 +86,7 @@ export default function QRDisplayPage() {
         <h1 className="qr-display-title">{form.title}</h1>
 
         {form.description ? (
-          <p className="qr-display-description">{form.description}</p>
+          <p className="qr-display-description">{stripRichText(form.description)}</p>
         ) : null}
 
         <div className="qr-display-code">

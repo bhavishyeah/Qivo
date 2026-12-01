@@ -11,7 +11,9 @@ import { api, ApiRequestError } from "../lib/api";
 import { evaluateConditions } from "../lib/conditions";
 import { validateQuestionFormat } from "../lib/validation";
 import { nextSectionAfter } from "../lib/sectionJumps";
-import { resolvePipedLabel } from "../lib/piping";
+import { plainPipedLabel, resolvePipedLabel } from "../lib/piping";
+import { stripRichText } from "../lib/richText";
+import RichText from "../components/RichText";
 import { DEFAULT_ACCENT, ensureFontLoaded, resolveTheme } from "../lib/theme";
 import { publicFormVars } from "../lib/publicFormTheme";
 import SignaturePad from "../components/SignaturePad";
@@ -283,7 +285,7 @@ export default function FormPreviewPage() {
         {/* Header */}
         <header className="public-form-header">
           <h1 className="public-form-title">{form.title}</h1>
-          {form.description ? <p className="public-form-description">{form.description}</p> : null}
+          {form.description ? <p className="public-form-description"><RichText text={form.description} /></p> : null}
           {totalSections > 1 ? (
             <p className="public-section-counter" aria-live="polite">
               Section {currentSection + 1} of {totalSections}
@@ -402,7 +404,9 @@ function PreviewQuestion({
   error?: string | undefined;
   onBlur?: (() => void) | undefined;
 }) {
-  const resolvedLabel = resolvePipedLabel(question.label, allQuestions, answers);
+  // Plain text for aria-labels and alt text; the visible label renders rich text.
+  const resolvedLabel = plainPipedLabel(question.label, allQuestions, answers);
+  const labelTransform = (s: string) => resolvePipedLabel(s, allQuestions, answers);
   const previewId = `preview-question-${question.id}`;
   const descriptionId = `${previewId}-description`;
   const errorId = `${previewId}-error`;
@@ -414,7 +418,7 @@ function PreviewQuestion({
 
   const label = (
     <span className="question-label">
-      {resolvedLabel}
+      <RichText text={question.label} transform={labelTransform} />
       {question.required ? (
         <>
           <span className="required-mark" aria-hidden="true"> *</span>
@@ -427,10 +431,10 @@ function PreviewQuestion({
   if (question.type === "TEXT_BLOCK") {
     return (
       <div className="question-field question-block">
-        <h3 className="question-block-title">{resolvedLabel}</h3>
+        <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3>
         {question.description ? (
           <p className="muted question-block-text" style={{ whiteSpace: "pre-wrap" }}>
-            {question.description}
+            <RichText text={question.description} />
           </p>
         ) : null}
       </div>
@@ -441,7 +445,7 @@ function PreviewQuestion({
     return (
       <div className="question-field question-block">
         {question.label && question.label !== "Image" ? (
-          <h3 className="question-block-title">{resolvedLabel}</h3>
+          <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3>
         ) : null}
         {question.imageUrl ? (
           <QuestionImage
@@ -449,7 +453,7 @@ function PreviewQuestion({
             align={question.imageAlign}
             width={question.imageWidth}
             caption={question.imageCaption}
-            label={question.label}
+            label={stripRichText(question.label)}
           />
         ) : null}
       </div>
@@ -459,7 +463,7 @@ function PreviewQuestion({
   const desc = question.description || question.imageUrl ? (
     <>
       {question.description ? (
-        <span className="question-description" id={descriptionId}>{question.description}</span>
+        <span className="question-description" id={descriptionId}><RichText text={question.description} /></span>
       ) : null}
       {question.imageUrl ? (
         <QuestionImage
@@ -467,7 +471,7 @@ function PreviewQuestion({
           align={question.imageAlign}
           width={question.imageWidth}
           caption={question.imageCaption}
-          label={question.label}
+          label={stripRichText(question.label)}
         />
       ) : null}
     </>

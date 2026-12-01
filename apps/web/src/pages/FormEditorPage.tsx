@@ -41,6 +41,10 @@ import ChoiceOptionsEditor from "../components/ChoiceOptionsEditor";
 import DateTimePicker from "../components/DateTimePicker";
 import { useToast } from "../components/Toast";
 import { useOnlineStatus } from "../lib/useOnlineStatus";
+import { useRichTextField } from "../lib/useRichTextField";
+import { stripRichText } from "../lib/richText";
+import RichText from "../components/RichText";
+import RichTextToolbar from "../components/RichTextToolbar";
 import {
   ClipboardCheckIcon,
   DuplicateIcon,
@@ -649,6 +653,8 @@ export default function FormEditorPage() {
     if (before !== descLastSaved.current) void saveDescription(before);
     setEditingDesc(false);
   }
+
+  const descRich = useRichTextField<HTMLTextAreaElement>(form?.description ?? "", changeDescription);
 
   // ─── Question mutations ───────────────────────────────────────────────────
 
@@ -1757,23 +1763,32 @@ export default function FormEditorPage() {
               maxLength={2000}
               value={form.description ?? ""}
               onChange={(e) => changeDescription(e.target.value)}
-              onBlur={commitDescription}
+              {...descRich.fieldProps}
+              onBlur={(e) => {
+                descRich.fieldProps.onBlur(e);
+                // Moving into the formatting toolbar (link box) keeps editing.
+                if (!descRich.isInToolbar(e.relatedTarget as Node | null)) commitDescription();
+              }}
               onKeyDown={(e) => {
+                descRich.fieldProps.onKeyDown(e);
                 if (e.key === "Escape") { e.preventDefault(); cancelDescription(); }
               }}
               autoFocus
             />
           ) : (
-            <button
-              type="button"
+            <div
+              role="button"
+              tabIndex={0}
               className={`editor-form-header-desc editor-form-header-desc-btn${form.description ? "" : " is-empty"}`}
               onClick={startEditingDescription}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startEditingDescription(); } }}
               title="Click to edit description"
               aria-label={form.description ? "Edit form description" : "Add a description"}
             >
-              {form.description ? form.description : "No description"}
-            </button>
+              {form.description ? <RichText text={form.description} /> : "No description"}
+            </div>
           )}
+          {editingDesc ? <RichTextToolbar field={descRich.toolbar} value={form.description ?? ""} /> : null}
           <div className="editor-form-header-meta">
             <span className={`status-pill status-${form.status.toLowerCase()}`}>
               {form.status.replace(/_/g, " ")}
@@ -2311,9 +2326,9 @@ function AppearancePreview({
  */
 function previewLabelWithPlaceholders(label: string, allQuestions: Question[]): string {
   // `.replace` with a fresh call manages the global regex's lastIndex safely.
-  return label.replace(PIPING_TOKEN_RE, (_match, id: string) => {
+  return stripRichText(label).replace(PIPING_TOKEN_RE, (_match, id: string) => {
     const ref = allQuestions.find((q) => q.id === id);
-    return ref ? `[${ref.label.trim() || "Untitled question"}]` : "[unknown reference]";
+    return ref ? `[${stripRichText(ref.label).trim() || "Untitled question"}]` : "[unknown reference]";
   });
 }
 
@@ -2382,6 +2397,11 @@ function QuestionCard({
   const isRating = RATING_TYPES.has(question.type);
   const answerable = isAnswerable(question);
   const hasTokens = question.label.match(PIPING_TOKEN_RE) !== null;
+  // Rich text (bold/italic/underline/link) for titles and descriptions; image blocks have none.
+  const richLabel = question.type !== "IMAGE_BLOCK";
+  const labelField = useRichTextField<HTMLInputElement>(question.label, (label) => onChange(question.id, { label }));
+  const descField = useRichTextField<HTMLInputElement>(question.description ?? "", (v) => onChange(question.id, { description: v || null }));
+  const blockField = useRichTextField<HTMLTextAreaElement>(question.description ?? "", (v) => onChange(question.id, { description: v || null }));
 
   // Rows that stay hidden until asked for (or already in use).
   const [showDesc, setShowDesc] = useState(Boolean(question.description));
@@ -2527,7 +2547,7 @@ function QuestionCard({
             </span>
             <span className="editor-question-summary-head">
               <span className="editor-question-summary-title">
-                {answerable ? titleText : question.label || (question.type === "IMAGE_BLOCK" ? "Image" : "Untitled title")}
+                {answerable ? titleText : stripRichText(question.label) || (question.type === "IMAGE_BLOCK" ? "Image" : "Untitled title")}
                 {question.required ? <span className="editor-required-mark" aria-label="required"> *</span> : null}
               </span>
               <span className="editor-question-badges">
@@ -2573,6 +2593,7 @@ function QuestionCard({
                 onChange={(e) => onChange(question.id, { label: e.target.value })}
                 onClick={(e) => e.stopPropagation()}
                 autoFocus
+                {...(richLabel ? labelField.fieldProps : {})}
               />
               {onAddImage && answerable ? (
                 <button
@@ -2597,12 +2618,14 @@ function QuestionCard({
               )}
             </div>
 
+            {richLabel ? <RichTextToolbar field={labelField.toolbar} value={question.label} /> : null}
             {/* Title-and-description block: body text */}
             {question.type === "TEXT_BLOCK" ? (
               <textarea
                 className="editor-question-desc"
                 aria-label="Description"
                 rows={3}
+                {...blockField.fieldProps}
                 placeholder="Description (optional)"
                 value={question.description ?? ""}
                 onChange={(e) => onChange(question.id, { description: e.target.value || null })}
@@ -2610,10 +2633,12 @@ function QuestionCard({
               />
             ) : null}
 
+            {question.type === "TEXT_BLOCK" ? <RichTextToolbar field={blockField.toolbar} value={question.description ?? ""} /> : null}
             {/* Description */}
             {answerable && showDesc ? (
               <input
                 id={`editor-desc-${question.id}`}
+                {...descField.fieldProps}
                 className="editor-question-desc"
                 type="text"
                 aria-label="Description"
@@ -2624,6 +2649,7 @@ function QuestionCard({
               />
             ) : null}
 
+            {answerable && showDesc ? <RichTextToolbar field={descField.toolbar} value={question.description ?? ""} /> : null}
             {/* Inline image (questions) or the image itself (image blocks) */}
             {question.type !== "TEXT_BLOCK" && onAddImage ? (
               question.imageUrl ? (
@@ -2678,7 +2704,7 @@ function QuestionCard({
                     Insert answer reference
                   </option>
                   {earlierQuestions.map((q) => (
-                    <option key={q.id} value={q.id}>{q.label.slice(0, 30) || "Untitled question"}</option>
+                    <option key={q.id} value={q.id}>{stripRichText(q.label).slice(0, 30) || "Untitled question"}</option>
                   ))}
                 </select>
                 {hasTokens ? (
@@ -3046,7 +3072,7 @@ function QuestionImageEditor({
       <div className="editor-image-frame">
         <PopoverMenu
           label="Image options"
-          trigger={<img src={question.imageUrl ?? ""} alt={question.imageCaption || question.label || "Question image"} />}
+          trigger={<img src={question.imageUrl ?? ""} alt={question.imageCaption || stripRichText(question.label) || "Question image"} />}
           items={items}
           triggerClassName="editor-image-trigger"
         />
@@ -3403,7 +3429,7 @@ function SectionJumpEditor({
               style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem", maxWidth: 180 }}
             >
               {inSectionQuestions.map((q) => (
-                <option key={q.id} value={q.id}>{q.label.slice(0, 30)}</option>
+                <option key={q.id} value={q.id}>{stripRichText(q.label).slice(0, 30)}</option>
               ))}
             </select>
 
@@ -3547,7 +3573,7 @@ function ConditionEditor({
   if (conditions.length > 0 && !editing) {
     const first = conditions[0];
     const ref = allQuestions.find((q) => q.id === first.questionId);
-    const refLabel = (ref?.label.trim() || "Untitled question").slice(0, 40);
+    const refLabel = ((ref ? stripRichText(ref.label).trim() : "") || "Untitled question").slice(0, 40);
     const operatorText: Record<ConditionRule["operator"], string> = {
       equals: "equals",
       not_equals: "does not equal",
@@ -3607,7 +3633,7 @@ function ConditionEditor({
               style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem", maxWidth: 180 }}
             >
               {availableQuestions.map((q) => (
-                <option key={q.id} value={q.id}>{q.label.slice(0, 30)}</option>
+                <option key={q.id} value={q.id}>{stripRichText(q.label).slice(0, 30)}</option>
               ))}
             </select>
 

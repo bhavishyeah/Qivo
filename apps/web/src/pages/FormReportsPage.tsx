@@ -14,7 +14,7 @@ import {
 } from "recharts";
 import { api, ApiRequestError } from "../lib/api";
 import { isImageUrl } from "../lib/upload";
-import { stripPipingTokens } from "../lib/piping";
+import { plainLabel } from "../lib/piping";
 import { Chips } from "../components/Chips";
 import { FunnelChart } from "../components/FunnelChart";
 import { StatCards } from "../components/StatCards";
@@ -287,10 +287,10 @@ export default function FormReportsPage() {
     const resolution = report.questions.map((q) => ({
       id: q.questionId,
       label: q.label,
-    })) as unknown as Parameters<typeof stripPipingTokens>[1];
+    })) as unknown as Parameters<typeof plainLabel>[1];
     return report.questions.map((q) => ({
       id: q.questionId,
-      label: stripPipingTokens(q.label, resolution),
+      label: plainLabel(q.label, resolution),
     }));
   }, [report]);
 
@@ -336,10 +336,10 @@ export default function FormReportsPage() {
   const labelResolutionList = rawQuestionReports.map((q) => ({
     id: q.questionId,
     label: q.label,
-  })) as unknown as Parameters<typeof stripPipingTokens>[1];
+  })) as unknown as Parameters<typeof plainLabel>[1];
   const questionReports = rawQuestionReports.map((q) => ({
     ...q,
-    label: stripPipingTokens(q.label, labelResolutionList),
+    label: plainLabel(q.label, labelResolutionList),
   }));
   const filterActive = report.filterApplied;
   const rangeActive = range.preset !== "all";

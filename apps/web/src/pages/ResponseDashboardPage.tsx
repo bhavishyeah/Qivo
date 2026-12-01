@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import { api, ApiRequestError } from "../lib/api";
 import { isImageUrl } from "../lib/upload";
 import { Chips } from "../components/Chips";
-import { stripPipingTokens } from "../lib/piping";
+import { plainLabel } from "../lib/piping";
 import {
   ManualPaymentCell,
   ManualPaymentSummaryBar,
@@ -29,7 +29,7 @@ import type {
  * instead of leaking raw braces. Display-only; the stored label is untouched.
  */
 function questionHeaderLabel(question: Question, questions: Question[]): string {
-  return stripPipingTokens(question.label, questions);
+  return plainLabel(question.label, questions);
 }
 
 function escapeCsvValue(value: unknown): string {
@@ -554,7 +554,7 @@ function ResponseDetail({
   // Non-resolving context: neutralize piping tokens in stored labels so the
   // detail view shows a readable placeholder, never raw `{{question_abc}}`.
   const questionLabels = new Map(
-    questions.map((q) => [q.id, stripPipingTokens(q.label, questions)]),
+    questions.map((q) => [q.id, plainLabel(q.label, questions)]),
   );
   const answerEntries = Object.entries(response.answers);
 

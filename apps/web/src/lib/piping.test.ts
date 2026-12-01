@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolvePipedLabel, stripPipingTokens } from "./piping";
+import { plainLabel, plainPipedLabel, resolvePipedLabel, stripPipingTokens } from "./piping";
 import type { AnswerValue, Question } from "../types";
 
 function q(partial: Partial<Question> & { id: string }): Question {
@@ -181,5 +181,25 @@ describe("stripPipingTokens", () => {
   it("tolerates whitespace inside the braces", () => {
     const questions = [q({ id: "question_a", label: "Name" })];
     expect(stripPipingTokens("Hi {{  question_a  }}", questions)).toBe("Hi [Name]");
+  });
+});
+
+describe("plain label helpers", () => {
+  const questions = [q({ id: "question_a", label: "**Team** [name](https://a.com)" })];
+  it("plainLabel strips markers before replacing tokens and strips the referenced label too", () => {
+    expect(plainLabel("Confirm **{{question_a}}**", questions)).toBe("Confirm [Team name]");
+  });
+  it("plainLabel gives a plain CSV/XLSX header for a formatted label", () => {
+    expect(plainLabel("**Name** [x](https://a.com)", [])).toBe("Name x");
+  });
+  it("leaves legacy labels untouched", () => {
+    expect(plainLabel("Rate (1*5)", [])).toBe("Rate (1*5)");
+  });
+  it("plainPipedLabel strips the label and the unanswered-required hint", () => {
+    const qs = [q({ id: "question_a", label: "**Team**", required: true })];
+    expect(plainPipedLabel("Hi *{{question_a}}*", qs, {})).toBe('Hi [answer "Team" first]');
+  });
+  it("an answer containing markup stays literal in plain labels", () => {
+    expect(plainPipedLabel("Hi {{question_a}}", [q({ id: "question_a", label: "Name" })], { question_a: "**x**" })).toBe("Hi **x**");
   });
 });

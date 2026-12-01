@@ -344,12 +344,75 @@ test('on a phone the colour picker is a bottom sheet with a backdrop', async ({ 
   await page.getByRole('button', { name: 'Background color: pick a colour' }).click()
   const sheet = page.getByRole('dialog', { name: 'Background color picker' })
   await expect(sheet).toHaveClass(/is-sheet/)
-  const box = (await sheet.boundingBox())!
-  expect(box.x).toBe(0)
-  expect(box.width).toBe(375)
-  expect(Math.round(box.y + box.height)).toBe(700)
+  // The sheet slides in; wait for it to settle on the bottom edge.
+  await expect.poll(async () => {
+    const box = (await sheet.boundingBox())!
+    return [box.x, box.width, Math.round(box.y + box.height)]
+  }).toEqual([0, 375, 700])
   await sheet.getByRole('radio', { name: 'Mint #d7f2e3' }).click()
   await page.locator('.cp-backdrop').click({ position: { x: 20, y: 20 } })
   await expect(sheet).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Background color hex value' })).toHaveValue('#d7f2e3')
+})
+test('rich text toolbar formats the question title and keeps focus', async ({ page, api }) => {
+  const form = seedForm(api)
+  await page.goto(`/forms/${form.id}/edit`)
+  await card(page, 'First question').click()
+  const title = page.getByRole('textbox', { name: 'Question title' })
+  const bar = page.getByRole('toolbar', { name: 'Text formatting' })
+  await title.click()
+  await expect(bar).toBeVisible()
+  await expect(bar.getByRole('button')).toHaveCount(5)
+
+  await title.press('Control+a')
+  await bar.getByRole('button', { name: 'Bold' }).click()
+  await expect(title).toHaveValue('**First question**')
+  await expect(title).toBeFocused()
+  await expect(bar.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.rt-preview strong')).toHaveText('First question')
+
+  // Ctrl+I adds italic around the selection that the toolbar left in place.
+  await title.press('Control+i')
+  await expect(title).toHaveValue('***First question***')
+  await bar.getByRole('button', { name: 'Clear formatting' }).click()
+  await expect(title).toHaveValue('First question')
+  await expect(page.locator('.rt-preview')).toHaveCount(0)
+
+  // Link: URL gets https:// when missing, bad schemes are rejected inline.
+  await title.press('Control+a')
+  await bar.getByRole('button', { name: 'Link' }).click()
+  const url = page.getByRole('textbox', { name: 'Link URL' })
+  await url.fill('javascript:alert(1)')
+  await url.press('Enter')
+  await expect(page.getByRole('alert').filter({ hasText: 'Enter a web' })).toBeVisible()
+  await url.fill('example.com')
+  await url.press('Enter')
+  await expect(title).toHaveValue('[First question](https://example.com)')
+  await expect(title).toBeFocused()
+
+  // Autosave stores the raw markup in the label.
+  await expect
+    .poll(() => api.callsTo('PATCH', /\/questions\/[^/]+$/).at(-1)?.body)
+    .toMatchObject({ label: '[First question](https://example.com)' })
+})
+
+test('the public form renders formatted labels, descriptions and safe links', async ({ page, api }) => {
+  const form = api.addForm({ title: 'Rich form', status: 'PUBLISHED', description: 'Read the **rules** at [site](https://example.com)' }, [
+    { label: 'Your **bold** *italic* __underlined__ name', description: 'See [docs](https://docs.example.com) or [bad](javascript:alert(1))', type: 'SHORT_TEXT', required: true },
+    { label: 'Rate (1*5) and file_name_here', type: 'SHORT_TEXT', required: false },
+  ])
+  await page.goto(`/f/${form.slug}`)
+
+  const label = page.locator('.question-label').first()
+  await expect(label.locator('strong')).toHaveText('bold')
+  await expect(label.locator('em')).toHaveText('italic')
+  await expect(label.locator('u')).toHaveText('underlined')
+  await expect(label.locator('.required-mark')).toBeVisible()
+  await expect(page.getByLabel(/Your bold italic underlined name/)).toBeVisible()
+  const link = page.getByRole('link', { name: 'docs' })
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer nofollow')
+  await expect(page.getByRole('link', { name: 'bad' })).toHaveCount(0)
+  await expect(page.locator('.public-form-description a')).toHaveAttribute('href', 'https://example.com')
+  await expect(page.locator('.question-label').nth(1)).toContainText('Rate (1*5) and file_name_here')
 })

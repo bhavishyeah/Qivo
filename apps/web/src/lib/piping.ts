@@ -1,6 +1,7 @@
 import type { AnswerValue, Question } from "../types";
 import { isOtherAnswer, otherText } from "./otherOption";
 import { formatGridAnswer } from "./questionTypes";
+import { stripRichText } from "./richText";
 
 /**
  * Matches a piping token `{{ questionId }}` and captures the trimmed id.
@@ -96,7 +97,7 @@ export function resolvePipedLabel(
     if (isUnanswered(value)) {
       // Required but not yet answered -> inline guidance; optional -> blank.
       // The referenced label is inserted raw (not recursively resolved).
-      return q.required ? `[answer "${q.label.trim()}" first]` : "";
+      return q.required ? `[answer "${stripRichText(q.label).trim()}" first]` : "";
     }
 
     return renderAnswerValue(q, value);
@@ -127,7 +128,25 @@ export function stripPipingTokens(
   for (const q of questions) byId.set(q.id, q);
 
   return label.replace(PIPING_TOKEN_RE, (_match, id: string) => {
-    const referenced = byId.get(id)?.label?.trim();
+    const referenced = stripRichText(byId.get(id)?.label ?? "").trim();
     return referenced ? `[${referenced}]` : STRIP_FALLBACK;
   });
+}
+
+/**
+ * Plain display text of a (possibly formatted) question label for contexts that are not styled
+ * (headers, exports, chart labels, pickers): markers removed first, then tokens replaced with the
+ * referenced questions' plain labels.
+ */
+export function plainLabel(label: string, questions: Question[]): string {
+  return stripPipingTokens(stripRichText(label), questions);
+}
+
+/** Plain label with piping tokens resolved against live answers (alerts, aria-labels, alt text). */
+export function plainPipedLabel(
+  label: string,
+  questions: Question[],
+  answers: Record<string, AnswerValue>,
+): string {
+  return resolvePipedLabel(stripRichText(label), questions, answers);
 }

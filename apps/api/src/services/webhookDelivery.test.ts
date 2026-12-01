@@ -193,6 +193,10 @@ describe("buildResponseCreatedPayload (AC8)", () => {
         question_ab12cd34: "Your name",
         question_ef56gh78: "Favourite colours",
       },
+      questionsRaw: {
+        question_ab12cd34: "Your name",
+        question_ef56gh78: "Favourite colours",
+      },
       optionLabels: {},
     });
   });

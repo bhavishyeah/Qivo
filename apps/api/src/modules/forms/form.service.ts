@@ -41,6 +41,7 @@ import {
   sendFormEventWebhooks,
 } from "../../services/webhookDelivery.js";
 import { stripPipingTokens } from "../../utils/pipingTokens.js";
+import { stripRichText } from "../../utils/stripRichText.js";
 import {
   buildManualPaymentRecord,
   getActiveManualUpi,
@@ -1669,7 +1670,7 @@ export async function publishForm(
   for (const question of questions) {
     const problem = validateQuestionSettings(question.type, question.settings);
     if (problem) {
-      const error = new Error(`Question "${question.label}": ${problem}`);
+      const error = new Error(`Question "${stripRichText(question.label)}": ${problem}`);
       error.name = "FORM_NOT_READY";
       throw error;
     }
@@ -2689,7 +2690,7 @@ export function validateSubmission(
 
   if (missingRequiredQuestion) {
     const error = new Error(
-      `Answer required for question: ${missingRequiredQuestion.label}`,
+      `Answer required for question: ${stripRichText(missingRequiredQuestion.label)}`,
     );
     error.name = "INVALID_RESPONSE";
     throw error;
@@ -2701,7 +2702,7 @@ export function validateSubmission(
     const problem = validateAnswerAgainstQuestion(question, value);
     if (problem) {
       const error = new Error(
-        `Invalid answer for "${question.label}": ${problem}`,
+        `Invalid answer for "${stripRichText(question.label)}": ${problem}`,
       );
       error.name = "INVALID_RESPONSE";
       throw error;
@@ -2786,7 +2787,7 @@ function escapeHtml(value: string): string {
  * never throws; awkward or empty answers are simply omitted. Every value is
  * HTML-escaped so it is safe to interpolate into the email HTML.
  */
-function buildConfirmationAnswerList(
+export function buildConfirmationAnswerList(
   questions: FormQuestion[],
   answers: Record<string, unknown>,
 ): Array<{ label: string; value: string }> {
@@ -2795,7 +2796,7 @@ function buildConfirmationAnswerList(
   // Map of question id -> raw label, so piping tokens in one label can resolve
   // to the referenced question's label (display-only; stored labels untouched).
   const labelsById = new Map<string, string>();
-  for (const q of questions) labelsById.set(q.id, q.label);
+  for (const q of questions) labelsById.set(q.id, stripRichText(q.label));
 
   for (const question of questions) {
     const raw = answers[question.id];
@@ -2832,7 +2833,7 @@ function buildConfirmationAnswerList(
     if (rendered === null || rendered.trim() === "") continue;
 
     list.push({
-      label: escapeHtml(stripPipingTokens(question.label, labelsById)),
+      label: escapeHtml(stripPipingTokens(stripRichText(question.label), labelsById)),
       value: escapeHtml(rendered),
     });
   }

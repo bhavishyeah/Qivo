@@ -45,7 +45,9 @@ import {
 import { formatCloseLabel } from "../lib/closeTime";
 import ReviewBanner from "../components/ReviewBanner";
 import { clampResumeSection } from "../lib/resumeSection";
-import { resolvePipedLabel } from "../lib/piping";
+import { plainPipedLabel, resolvePipedLabel } from "../lib/piping";
+import { stripRichText } from "../lib/richText";
+import RichText from "../components/RichText";
 import { isImageUrl, uploadToCloudinary } from "../lib/upload";
 import SignaturePad, { type SignaturePadHandle } from "../components/SignaturePad";
 import { useForceLightScheme } from "../lib/useForceLightScheme";
@@ -476,7 +478,7 @@ export default function PublicFormPage() {
       if (!evaluateConditions(q.conditions, answers)) return false;
       return isAnswerMissing(q, answers[q.id]);
     });
-    if (missing) return `Please answer: ${missing.label}`;
+    if (missing) return `Please answer: ${stripRichText(missing.label)}`;
     return "";
   }
 
@@ -500,7 +502,7 @@ export default function PublicFormPage() {
         if (!q.required) continue;
         // Skip questions hidden by conditional logic
         if (!evaluateConditions(q.conditions, answers)) continue;
-        if (isAnswerMissing(q, answers[q.id])) return `Please answer: ${q.label}`;
+        if (isAnswerMissing(q, answers[q.id])) return `Please answer: ${stripRichText(q.label)}`;
       }
     }
     return "";
@@ -1154,7 +1156,7 @@ export default function PublicFormPage() {
           ) : null}
           <h1 className="public-form-title">{form.title}</h1>
           {form.description ? (
-            <p className="public-form-description">{form.description}</p>
+            <p className="public-form-description"><RichText text={form.description} /></p>
           ) : null}
           {isMultiSection ? (
             <p className="public-section-counter" aria-live="polite">
@@ -1729,11 +1731,13 @@ export function QuestionField({
     }
   }
 
-  const resolvedLabel = resolvePipedLabel(question.label, allQuestions, answers);
+  // Plain text for aria-labels and alt text; the visible label renders rich text.
+  const resolvedLabel = plainPipedLabel(question.label, allQuestions, answers);
+  const labelTransform = (s: string) => resolvePipedLabel(s, allQuestions, answers);
 
   const label = (
     <span className="question-label">
-      {resolvedLabel}
+      <RichText text={question.label} transform={labelTransform} />
       {question.required ? (
         <>
           <span className="required-mark" aria-hidden="true"> *</span>
@@ -1746,10 +1750,10 @@ export function QuestionField({
   if (question.type === "TEXT_BLOCK") {
     return (
       <div className="question-field question-block">
-        <h3 className="question-block-title">{resolvedLabel}</h3>
+        <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3>
         {description ? (
           <p className="muted question-block-text" style={{ whiteSpace: "pre-wrap" }}>
-            {description}
+            <RichText text={description} />
           </p>
         ) : null}
       </div>
@@ -1760,7 +1764,7 @@ export function QuestionField({
     return (
       <div className="question-field question-block">
         {question.label && question.label !== "Image" ? (
-          <h3 className="question-block-title">{resolvedLabel}</h3>
+          <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3>
         ) : null}
         {question.imageUrl ? (
           <QuestionImage
@@ -1768,7 +1772,7 @@ export function QuestionField({
             align={question.imageAlign}
             width={question.imageWidth}
             caption={question.imageCaption}
-            label={question.label}
+            label={stripRichText(question.label)}
           />
         ) : null}
       </div>
@@ -1780,7 +1784,7 @@ export function QuestionField({
       <>
         {description ? (
           <span className="question-description" id={descriptionId}>
-            {description}
+            <RichText text={description} />
           </span>
         ) : null}
         {question.imageUrl ? (
@@ -1789,7 +1793,7 @@ export function QuestionField({
             align={question.imageAlign}
             width={question.imageWidth}
             caption={question.imageCaption}
-            label={question.label}
+            label={stripRichText(question.label)}
           />
         ) : null}
       </>

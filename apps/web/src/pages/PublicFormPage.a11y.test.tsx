@@ -150,3 +150,38 @@ describe("PublicFormPage QuestionField accessibility", () => {
     expect(html).toContain('aria-haspopup="listbox"');
   });
 });
+
+describe("PublicFormPage rich text labels", () => {
+  it("renders formatted labels with the required mark, links safely and a plain accessible name", () => {
+    const q: Question = {
+      id: "q9",
+      label: "**Full** *name* __please__ [help](https://a.com)",
+      description: "Use **legal** name",
+      type: "SHORT_TEXT",
+      required: true,
+    };
+    const html = renderField(q);
+    expect(html).toContain("<strong>Full</strong>");
+    expect(html).toContain("<em>name</em>");
+    expect(html).toContain("<u>please</u>");
+    expect(html).toContain('<a href="https://a.com" target="_blank" rel="noopener noreferrer nofollow">help</a>');
+    expect(html).toContain('class="required-mark"');
+    expect(html).toContain('for="question-q9"');
+    expect(html).toContain("<strong>legal</strong>");
+    expect(html).toContain('aria-describedby="question-q9-description"');
+  });
+
+  it("uses the plain label for aria-labels on file uploads", () => {
+    const q: Question = { id: "f1", label: "**Resume** upload", type: "FILE_UPLOAD", required: false };
+    const html = renderField(q);
+    expect(html).toContain("Upload a file for: Resume upload");
+    expect(html).not.toContain("**");
+  });
+
+  it("keeps legacy labels exactly as typed", () => {
+    const q: Question = { id: "q8", label: "Rate (1*5) and file_name_here", type: "SHORT_TEXT", required: false };
+    const html = renderField(q);
+    expect(html).toContain("Rate (1*5) and file_name_here");
+    expect(html).not.toMatch(/<(strong|em|u)>/);
+  });
+});

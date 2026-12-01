@@ -25,6 +25,7 @@ import {
   isOtherAnswer,
 } from "../modules/forms/otherOption.js";
 import { parseGridConfig } from "../modules/forms/questionTypes.js";
+import { stripRichText } from "../utils/stripRichText.js";
 
 // ── Constants (module-level; no new env vars) ────────────────────────────────
 
@@ -101,7 +102,10 @@ export type ResponseCreatedPayload = {
   answers: Record<string, unknown>;
   /** Human-readable rendering of each answer, keyed by questionId (back-compat add). */
   answersLabeled: Record<string, unknown>;
+  /** Plain-text question labels (rich text markers removed). */
   questions: Record<string, string>;
+  /** Labels exactly as stored, including any rich text markers. */
+  questionsRaw: Record<string, string>;
   /** Per-question option value→label map so receivers can resolve either way. */
   optionLabels: Record<string, Record<string, string>>;
   /** Present only for manual-UPI forms. */
@@ -184,10 +188,12 @@ export function buildResponseCreatedPayload(args: {
   manualPayment?: { utr: string; proofUrl?: string; status: string } | undefined;
 }): ResponseCreatedPayload {
   const questions: Record<string, string> = {};
+  const questionsRaw: Record<string, string> = {};
   const optionLabels: Record<string, Record<string, string>> = {};
   const byId = new Map<string, PayloadQuestion>();
   for (const q of args.questions) {
-    questions[q.id] = q.label;
+    questions[q.id] = stripRichText(q.label);
+    questionsRaw[q.id] = q.label;
     byId.set(q.id, q);
     if (q.options && q.options.length > 0) {
       const map: Record<string, string> = {};
@@ -210,6 +216,7 @@ export function buildResponseCreatedPayload(args: {
     answers: args.answers,
     answersLabeled,
     questions,
+    questionsRaw,
     optionLabels,
     ...(args.manualPayment ? { manualPayment: args.manualPayment } : {}),
   };

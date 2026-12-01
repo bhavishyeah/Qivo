@@ -1,3 +1,4 @@
+import { stripRichText } from "../lib/richText";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiRequestError } from "../lib/api";
@@ -201,7 +202,7 @@ export default function DashboardPage() {
     if (search.trim()) {
       const q = search.toLowerCase();
       result = result.filter(
-        (f) => f.title.toLowerCase().includes(q) || (f.description ?? "").toLowerCase().includes(q),
+        (f) => f.title.toLowerCase().includes(q) || stripRichText(f.description ?? "").toLowerCase().includes(q),
       );
     }
 
@@ -368,7 +369,7 @@ export default function DashboardPage() {
                     <Link className="form-card-link" to={`/forms/${form.id}/edit`}>{form.title}</Link>
                   </h2>
 
-                  {form.description ? <p className="form-card-desc">{form.description}</p> : null}
+                  {form.description ? <p className="form-card-desc">{stripRichText(form.description)}</p> : null}
 
                   <div className="form-card-foot">
                     <p className="form-card-date">

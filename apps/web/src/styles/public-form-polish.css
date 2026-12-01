@@ -745,3 +745,18 @@
     animation: none;
   }
 }
+/* Rich text (bold/italic/underline/links) inside labels, descriptions and text blocks. */
+.question-label a,
+.question-description a,
+.question-block-title a,
+.question-block-text a {
+  color: var(--pf-link-c, var(--qivo-primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* The form description sits on the page background, so its links follow the text colour. */
+.public-form-description a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
