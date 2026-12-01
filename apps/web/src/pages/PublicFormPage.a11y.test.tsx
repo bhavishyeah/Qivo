@@ -130,4 +130,23 @@ describe("PublicFormPage QuestionField accessibility", () => {
     // The red glyph must be hidden from assistive tech so the signal is text.
     expect(html).toContain('aria-hidden="true"');
   });
+
+  it("renders a TIME question as a labelled HH:MM pair of listbox triggers", () => {
+    const q: Question = {
+      id: "q7",
+      label: "Start time",
+      type: "TIME",
+      required: false,
+    };
+    const html = renderField(q, { value: "14:30" });
+    // The field is a group named by its legend (no native <input type="time">).
+    expect(html).not.toContain('type="time"');
+    expect(html).toContain('id="question-q7-legend"');
+    expect(html).toContain('aria-labelledby="question-q7-legend"');
+    expect(html).toContain('role="group"');
+    // Two listbox triggers, labelled Hour and Minute, carrying the HH:MM value.
+    expect(html).toContain('aria-label="Hour: 14"');
+    expect(html).toContain('aria-label="Minute: 30"');
+    expect(html).toContain('aria-haspopup="listbox"');
+  });
 });

@@ -52,6 +52,22 @@
   color: var(--pf-muted, var(--qivo-text-muted));
 }
 
+/* Section progress bar (multi-section forms). The bar lives inside the form
+   card and is themed to the form accent so it reads as an intentional progress
+   indicator, never the flat grey line that previously sat at the top of the
+   page above the title. */
+.public-form-shell .public-progress-bar {
+  height: 6px;
+  margin: 0 0 16px;
+  background: color-mix(in srgb, var(--pf-accent-c) 14%, #ffffff);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.public-form-shell .public-progress-fill {
+  background: var(--pf-accent-c);
+  border-radius: 999px;
+}
+
 /* ---- Choice controls: radio, checkbox, Yes/No, Other, rating ------------ */
 .public-form-shell .choice-list {
   display: grid;
@@ -306,6 +322,47 @@
 .public-form-shell .grid-question input {
   width: 100%;
   height: 100%;
+}
+
+/* ---- Custom TIME question picker (HH:MM selects) -----------------------
+   Replaces the generic native <input type="time">. Two side-by-side listbox
+   triggers themed to the form accent so they match the rest of the respondent
+   controls. Light-only; reads the form's --qivo-/--pf-* variables. */
+.public-form-shell .pf-time-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.public-form-shell .pf-time-colon {
+  color: var(--qivo-text-muted, #94a3b8);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.public-form-shell .pf-time-row .select-trigger {
+  min-height: 44px;
+  min-width: 68px;
+  padding: 0 12px;
+  border: 1.5px solid var(--qivo-input-border, #cbd5e1);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--qivo-text, #1e293b);
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.public-form-shell .pf-time-row .select-trigger:hover:not(:disabled) {
+  border-color: var(--pf-accent-c);
+}
+.public-form-shell .pf-time-row .select-trigger:focus-visible,
+.public-form-shell .pf-time-row .select-trigger[aria-expanded="true"] {
+  border-color: var(--pf-accent-c);
+  box-shadow: 0 0 0 3px var(--pf-ring);
+  outline: none;
+}
+.public-form-shell .pf-time-row .select-trigger-text.is-placeholder {
+  color: var(--qivo-placeholder, #94a3b8);
+  font-weight: 500;
 }
 
 /* ---- Manual UPI payment ------------------------------------------------- */

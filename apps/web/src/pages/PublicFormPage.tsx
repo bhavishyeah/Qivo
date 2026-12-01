@@ -21,6 +21,7 @@ import {
 } from "../lib/api";
 import { evaluateConditions } from "../lib/conditions";
 import ChoiceOther from "../components/ChoiceOther";
+import Select from "../components/Select";
 import {
   isOtherAnswer,
   makeOtherAnswer,
@@ -1142,15 +1143,6 @@ export default function PublicFormPage() {
           />
         ) : null}
         {/* Progress bar */}
-        {isMultiSection ? (
-          <div className="public-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent}>
-            <div
-              className="public-progress-fill"
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
-        ) : null}
-
         {/* Header */}
         <header className="public-form-header">
           {form.branding?.logoUrl ? (
@@ -1210,6 +1202,19 @@ export default function PublicFormPage() {
 
         {/* Form body */}
         <form onSubmit={handleSubmit} noValidate className="public-form-body">
+          {/* Section progress — themed to the form accent (see
+              public-form-polish.css) and kept inside the form card so it reads
+              as an intentional indicator, not a stray grey line at the top of
+              the page. Multi-section forms only. */}
+          {isMultiSection ? (
+            <div className="public-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent}>
+              <div
+                className="public-progress-fill"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          ) : null}
+
           {/* Email field — only on first section */}
           {form.schema.settings.collectEmail && isFirstSection ? (
             <div className="question-field">
@@ -2386,11 +2391,60 @@ export function QuestionField({
     );
   }
 
+  if (question.type === "TIME") {
+    // Custom accessible HH:MM picker (two Selects) instead of the generic native
+    // <input type="time">. Value stays "HH:MM" for storage; the field is named by
+    // its legend and the two controls are keyboard-navigable listboxes.
+    const timeStr = typeof value === "string" && /^\d{2}:\d{2}$/.test(value) ? value : "";
+    const hh = timeStr ? timeStr.slice(0, 2) : "";
+    const mm = timeStr ? timeStr.slice(3, 5) : "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const hourOptions = Array.from({ length: 24 }, (_, i) => ({ value: pad(i), label: pad(i) }));
+    const minuteOptions = Array.from({ length: 60 }, (_, i) => ({ value: pad(i), label: pad(i) }));
+    const legendId = `${inputId}-legend`;
+    return (
+      <fieldset className="question-field pf-time-field">
+        <legend id={legendId}>{label}</legend>
+        {descriptionElement}
+        <div
+          className="pf-time-row"
+          role="group"
+          aria-labelledby={legendId}
+          aria-required={question.required ? true : undefined}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={
+            [description ? descriptionId : null, error ? errorId : null]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+        >
+          <Select
+            value={hh}
+            options={hourOptions}
+            onChange={(h) => onChange(question.id, `${h}:${mm || "00"}`)}
+            aria-label="Hour"
+            placeholder="HH"
+            fullWidth={false}
+          />
+          <span className="pf-time-colon" aria-hidden="true">:</span>
+          <Select
+            value={mm}
+            options={minuteOptions}
+            onChange={(m) => onChange(question.id, `${hh || "00"}:${m}`)}
+            aria-label="Minute"
+            placeholder="MM"
+            fullWidth={false}
+          />
+        </div>
+        {errorElement}
+      </fieldset>
+    );
+  }
+
   const inputType =
     question.type === "EMAIL" ? "email"
     : question.type === "NUMBER" ? "number"
     : question.type === "DATE" ? "date"
-    : question.type === "TIME" ? "time"
     : question.type === "URL" ? "url"
     : question.type === "PHONE" ? "tel"
     : "text";
@@ -2400,7 +2454,7 @@ export function QuestionField({
     : question.type === "NUMBER" ? "Enter a number"
     : question.type === "URL" ? "https://example.com"
     : question.type === "PHONE" ? "+91 98765 43210"
-    : question.type === "DATE" || question.type === "TIME" ? ""
+    : question.type === "DATE" ? ""
     : "Your answer...";
 
   return (
