@@ -1,30 +1,30 @@
 ﻿import { Canvas, useFrame } from "@react-three/fiber";
 import { useRef, useState, type RefObject } from "react";
 import { MathUtils, type Group } from "three";
-import CardSet from "./CardSet";
-import { CARD_KINDS } from "./cardKinds";
+import Confetti from "./Confetti";
 import { isCompactDevice, prefersReducedMotion } from "./env";
 import { blendPose, layoutPosition, newPose, STORY_LAYOUTS } from "./layouts";
+import { OBJ, OBJECT_COUNT } from "./objects";
+import SceneObjects from "./SceneObjects";
 import { useCardTextures } from "./useCardTextures";
 import { useInView } from "./useInView";
 import { useWindowPointer } from "./useWindowPointer";
 
-const COIN = CARD_KINDS.length;
+type RigProps = { progress: RefObject<number>; reduced: boolean; compact: boolean };
 
-type RigProps = { progress: RefObject<number>; reduced: boolean };
-
-function StoryRig({ progress, reduced }: RigProps) {
+function StoryRig({ progress, reduced, compact }: RigProps) {
   const textures = useCardTextures();
   const pointer = useWindowPointer();
   const tilt = useRef<Group>(null);
   const set = useRef<Group>(null);
   const smooth = useRef(0);
+  const burst = useRef(0);
   const scratch = useRef(newPose());
 
   useFrame((state, dt) => {
     const tiltGroup = tilt.current;
     const root = set.current;
-    if (!tiltGroup || !root || root.children.length <= COIN) return;
+    if (!tiltGroup || !root || root.children.length < OBJECT_COUNT) return;
 
     const time = state.clock.elapsedTime;
     const live = reduced ? 0 : 1;
@@ -37,19 +37,24 @@ function StoryRig({ progress, reduced }: RigProps) {
     const b = STORY_LAYOUTS[from + 1];
     const out = scratch.current;
 
+    // Confetti goes off when the last step settles.
+    burst.current = MathUtils.damp(burst.current, t > 2.6 ? 1 : 0, 3, dt);
+
     const aspect = state.viewport.width / state.viewport.height;
     const xc = MathUtils.clamp(aspect, 0.55, 1);
-    const fit = Math.min(1, state.viewport.width / (5.3 * xc + 0.6), state.viewport.height / 4.0);
+    const fit = Math.min(1, state.viewport.width / (4.8 * xc + 0.4), state.viewport.height / 4.2);
     tiltGroup.scale.setScalar(fit);
     tiltGroup.rotation.y = MathUtils.damp(tiltGroup.rotation.y, live * pointer.current.x * 0.18, 4, dt);
     tiltGroup.rotation.x = MathUtils.damp(tiltGroup.rotation.x, live * -pointer.current.y * 0.1, 4, dt);
 
-    for (let i = 0; i <= COIN; i += 1) {
+    for (let i = 0; i < OBJECT_COUNT; i += 1) {
       const node = root.children[i];
-      blendPose(i < COIN ? a.cards[i] : a.coin, i < COIN ? b.cards[i] : b.coin, f, out);
+      blendPose(a[i], b[i], f, out);
+      node.visible = out.s > 0.02;
       const bob = live * Math.sin(time * 0.9 + i * 1.3) * 0.04;
       node.position.set(out.pos[0] * xc, out.pos[1] + bob, out.pos[2]);
-      node.rotation.set(out.rot[0], out.rot[1] + (i === COIN ? time * 1.1 * live : 0), out.rot[2]);
+      const spin = i === OBJ.COIN ? time * 1.1 * live : i === OBJ.RING ? time * 0.6 * live : 0;
+      node.rotation.set(out.rot[0], out.rot[1] + (i === OBJ.RING ? 0 : spin), out.rot[2] + (i === OBJ.RING ? spin : 0));
       node.scale.setScalar(out.s);
     }
   });
@@ -57,7 +62,8 @@ function StoryRig({ progress, reduced }: RigProps) {
   if (!textures) return null;
   return (
     <group ref={tilt}>
-      <CardSet ref={set} textures={textures} />
+      <SceneObjects ref={set} textures={textures} />
+      <Confetti count={compact ? 28 : 56} burst={burst} onlyOnBurst reduced={reduced} />
     </group>
   );
 }
@@ -79,10 +85,9 @@ export default function StoryScene({ progress }: { progress: RefObject<number> }
         <ambientLight intensity={1.15} />
         <directionalLight position={[3, 4, 5]} intensity={2.2} />
         <directionalLight position={[-4, -2, 2]} intensity={0.6} />
-        <StoryRig progress={progress} reduced={reduced} />
+        <StoryRig progress={progress} reduced={reduced} compact={compact} />
       </Canvas>
     </div>
   );
 }
-
 

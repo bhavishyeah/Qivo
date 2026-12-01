@@ -1,13 +1,6 @@
 import { ExtrudeGeometry, Float32BufferAttribute, Shape, ShapeGeometry } from "three";
 
-export const CARD_W = 1.5;
-export const CARD_H = 2;
-const RADIUS = 0.13;
-const DEPTH = 0.06;
 const BEVEL = 0.014;
-
-/** Z of the printed face, just in front of the bevelled body. */
-export const FACE_Z = DEPTH / 2 + BEVEL + 0.002;
 
 function roundedRect(w: number, h: number, r: number): Shape {
   const x = -w / 2;
@@ -25,32 +18,37 @@ function roundedRect(w: number, h: number, r: number): Shape {
   return shape;
 }
 
-export type CardGeometry = { body: ExtrudeGeometry; face: ShapeGeometry };
+export type Slab = { body: ExtrudeGeometry; face: ShapeGeometry; faceZ: number };
 
-let cached: CardGeometry | null = null;
+const cache = new Map<string, Slab>();
 
-/** One shared pair of geometries for every card. Three uploads it once per renderer. */
-export function getCardGeometry(): CardGeometry {
-  if (cached) return cached;
-  const shape = roundedRect(CARD_W, CARD_H, RADIUS);
+/**
+ * A thin rounded slab (card, QR tile, toggle track) plus a matching face for a texture.
+ * Cached, so every card shares one geometry. Three uploads it once per renderer.
+ */
+export function getSlab(w: number, h: number, r: number, depth: number): Slab {
+  const key = `${w}x${h}x${r}x${depth}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+
+  const shape = roundedRect(w, h, r);
   const body = new ExtrudeGeometry(shape, {
-    depth: DEPTH,
+    depth,
     bevelEnabled: true,
     bevelThickness: BEVEL,
     bevelSize: BEVEL,
     bevelSegments: 3,
     curveSegments: 10,
   });
-  body.translate(0, 0, -DEPTH / 2);
+  body.translate(0, 0, -depth / 2);
 
   const face = new ShapeGeometry(shape, 10);
   const position = face.getAttribute("position");
   const uv: number[] = [];
-  for (let i = 0; i < position.count; i += 1) {
-    uv.push(position.getX(i) / CARD_W + 0.5, position.getY(i) / CARD_H + 0.5);
-  }
+  for (let i = 0; i < position.count; i += 1) uv.push(position.getX(i) / w + 0.5, position.getY(i) / h + 0.5);
   face.setAttribute("uv", new Float32BufferAttribute(uv, 2));
 
-  cached = { body, face };
-  return cached;
+  const slab = { body, face, faceZ: depth / 2 + BEVEL + 0.002 };
+  cache.set(key, slab);
+  return slab;
 }

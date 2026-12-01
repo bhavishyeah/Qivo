@@ -3,49 +3,10 @@
    Everything is scoped to .l-root through --lp-* variables, so the app chrome keeps its own tokens. */
 
 .l-root {
-  /* Fixed brand colours */
-  --lp-plum: #381932;
-  --lp-milk: #fff3e6;
-  --lp-forest: #064734;
-  --lp-leaf: #e0ffc2;
-  --lp-cherry: #890149;
-  --lp-alabaster: #f3f3e7;
-  --lp-midnight: #282b4a;
-  --lp-vanilla: #eeebda;
-  --lp-wine: #7f011f;
-  --lp-sand: #f5ebd0;
-
-  /* Light theme (default) */
-  --lp-bg: var(--lp-milk);
-  --lp-bg-alt: var(--lp-alabaster);
-  --lp-bg-soft: var(--lp-vanilla);
-  --lp-ink: var(--lp-plum);
-  --lp-ink-soft: #5a3f55;
-  --lp-rule: var(--lp-plum);
-  --lp-accent: var(--lp-cherry);
-  --lp-disc: var(--lp-leaf);
-  --lp-focus: var(--lp-cherry);
-
-  /* To use the licensed Tempting script, add its @font-face (see styles/fonts.css) and list it first here. */
-  --lp-font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --lp-font-script: "Allura", "Segoe Script", cursive;
-
   overflow-x: clip;
   background: var(--lp-bg);
   color: var(--lp-ink);
   font-family: var(--lp-font-sans);
-}
-
-[data-color-scheme="dark"] .l-root {
-  --lp-bg: #2a1226;
-  --lp-bg-alt: #1f2038;
-  --lp-bg-soft: #381932;
-  --lp-ink: var(--lp-milk);
-  --lp-ink-soft: #dcc9d2;
-  --lp-rule: rgba(255, 243, 230, 0.4);
-  --lp-accent: var(--lp-sand);
-  --lp-disc: var(--lp-forest);
-  --lp-focus: var(--lp-leaf);
 }
 
 :where(.l-root) :where(ul, ol) {
@@ -336,7 +297,7 @@
   left: 50%;
   height: min(88%, 100vw);
   aspect-ratio: 1;
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
   border-radius: 50%;
   background: var(--lp-disc);
 }
@@ -379,7 +340,7 @@
 .l-marquee-track {
   display: flex;
   width: max-content;
-  animation: l-marquee 38s linear infinite;
+  will-change: transform;
 }
 
 .l-marquee-list {
@@ -407,11 +368,6 @@
   transform: rotate(45deg) scale(0.7);
 }
 
-@keyframes l-marquee {
-  to {
-    transform: translateX(-50%);
-  }
-}
 
 /* Story: pinned while the 3D cards change layout */
 .l-story {
@@ -729,15 +685,22 @@
   text-underline-offset: 3px;
 }
 
-/* Demo */
+/* Demo: always a light card, so it reads the same in light and dark. */
 .demo {
+  --lp-ink: #381932;
+  --lp-ink-soft: #5a3f55;
+  --lp-bg: #fffcf7;
+  --lp-rule: #381932;
+  --lp-accent: #890149;
+  --lp-focus: #890149;
+  position: relative;
   min-width: 0;
   padding: var(--space-5);
   border: 3px solid var(--lp-plum);
-  border-radius: 20px;
-  background: var(--color-surface);
+  border-radius: 24px;
+  background: #fffcf7;
   box-shadow: 8px 8px 0 var(--lp-cherry);
-  color: var(--color-text);
+  color: #381932;
   overflow-wrap: anywhere;
 }
 
@@ -748,23 +711,23 @@
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
   padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid rgba(56, 25, 50, 0.2);
 }
 
 .demo-label {
-  color: var(--color-text-muted);
+  color: #5a3f55;
 }
 
 .demo-seats {
   font-weight: 500;
-  color: var(--color-text);
+  color: #381932;
 }
 
 .demo-title {
   margin-top: var(--space-4);
-  font-size: var(--text-lg);
+  font-size: 1.375rem;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
 }
 
 .demo-form {
@@ -775,26 +738,26 @@
 }
 
 .demo-step {
-  font-weight: 600;
+  font-weight: 700;
   font-size: var(--text-md);
 }
 
 .demo-text,
 .demo-note {
   font-size: var(--text-base);
-  line-height: var(--leading-normal);
+  line-height: 1.55;
 }
 
 .demo-note {
-  color: var(--color-text-muted);
+  color: #5a3f55;
 }
 
 .demo-full {
   padding: var(--space-3);
-  border: 1px solid var(--color-danger-text);
-  border-radius: var(--radius-md);
-  background: var(--color-danger-tint);
-  color: var(--color-danger-text);
+  border: 1px solid #a4122f;
+  border-radius: 12px;
+  background: #fde8ec;
+  color: #7f011f;
   font-size: var(--text-base);
 }
 
@@ -816,51 +779,99 @@
 
 .demo-field input[type="text"] {
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-input-bg);
-  color: var(--color-text);
+  border: 1.5px solid rgba(56, 25, 50, 0.35);
+  border-radius: 12px;
+  background: #fff;
+  color: #381932;
   font: inherit;
   font-size: var(--text-md);
 }
 
+.demo-field input[type="text"]::placeholder {
+  color: rgba(56, 25, 50, 0.5);
+}
+
+.demo-field input[type="text"]:focus {
+  border-color: #890149;
+  outline: 3px solid rgba(137, 1, 73, 0.25);
+  outline-offset: 0;
+}
+
 .demo-field input[aria-invalid="true"] {
-  border-color: var(--color-danger-text);
+  border-color: #a4122f;
   border-width: 2px;
 }
 
 .demo-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   gap: var(--space-2);
 }
 
 .demo-option {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid rgba(56, 25, 50, 0.3);
+  border-radius: 12px;
+  background: #fff;
   font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
 }
 
-.demo-option input {
-  accent-color: var(--color-primary);
+.demo-option:hover {
+  border-color: #890149;
+  transform: translateY(-1px);
+}
+
+/* Custom radio: a fixed-size ring with a dot, so it never clips or shrinks. */
+.demo-option input[type="radio"] {
+  appearance: none;
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 20px;
+  height: 20px;
   margin: 0;
+  border: 2px solid #890149;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.demo-option input[type="radio"]::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #890149;
+  transform: scale(0);
+  transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.demo-option input[type="radio"]:checked::before {
+  transform: scale(1);
+}
+
+.demo-option input[type="radio"]:focus-visible {
+  outline: 3px solid rgba(137, 1, 73, 0.4);
+  outline-offset: 2px;
 }
 
 .demo-option:has(input:checked) {
-  background: var(--color-selected);
-  border-color: var(--color-text);
+  background: #f5ebd0;
+  border-color: #890149;
 }
 
 .demo-error {
-  color: var(--color-danger-text);
+  color: #a4122f;
   font-size: var(--text-sm);
 }
 
@@ -870,28 +881,105 @@
   gap: var(--space-3);
 }
 
-.demo-form > .btn {
+.demo-form > .l-btn {
   justify-self: start;
 }
 
-/* Reveal: hidden only when the hook confirmed motion is allowed and IntersectionObserver exists. */
-.reveal {
-  transition: opacity 0.6s var(--ease), transform 0.6s var(--ease);
+.demo .l-btn {
+  --lp-ink: #381932;
+  --lp-bg: #fffcf7;
 }
 
-.l-root[data-motion="on"] .reveal:not(.is-in) {
+.demo .l-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Success */
+.demo-done {
+  justify-items: center;
+  padding-block: var(--space-4);
+  text-align: center;
+}
+
+.demo-done-tick {
+  color: #064734;
+  animation: demo-pop 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.demo-done-title {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.demo-confetti {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  z-index: 5;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.demo-confetti-piece {
+  position: absolute;
+  width: 9px;
+  height: 15px;
+  border-radius: 2px;
   opacity: 0;
-  transform: translateY(16px);
+}
+
+.demo-confetti-piece.is-round {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+@keyframes demo-pop {
+  from {
+    transform: scale(0.2) rotate(-25deg);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* Theme switch */
+.l-theme {
+  display: inline-grid;
+  place-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 2px solid var(--lp-ink);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--lp-ink);
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.l-theme:hover {
+  background: var(--lp-ink);
+  color: var(--lp-bg);
+}
+
+.l-theme-icon {
+  transition: transform 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.l-theme:hover .l-theme-icon {
+  transform: rotate(40deg) scale(1.1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .l-root .reveal {
-    opacity: 1 !important;
-    transform: none !important;
-    transition: none;
-  }
-
-  .l-marquee-track {
+  .demo-done-tick {
     animation: none;
   }
 }
@@ -1068,3 +1156,5 @@
   border-radius: 8px;
   background: var(--lp-milk);
 }
+
+

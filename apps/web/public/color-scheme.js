@@ -15,7 +15,8 @@
     }
     var s = localStorage.getItem("qivo-color-scheme");
     if (s !== "light" && s !== "dark") {
-      s =
+      // First visit to the landing page opens light; everywhere else follows the OS.
+      s = location.pathname === "/" ? "light" :
         window.matchMedia &&
         window.matchMedia("(prefers-color-scheme: dark)").matches
           ? "dark"
@@ -26,3 +27,4 @@
     document.documentElement.dataset.colorScheme = "light";
   }
 })();
+

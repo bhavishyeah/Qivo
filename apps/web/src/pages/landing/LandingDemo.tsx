@@ -14,6 +14,7 @@ import {
   type DemoField,
   type DemoState,
 } from "../../lib/landingDemo";
+import DemoConfetti from "./DemoConfetti";
 
 const FIELD_ORDER: DemoField[] = ["name", "year", "track", "utr"];
 
@@ -156,7 +157,7 @@ export default function LandingDemo() {
             ) : null}
           </fieldset>
 
-          <button type="submit" className="btn btn-primary" disabled={full}>
+          <button type="submit" className="l-btn l-btn-accent" disabled={full}>
             Continue to payment
           </button>
         </form>
@@ -192,10 +193,10 @@ export default function LandingDemo() {
           </div>
           <p className="demo-note">Real forms also ask for a payment screenshot, and the organiser checks both.</p>
           <div className="demo-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setState((s) => backToQuestions(s))}>
+            <button type="button" className="l-btn l-btn-outline" onClick={() => setState((s) => backToQuestions(s))}>
               Back
             </button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="l-btn l-btn-accent">
               Submit
             </button>
           </div>
@@ -203,15 +204,18 @@ export default function LandingDemo() {
       ) : null}
 
       {state.stage === "done" ? (
-        <div className="demo-form">
-          <p className="demo-step" ref={headingRef} tabIndex={-1}>
-            Registered, {state.name.trim()}.
+        <div className="demo-form demo-done">
+          <DemoConfetti />
+          <svg className="demo-done-tick" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+            <circle cx="32" cy="32" r="30" fill="currentColor" />
+            <path d="M18 33l9 9 19-21" fill="none" stroke="#e0ffc2" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <p className="demo-step demo-done-title" ref={headingRef} tabIndex={-1}>
+            You&apos;re registered, {state.name.trim()}!
           </p>
-          <p className="demo-text">
-            Your payment shows as pending until the organiser checks the UTR. {state.seatsLeft} seats left.
-          </p>
+          <p className="demo-text">Your spot is saved. {state.seatsLeft} seats left.</p>
           <div className="demo-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => setState(resetDemo())}>
+            <button type="button" className="l-btn l-btn-outline l-btn-sm" onClick={() => setState(resetDemo())}>
               Try again
             </button>
           </div>
@@ -220,3 +224,4 @@ export default function LandingDemo() {
     </section>
   );
 }
+

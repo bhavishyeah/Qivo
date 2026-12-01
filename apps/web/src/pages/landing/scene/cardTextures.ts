@@ -3,7 +3,7 @@ import { DEMO_FEE_RUPEES, DEMO_SEATS_START, DEMO_SEATS_TOTAL, formatRupees } fro
 import { CARD_ACCENT, CARD_KINDS, type CardKind } from "./cardKinds";
 import { PALETTE as C } from "./palette";
 
-export type CardTextures = { cards: CanvasTexture[]; coin: CanvasTexture };
+export type CardTextures = { cards: CanvasTexture[]; coin: CanvasTexture; qr: CanvasTexture };
 
 /** Logical card size. The canvas is scaled up from this, so all coordinates below are in these units. */
 const W = 300;
@@ -184,6 +184,41 @@ function drawCard(kind: CardKind, scale: number): HTMLCanvasElement {
   return canvas;
 }
 
+/** A QR-looking tile: three finder squares and seeded random modules. Decorative, not scannable. */
+function drawQr(): HTMLCanvasElement {
+  const size = 512;
+  const [canvas, ctx] = makeCanvas(size, size);
+  ctx.fillStyle = FACE;
+  ctx.fillRect(0, 0, size, size);
+  const n = 21;
+  const quiet = 2;
+  const cell = size / (n + quiet * 2);
+  const at = (g: number) => (g + quiet) * cell;
+  let seed = 7;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const inFinder = (x: number, y: number) => (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8);
+  ctx.fillStyle = C.plum;
+  for (let y = 0; y < n; y += 1) {
+    for (let x = 0; x < n; x += 1) {
+      if (!inFinder(x, y) && rnd() > 0.5) ctx.fillRect(at(x) + 1, at(y) + 1, cell - 2, cell - 2);
+    }
+  }
+  const finder = (gx: number, gy: number) => {
+    ctx.fillStyle = C.plum;
+    ctx.fillRect(at(gx), at(gy), cell * 7, cell * 7);
+    ctx.fillStyle = FACE;
+    ctx.fillRect(at(gx + 1), at(gy + 1), cell * 5, cell * 5);
+    ctx.fillStyle = C.cherry;
+    ctx.fillRect(at(gx + 2), at(gy + 2), cell * 3, cell * 3);
+  };
+  finder(0, 0);
+  finder(n - 7, 0);
+  finder(0, n - 7);
+  return canvas;
+}
 function drawCoin(): HTMLCanvasElement {
   const size = 512;
   const [canvas, ctx] = makeCanvas(size, size);
@@ -202,6 +237,7 @@ export function buildTextures(scale: number, anisotropy: number): CardTextures {
   return {
     cards: CARD_KINDS.map((kind) => toTexture(drawCard(kind, scale), anisotropy)),
     coin: toCoinTexture(drawCoin(), anisotropy),
+    qr: toTexture(drawQr(), anisotropy),
   };
 }
 
@@ -216,4 +252,5 @@ export function loadCardFonts(): Promise<void> {
   const timeout = new Promise<void>((resolve) => window.setTimeout(resolve, 2500));
   return Promise.race([loads, timeout]);
 }
+
 

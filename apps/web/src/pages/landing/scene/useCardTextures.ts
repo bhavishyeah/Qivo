@@ -22,8 +22,10 @@ export function useCardTextures(): CardTextures | null {
       cancelled = true;
       made?.cards.forEach((texture) => texture.dispose());
       made?.coin.dispose();
+      made?.qr.dispose();
     };
   }, [gl]);
 
   return textures;
 }
+

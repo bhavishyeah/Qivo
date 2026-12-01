@@ -1,0 +1,44 @@
+/* Shared palette for the landing page and the auth pages.
+   Pairs: Plum/Milk, Forest/Leaf, Cherry/Alabaster, Midnight Indigo/Vanilla, Wine Red/Light Sand. */
+
+.l-root,
+.auth-layout {
+  --lp-plum: #381932;
+  --lp-milk: #fff3e6;
+  --lp-forest: #064734;
+  --lp-leaf: #e0ffc2;
+  --lp-cherry: #890149;
+  --lp-alabaster: #f3f3e7;
+  --lp-midnight: #282b4a;
+  --lp-vanilla: #eeebda;
+  --lp-wine: #7f011f;
+  --lp-sand: #f5ebd0;
+
+  --lp-bg: var(--lp-milk);
+  --lp-bg-alt: var(--lp-alabaster);
+  --lp-bg-soft: var(--lp-vanilla);
+  --lp-ink: var(--lp-plum);
+  --lp-ink-soft: #5a3f55;
+  --lp-rule: var(--lp-plum);
+  --lp-accent: var(--lp-cherry);
+  --lp-disc: var(--lp-leaf);
+  --lp-focus: var(--lp-cherry);
+  --lp-card: #fffcf7;
+
+  /* To use the licensed Tempting script, add its @font-face (see styles/fonts.css) and list it first here. */
+  --lp-font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --lp-font-script: "Allura", "Segoe Script", cursive;
+}
+
+[data-color-scheme="dark"] .l-root,
+[data-color-scheme="dark"] .auth-layout {
+  --lp-bg: #2a1226;
+  --lp-bg-alt: #1f2038;
+  --lp-bg-soft: #381932;
+  --lp-ink: var(--lp-milk);
+  --lp-ink-soft: #dcc9d2;
+  --lp-rule: rgba(255, 243, 230, 0.4);
+  --lp-accent: var(--lp-sand);
+  --lp-disc: var(--lp-forest);
+  --lp-focus: var(--lp-leaf);
+}

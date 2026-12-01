@@ -92,3 +92,94 @@ export function useMagnetic(rootRef: RefObject<HTMLElement | null>): void {
     return () => cleanups.forEach((fn) => fn());
   }, [rootRef]);
 }
+
+/** Scroll reveal with gsap: items marked .reveal rise in as groups, staggered. Visible by default without JS or with reduced motion. */
+export function useScrollReveals(rootRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || prefersReducedMotion()) return;
+    const ctx = gsap.context(() => {
+      const items = gsap.utils.toArray<HTMLElement>(".reveal");
+      gsap.set(items, { opacity: 0, y: 44 });
+      ScrollTrigger.batch(items, {
+        start: "top 90%",
+        once: true,
+        onEnter: (batch) =>
+          gsap.to(batch, { opacity: 1, y: 0, duration: 0.9, stagger: 0.09, ease: "power3.out", overwrite: true }),
+      });
+    }, root);
+    // Fonts change line heights, so re-measure once they are in.
+    void document.fonts?.ready.then(() => ScrollTrigger.refresh());
+    return () => ctx.revert();
+  }, [rootRef]);
+}
+
+/** The feature marquee loops with gsap and speeds up, reverses and skews with scroll velocity. */
+export function useMarquee(rootRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const root = rootRef.current;
+    const track = root?.querySelector<HTMLElement>(".l-marquee-track");
+    if (!root || !track || prefersReducedMotion()) return;
+    const loop = gsap.to(track, { xPercent: -50, duration: 36, ease: "none", repeat: -1 });
+    const skew = gsap.quickTo(track, "skewX", { duration: 0.4, ease: "power3" });
+    const trigger = ScrollTrigger.create({
+      start: 0,
+      end: "max",
+      onUpdate: (self) => {
+        const velocity = self.getVelocity();
+        skew(gsap.utils.clamp(-10, 10, -velocity / 250));
+        loop.timeScale(self.direction * (1 + Math.min(5, Math.abs(velocity) / 500)));
+      },
+    });
+    const settle = () => {
+      skew(0);
+      gsap.to(loop, { timeScale: 1, duration: 0.8, overwrite: true });
+    };
+    ScrollTrigger.addEventListener("scrollEnd", settle);
+    return () => {
+      ScrollTrigger.removeEventListener("scrollEnd", settle);
+      trigger.kill();
+      loop.kill();
+      gsap.set(track, { clearProps: "transform" });
+    };
+  }, [rootRef]);
+}
+
+/** Scrubbed parallax and section "curtains" with gsap ScrollTrigger. */
+export function useScrollScenery(rootRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || prefersReducedMotion()) return;
+    const ctx = gsap.context(() => {
+      const hero = { trigger: ".l-hero", start: "top top", end: "bottom top", scrub: true };
+      gsap.to(".l-hero-copy", { y: -70, ease: "none", scrollTrigger: hero });
+      gsap.to(".l-stage-disc", { scale: 1.14, rotate: 25, ease: "none", scrollTrigger: hero });
+
+      gsap.fromTo(
+        ".l-rupee",
+        { yPercent: 18, rotate: -8 },
+        {
+          yPercent: -18,
+          rotate: 8,
+          ease: "none",
+          scrollTrigger: { trigger: ".l-india", start: "top bottom", end: "bottom top", scrub: true },
+        },
+      );
+
+      for (const selector of [".l-india", ".l-close"]) {
+        gsap.fromTo(
+          selector,
+          { scale: 0.92, borderRadius: 56 },
+          {
+            scale: 1,
+            borderRadius: 0,
+            transformOrigin: "50% 0%",
+            ease: "none",
+            scrollTrigger: { trigger: selector, start: "top bottom", end: "top 25%", scrub: true },
+          },
+        );
+      }
+    }, root);
+    return () => ctx.revert();
+  }, [rootRef]);
+}

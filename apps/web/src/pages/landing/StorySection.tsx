@@ -1,3 +1,4 @@
+import { animate, stagger } from "animejs";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -54,6 +55,28 @@ export default function StorySection() {
       pin.style.removeProperty("--p");
     };
   }, []);
+
+  // anime.js: the text of each new step slides in piece by piece.
+  const firstStep = useRef(true);
+  useEffect(() => {
+    if (firstStep.current) {
+      firstStep.current = false;
+      return;
+    }
+    const pin = pinRef.current;
+    if (!pin || prefersReducedMotion()) return;
+    const parts = pin.querySelectorAll<HTMLElement>(".l-story-step.is-active > *");
+    const run = animate(parts, {
+      translateY: [32, 0],
+      opacity: [0, 1],
+      duration: 900,
+      delay: stagger(80),
+      ease: "outExpo",
+    });
+    return () => {
+      run.revert();
+    };
+  }, [active]);
 
   return (
     <section

@@ -8,9 +8,9 @@ type AuthLayoutProps = {
   footer?: ReactNode;
 };
 
-const STRIP = ["olive", "moss", "cream", "lime", "orchid", "stone", "berry", "deep"] as const;
+const STRIP = ["forest", "cherry", "wine", "leaf", "sand", "milk"] as const;
 
-/** Split auth layout: Indigo brand panel on the left, form on the right. One column on mobile. */
+/** Split auth layout: Plum brand panel on the left, form on the right. One column on mobile. */
 export default function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProps) {
   return (
     <div className="app-root app-shell auth-layout">
@@ -43,3 +43,5 @@ export default function AuthLayout({ title, subtitle, children, footer }: AuthLa
     </div>
   );
 }
+
+

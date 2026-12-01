@@ -1,11 +1,11 @@
 import { useRef } from "react";
 import { Link } from "react-router-dom";
 import Logo from "../components/Logo";
-import { useReveal } from "../lib/useReveal";
 import HeroStage from "./landing/HeroStage";
 import LandingDemo from "./landing/LandingDemo";
-import { useHeroIntro, useHeroScroll, useMagnetic } from "./landing/motion";
+import { useHeroIntro, useHeroScroll, useMagnetic, useMarquee, useScrollReveals, useScrollScenery } from "./landing/motion";
 import StorySection from "./landing/StorySection";
+import ThemeToggle from "./landing/ThemeToggle";
 import "../styles/landing.css";
 
 const STRIP = ["plum", "forest", "cherry", "midnight", "wine", "leaf", "sand", "milk"] as const;
@@ -67,7 +67,9 @@ export default function LandingPage() {
   const rootRef = useRef<HTMLDivElement>(null);
   const heroRef = useRef<HTMLElement>(null);
   const heroScroll = useHeroScroll(heroRef);
-  useReveal(rootRef);
+  useScrollReveals(rootRef);
+  useMarquee(rootRef);
+  useScrollScenery(rootRef);
   useHeroIntro(heroRef);
   useMagnetic(rootRef);
 
@@ -90,6 +92,9 @@ export default function LandingPage() {
               </li>
               <li className="l-nav-anchor">
                 <a href="#india">India</a>
+              </li>
+              <li>
+                <ThemeToggle />
               </li>
               <li>
                 <Link to="/login" className="l-nav-login">
@@ -148,8 +153,8 @@ export default function LandingPage() {
         <div className="l-marquee-track">
           {[0, 1].map((copy) => (
             <ul key={copy} className="l-marquee-list">
-              {MARQUEE.map((term) => (
-                <li key={term} className="l-marquee-item">
+              {[...MARQUEE, ...MARQUEE].map((term, i) => (
+                <li key={`${term}-${i}`} className="l-marquee-item">
                   {term}
                 </li>
               ))}
@@ -262,3 +267,4 @@ export default function LandingPage() {
     </div>
   );
 }
+
