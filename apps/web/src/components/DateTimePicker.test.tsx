@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DateTimePicker from "./DateTimePicker";
 
 afterEach(cleanup);
 
-function Harness({ initial = "", min }: { initial?: string; min?: string }) {
+// A far-past floor keeps the fixed-date tests independent of the real clock;
+// pass min="" to exercise the picker's default "now" floor.
+function Harness({ initial = "", min = "2000-01-01T00:00" }: { initial?: string; min?: string }) {
   const [value, setValue] = useState(initial);
   return (
     <>
@@ -72,5 +74,25 @@ describe("DateTimePicker", () => {
     await user.click(within(dialog).getByRole("button", { name: "Decrease hour" }));
     await user.click(within(dialog).getByRole("button", { name: "Decrease hour" }));
     expect(screen.getByTestId("raw").textContent).toBe("2026-11-21T09:00");
+  });
+
+  it("defaults the floor to now rounded up: disables past days and snaps a past time today forward", () => {
+    // No explicit `min` -> the picker floors at "now" rounded up to the next 5 min.
+    // fireEvent (not userEvent) keeps this synchronous under fake timers.
+    vi.useFakeTimers({ now: new Date(2026, 5, 7, 14, 3) });
+    try {
+      render(<Harness initial="" min="" />);
+      fireEvent.click(screen.getByLabelText("When"));
+      const dialog = screen.getByRole("dialog");
+      // Yesterday is a past day and is disabled.
+      const yesterday = within(dialog).getByRole("button", { name: /June 6th, 2026/ });
+      expect((yesterday as HTMLButtonElement).disabled).toBe(true);
+      // Today is selectable; with the empty-value default time (09:00, already
+      // past) it snaps forward to the rounded-now floor (14:05).
+      fireEvent.click(within(dialog).getByRole("button", { name: /June 7th, 2026/ }));
+      expect(screen.getByTestId("raw").textContent).toBe("2026-06-07T14:05");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -66,6 +66,23 @@ export function nowLocalValue(now: Date = new Date()): string {
   return formatLocalValue(dateToParts(now, now.getHours(), now.getMinutes()));
 }
 
+/**
+ * The current local wall-clock time rounded UP to the next `step`-minute
+ * boundary (strictly in the future). Used as the default floor for the publish
+ * / close pickers so a respondent-facing schedule can never be set in the past:
+ * days before today are disabled in the calendar, and any chosen time today
+ * that has already passed is snapped forward to this value by `clampToMin`.
+ * `now = 14:03` -> `14:05`; `now = 14:05:00` -> `14:10` (always the next slot).
+ */
+export function roundedNowValue(now: Date = new Date(), step = 5): string {
+  const d = new Date(now);
+  d.setSeconds(0, 0);
+  const m = d.getMinutes();
+  const r = m % step;
+  d.setMinutes(m + (r === 0 ? step : step - r));
+  return formatLocalValue(dateToParts(d, d.getHours(), d.getMinutes()));
+}
+
 /** Lexical order equals chronological order for this fixed-width format. */
 export function clampToMin(value: string, min: string | undefined): string {
   if (!min || !parseLocalValue(min)) return value;

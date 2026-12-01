@@ -7,6 +7,7 @@ import {
   nowLocalValue,
   parseLocalValue,
   partsToDate,
+  roundedNowValue,
   stepMinute,
   to12Hour,
   to24Hour,
@@ -61,6 +62,24 @@ describe("date helpers", () => {
 
   it("builds the current time as a picker value", () => {
     expect(nowLocalValue(new Date(2026, 5, 7, 9, 4))).toBe("2026-06-07T09:04");
+  });
+
+  it("rounds now up to the next 5-minute slot (strictly future)", () => {
+    // 14:03 -> 14:05
+    expect(roundedNowValue(new Date(2026, 5, 7, 14, 3))).toBe("2026-06-07T14:05");
+    // 14:09 -> 14:10
+    expect(roundedNowValue(new Date(2026, 5, 7, 14, 9))).toBe("2026-06-07T14:10");
+    // 14:00 exactly -> the next slot (14:05), never "now" itself
+    expect(roundedNowValue(new Date(2026, 5, 7, 14, 0, 0, 0))).toBe("2026-06-07T14:05");
+    // seconds/millis are dropped then rounded up: 14:05:30 -> 14:10
+    expect(roundedNowValue(new Date(2026, 5, 7, 14, 5, 30))).toBe("2026-06-07T14:10");
+    // rolls the hour and day forward when needed: 23:58 -> 00:00 next day
+    expect(roundedNowValue(new Date(2026, 5, 7, 23, 58))).toBe("2026-06-08T00:00");
+  });
+
+  it("honours a custom step", () => {
+    expect(roundedNowValue(new Date(2026, 5, 7, 14, 7), 15)).toBe("2026-06-07T14:15");
+    expect(roundedNowValue(new Date(2026, 5, 7, 14, 0), 15)).toBe("2026-06-07T14:15");
   });
 });
 

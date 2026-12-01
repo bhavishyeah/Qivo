@@ -18,6 +18,7 @@ import {
   formatLocalValue,
   parseLocalValue,
   partsToDate,
+  roundedNowValue,
   stepMinute,
   to12Hour,
   to24Hour,
@@ -117,7 +118,13 @@ export default function DateTimePicker({
   const panelId = useId();
 
   const parsed = parseLocalValue(value);
-  const minParts = parseLocalValue(min);
+  // When no explicit `min` is supplied, default to "now" rounded up to the next
+  // 5 minutes so a publish/close time can never be set in the past: days before
+  // today are disabled in the calendar and a past time chosen today snaps forward
+  // to this floor via clampToMin. An explicit `min` (e.g. the close picker's
+  // scheduledPublish floor) is honoured as-is.
+  const effectiveMin = min ? min : roundedNowValue();
+  const minParts = parseLocalValue(effectiveMin);
   const minDate = minParts ? partsToDate(minParts) : undefined;
   // Time shown in the controls: the value's, or a sensible default when empty.
   const hour24 = parsed?.hour ?? DEFAULT_HOUR;
@@ -183,7 +190,7 @@ export default function DateTimePicker({
   }, [open, close, reposition]);
 
   function commit(parts: LocalParts) {
-    onChange(clampToMin(formatLocalValue(parts), min && minParts ? min : undefined));
+    onChange(clampToMin(formatLocalValue(parts), effectiveMin));
   }
 
   function selectDay(day: Date | undefined) {
