@@ -1390,7 +1390,7 @@ export default function FormEditorPage() {
         <div className="editor-topnav-inner">
           {/* Left: logo + title */}
           <div className="editor-topnav-left">
-            <Link to="/dashboard" className="editor-topnav-logo" aria-label="Qivo - back to forms" title="Back to forms"><Logo size="md" /></Link>
+            <Link to="/dashboard" className="editor-topnav-logo" aria-label="Qivo - back to forms" title="Back to forms"><Logo size="md" iconOnly /></Link>
             {editingTitle ? (
               <input
                 className="editor-topnav-title-input"

@@ -176,6 +176,28 @@
   display: inline-flex;
   align-items: center;
 }
+/* The SVG asset renders at 32x32 on desktop and 28x28 on narrow screens
+   (Logo.tsx sets the same 32x32 as the HTML fallback). */
+.logo img.logo-icon {
+  width: 32px;
+  height: 32px;
+}
+/* Icon-only navbar logos (app nav, editor header) have no wordmark beside
+   them, so the icon is shown larger. */
+.logo-icon-only img.logo-icon {
+  width: 40px;
+  height: 40px;
+}
+@media (max-width: 640px) {
+  .logo img.logo-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .logo-icon-only img.logo-icon {
+    width: 36px;
+    height: 36px;
+  }
+}
 
 .logo-word {
   font-family: var(--font-display);
@@ -185,15 +207,15 @@
 }
 
 .logo-sm .logo-word {
-  font-size: var(--text-md);
-}
-
-.logo-md .logo-word {
   font-size: var(--text-lg);
 }
 
-.logo-lg .logo-word {
+.logo-md .logo-word {
   font-size: var(--text-xl);
+}
+
+.logo-lg .logo-word {
+  font-size: var(--text-2xl);
 }
 
 .logo-on-indigo {

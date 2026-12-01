@@ -33,10 +33,23 @@ describe("Logo", () => {
     expect(html).toContain(">Qivo<");
     if (hasAsset) {
       expect(html).toMatch(/<img class="logo-icon"[^>]*alt=""[^>]*aria-hidden="true"/);
+      // The icon is rendered at 32x32 (CSS shrinks it to 28px below 640px).
+      expect(html).toContain('width="32"');
+      expect(html).toContain('height="32"');
     } else {
       expect(html).not.toContain("<img");
       expect(html).not.toContain("logo-icon");
     }
+  });
+  it("iconOnly drops the wordmark when an icon exists, and keeps it otherwise", () => {
+    const withIcon = render(<Logo to="/dashboard" iconOnly icon={<svg data-testid="mark" />} />);
+    expect(withIcon).not.toContain(">Qivo<");
+    expect(withIcon).toContain("logo-icon-only");
+    expect(withIcon).toContain('aria-label="Qivo"');
+    const hasAsset = Object.keys(import.meta.glob("../assets/logo-icon.svg", { query: "?url" })).length > 0;
+    const fromAsset = render(<Logo iconOnly />);
+    if (hasAsset) expect(fromAsset).not.toContain(">Qivo<");
+    else expect(fromAsset).toContain(">Qivo<");
   });
   it("applies size and tone classes", () => {
     const html = render(<Logo size="lg" tone="on-indigo" />);

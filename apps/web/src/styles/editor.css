@@ -17,6 +17,14 @@
   letter-spacing: var(--tracking-heading);
 }
 
+/* On the editor page's mobile header the form title already identifies the
+   form, so the "Qivo" wordmark is dropped to save space (the icon stays). */
+@media (max-width: 640px) {
+  .editor-topnav-logo .logo-word {
+    display: none;
+  }
+}
+
 .editor-topnav-title-input {
   padding: 6px 4px;
   border: 0;
