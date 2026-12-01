@@ -1,6 +1,7 @@
 .admin-reports-filters {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 .admin-reports-scroll {
@@ -30,11 +31,45 @@
 }
 .admin-reports-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   flex-wrap: wrap;
+  align-items: center;
 }
 .admin-reports-actions a {
   text-decoration: none;
+}
+/* All three action controls (Mark reviewed, Dismiss, Open form) share one
+   neutral outline style built from tokens, so they are the same height, font
+   size and visual weight — and the `<a>` lines up with the `<button>`s. The
+   neutral palette replaces the hardcoded blue of the public-form button base. */
+.admin-reports-actions .secondary-button,
+.admin-reports-filters .secondary-button,
+.admin-reports-filters .primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.admin-reports-actions .secondary-button:hover:not(:disabled),
+.admin-reports-filters .secondary-button:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+.admin-reports-actions .secondary-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .admin-reports-pager {
   display: flex;
@@ -42,4 +77,12 @@
   justify-content: flex-end;
   gap: 12px;
   margin-top: 12px;
+}
+.admin-reports-filters .primary-button,
+.admin-reports-filters .primary-button:hover {
+  margin: 0;
+  transform: none;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
