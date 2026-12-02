@@ -5,7 +5,15 @@ import { customAlphabet } from "nanoid";
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../../db/prisma.js";
 import { logAction } from "../audit/audit.service.js";
-import { notifyFormEvent } from "../notifications/notification.service.js";
+import { notifyFormEvent, createNotification } from "../notifications/notification.service.js";
+import {
+  EntitlementError,
+  assertCanPublish,
+  assertCanUseFeature,
+  assertWorkspaceWritable,
+} from "../entitlements/entitlements.assert.js";
+import { getGatedAllowance, lockActiveForms } from "../entitlements/entitlements.service.js";
+import { sanitizeSettingsForEntitlements } from "../entitlements/entitlements.sanitize.js";
 import { signUpload, type CloudinarySignature } from "../../services/cloudinary.js";
 import {
   signEditToken,
@@ -651,6 +659,9 @@ export async function createForm(input: {
     );
   }
 
+  // Lapsed or suspended organisation workspaces cannot create new forms.
+  await assertWorkspaceWritable(prisma, input.workspaceId, { id: input.ownerId });
+
   const form = await prisma.form.create({
     data: {
       workspaceId: input.workspaceId,
@@ -934,6 +945,16 @@ export async function updateFormSettings(
     userId,
   );
 
+  // Plan gates fire only on the false/absent -> true transition, so a form that
+  // already has manual UPI or Razorpay enabled keeps saving other settings.
+  const storedSettings = getFormSchema(form.schema).settings;
+  if (input.manualUpi?.enabled === true && storedSettings.manualUpi?.enabled !== true) {
+    await assertCanUseFeature(prisma, form.workspaceId, "manualUpi", { id: userId });
+  }
+  if (input.payment?.enabled === true && storedSettings.payment?.enabled !== true) {
+    await assertCanUseFeature(prisma, form.workspaceId, "razorpay", { id: userId });
+  }
+
   // Razorpay uses the platform owner's keys: only allow-listed workspace owners
   // may switch payments ON. Disabling and every other setting stay open to all.
   if (
@@ -965,10 +986,10 @@ export async function updateFormSettings(
     throw error;
   }
 
-  const updatedSchema: FormSchema = {
-    ...schema,
+  const buildUpdatedSchema = (base: FormSchema): FormSchema => ({
+    ...base,
     settings: {
-      ...schema.settings,
+      ...base.settings,
       ...(input.collectEmail !== undefined
         ? {
             collectEmail:
@@ -1059,16 +1080,54 @@ export async function updateFormSettings(
             input.confirmationMessage.trim(),
         }
       : {}),
-  };
-
-  return prisma.form.update({
-    where: {
-      id: formId,
-    },
-    data: {
-      schema: toPrismaJson(updatedSchema),
-    },
   });
+
+  // Setting a schedule on a not-yet-live form makes it count as an active form,
+  // so that one transition runs under the active-forms lock and builds the new
+  // schema from a fresh in-transaction read. Everything else is a plain update.
+  const COUNTED_BEFORE_LIVE = ["DRAFT", "APPROVED", "CHANGES_REQUESTED", "PENDING_REVIEW"];
+  const schedulesNow =
+    typeof input.scheduledPublishAt === "string" &&
+    input.scheduledPublishAt !== "" &&
+    COUNTED_BEFORE_LIVE.includes(form.status) &&
+    !schema.settings.scheduledPublishAt;
+
+  if (!schedulesNow) {
+    return prisma.form.update({
+      where: {
+        id: formId,
+      },
+      data: {
+        schema: toPrismaJson(buildUpdatedSchema(schema)),
+      },
+    });
+  }
+
+  return prisma.$transaction(async (tx) => {
+    await lockActiveForms(tx, form.workspaceId);
+    const fresh = await tx.form.findUnique({
+      where: { id: formId },
+      select: { status: true, deletedAt: true, schema: true },
+    });
+    if (!fresh || fresh.deletedAt) {
+      throw formNotFoundError("Form not found or not editable.");
+    }
+    const freshSchema = getFormSchema(fresh.schema);
+    if (
+      COUNTED_BEFORE_LIVE.includes(fresh.status) &&
+      !freshSchema.settings.scheduledPublishAt
+    ) {
+      await assertCanPublish(tx, {
+        workspaceId: form.workspaceId,
+        formId,
+        actor: { id: userId },
+      });
+    }
+    return tx.form.update({
+      where: { id: formId },
+      data: { schema: toPrismaJson(buildUpdatedSchema(freshSchema)) },
+    });
+  }, { timeout: 10_000, maxWait: 5_000 });
 }
 
 export async function deleteForm(
@@ -1692,10 +1751,25 @@ export async function publishForm(
   // version number is re-read inside the transaction to shrink the race window
   // between concurrent publishes.
   const { updatedForm, newVersion } = await prisma.$transaction(async (tx) => {
+    // Active-form limit: take the per-workspace lock FIRST, then decide from a
+    // fresh read inside the transaction. Re-publishing a live form is not a new
+    // activation, and no settings check is made (already-enabled UPI/Razorpay
+    // forms keep working).
+    await lockActiveForms(tx, form.workspaceId);
     const current = await tx.form.findUnique({
       where: { id: formId },
-      select: { version: true },
+      select: { version: true, status: true, deletedAt: true },
     });
+    if (current?.deletedAt) {
+      throw formNotFoundError();
+    }
+    if (current?.status !== "PUBLISHED") {
+      await assertCanPublish(tx, {
+        workspaceId: form.workspaceId,
+        formId,
+        actor: { id: userId },
+      });
+    }
     const nextVersion = (current?.version ?? form.version) + 1;
 
     await tx.formVersion.create({
@@ -1719,7 +1793,7 @@ export async function publishForm(
     });
 
     return { updatedForm: updated, newVersion: nextVersion };
-  });
+  }, { timeout: 10_000, maxWait: 5_000 });
 
   void logAction({
     workspaceId: form.workspaceId,
@@ -2872,18 +2946,71 @@ export async function publishDueForms(now: Date = new Date()): Promise<number> {
   let count = 0;
   for (const form of dueIds.map((id) => candidates.find((c) => c.id === id)!)) {
     try {
+      let published = true;
       await prisma.$transaction(async (tx) => {
+        const target = await tx.form.findUnique({
+          where: { id: form.id },
+          select: { workspaceId: true },
+        });
+        if (!target) {
+          published = false;
+          return;
+        }
+        // Lock first, then re-read: the form may have been published, closed,
+        // deleted or rescheduled since the candidate list was loaded.
+        await lockActiveForms(tx, target.workspaceId);
         const current = await tx.form.findUnique({
           where: { id: form.id },
-          select: { version: true },
+          select: { version: true, status: true, deletedAt: true, schema: true, title: true, workspaceId: true, ownerId: true },
         });
-        const nextVersion = (current?.version ?? form.version) + 1;
+        const stillDue = (() => {
+          if (!current || current.deletedAt) return false;
+          if (!["DRAFT", "APPROVED", "CHANGES_REQUESTED"].includes(current.status)) return false;
+          const at = getFormSchema(current.schema).settings.scheduledPublishAt;
+          if (!at) return false;
+          const when = new Date(at);
+          return !Number.isNaN(when.getTime()) && when <= now;
+        })();
+        if (!current || !stillDue) {
+          published = false;
+          return;
+        }
+        try {
+          await assertCanPublish(tx, {
+            workspaceId: current.workspaceId,
+            formId: form.id,
+            actor: null,
+            now,
+          });
+        } catch (err) {
+          if (!(err instanceof EntitlementError)) throw err;
+          // Over the plan limit (or org lapsed): do not publish. Clear the
+          // schedule so it stops retrying and stops counting, and tell the owner.
+          const stored = getFormSchema(current.schema);
+          const { scheduledPublishAt, ...restSettings } = stored.settings;
+          void scheduledPublishAt;
+          await tx.form.update({
+            where: { id: form.id },
+            data: { schema: toPrismaJson({ ...stored, settings: restSettings }) },
+          });
+          await createNotification({
+            userId: current.ownerId,
+            type: "PUBLISH_BLOCKED",
+            title: "Scheduled publishing skipped",
+            message: `Scheduled publishing for "${current.title}" was skipped: ${err.message}`,
+            metadata: { formId: form.id, code: err.code },
+          }).catch((nErr) => console.error("PUBLISH_BLOCKED notification failed:", nErr));
+          console.warn(`[publishDueForms] skipped form ${form.id}: ${err.code}`);
+          published = false;
+          return;
+        }
+        const nextVersion = (current.version ?? form.version) + 1;
         await tx.formVersion.create({
           data: {
             formId: form.id,
             versionNumber: nextVersion,
-            schema: toPrismaJson(getFormSchema(form.schema)),
-            title: form.title,
+            schema: toPrismaJson(getFormSchema(current.schema)),
+            title: current.title,
             description: form.description,
             createdBy: "system",
             publishedAt: new Date(),
@@ -2893,8 +3020,8 @@ export async function publishDueForms(now: Date = new Date()): Promise<number> {
           where: { id: form.id },
           data: { status: "PUBLISHED", version: nextVersion },
         });
-      });
-      count++;
+      }, { timeout: 10_000, maxWait: 5_000 });
+      if (published) count++;
     } catch (err) {
       console.error(`[publishDueForms] failed for form ${form.id}:`, err);
     }
@@ -4182,7 +4309,20 @@ export async function duplicateForm(
   // (a VIEWER must not be able to fork a form and become its owner).
   const form = await getEditableForm(formId, userId);
 
+  await assertWorkspaceWritable(prisma, form.workspaceId, { id: userId });
+
   const schema = getFormSchema(form.schema);
+
+  // A copy is always a DRAFT and never inherits the schedule, so it cannot enter
+  // the active-form count at creation. Gated payment features the target
+  // workspace may not use are switched off (config kept).
+  const { scheduledPublishAt, ...carriedSettings } = schema.settings;
+  void scheduledPublishAt;
+  const allowance = await getGatedAllowance(prisma, form.workspaceId, { id: userId });
+  const copySchema: FormSchema = {
+    ...schema,
+    settings: sanitizeSettingsForEntitlements(carriedSettings, allowance),
+  };
 
   return prisma.form.create({
     data: {
@@ -4193,7 +4333,7 @@ export async function duplicateForm(
       slug: createFormSlug(form.title),
       status: "DRAFT",
       folderId: form.folderId,
-      schema: toPrismaJson(schema),
+      schema: toPrismaJson(copySchema),
     },
   });
 }
@@ -4438,6 +4578,8 @@ export async function createFormFromCustomTemplate(input: {
     throw forbiddenError("You do not have permission to create forms.");
   }
 
+  await assertWorkspaceWritable(prisma, input.workspaceId, { id: input.ownerId });
+
   const template = await prisma.formTemplate.findFirst({
     where: { id: input.templateId, workspaceId: input.workspaceId },
   });
@@ -4461,9 +4603,10 @@ export async function createFormFromCustomTemplate(input: {
   void scheduledCloseAt;
   void manualUpi;
 
+  const templateAllowance = await getGatedAllowance(prisma, input.workspaceId, { id: input.ownerId });
   const rebuiltSchema: FormSchema = {
     ...rebuilt,
-    settings: carriedSettings,
+    settings: sanitizeSettingsForEntitlements(carriedSettings, templateAllowance),
   };
 
   const form = await prisma.form.create({
@@ -4640,7 +4783,18 @@ export async function restoreFormVersion(
     throw error;
   }
 
-  const schema = getFormSchema(version.schema);
+  const versionSchema = getFormSchema(version.schema);
+
+  // Restoring is an edit and is never refused: gated payment features the plan
+  // no longer allows are switched off (config kept) and the schedule is dropped
+  // (the form becomes a DRAFT, so it must not silently count as scheduled).
+  const { scheduledPublishAt, ...restoredSettings } = versionSchema.settings;
+  void scheduledPublishAt;
+  const restoreAllowance = await getGatedAllowance(prisma, form.workspaceId, { id: userId });
+  const schema: FormSchema = {
+    ...versionSchema,
+    settings: sanitizeSettingsForEntitlements(restoredSettings, restoreAllowance),
+  };
 
   const updated = await prisma.form.update({
     where: { id: form.id },

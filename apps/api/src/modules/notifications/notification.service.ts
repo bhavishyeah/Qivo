@@ -12,7 +12,17 @@ type NotificationType =
   | "RESPONSE_MILESTONE"
   | "FORM_SHARED"
   | "FORM_CLOSED"
-  | "FORM_REPORTED";
+  | "FORM_REPORTED"
+  | "ORGANISATION_APPLICATION"
+  | "ORGANISATION_STATUS"
+  | "BILLING_NOTICE"
+  | "PUBLISH_BLOCKED";
+
+/** Types emitted through notifyFormEvent (the form-centred helper). */
+type FormEventNotificationType = Exclude<
+  NotificationType,
+  "ORGANISATION_APPLICATION" | "ORGANISATION_STATUS" | "BILLING_NOTICE" | "PUBLISH_BLOCKED"
+>;
 
 export async function createNotification(input: {
   userId: string;
@@ -84,11 +94,11 @@ export async function notifyFormEvent(input: {
   formTitle: string;
   actorId: string;
   actorName: string;
-  type: NotificationType;
+  type: FormEventNotificationType;
   targetUserIds: string[];
   comment?: string;
 }) {
-  const messages: Record<NotificationType, string> = {
+  const messages: Record<FormEventNotificationType, string> = {
     FORM_SUBMITTED_FOR_REVIEW: `${input.actorName} submitted "${input.formTitle}" for your review.`,
     FORM_APPROVED: `"${input.formTitle}" has been approved.`,
     FORM_CHANGES_REQUESTED: `Changes requested on "${input.formTitle}".`,
@@ -102,7 +112,7 @@ export async function notifyFormEvent(input: {
     FORM_REPORTED: `"${input.formTitle}" was reported by several respondents. Check the payee details.`,
   };
 
-  const titles: Record<NotificationType, string> = {
+  const titles: Record<FormEventNotificationType, string> = {
     FORM_SUBMITTED_FOR_REVIEW: "Review requested",
     FORM_APPROVED: "Form approved",
     FORM_CHANGES_REQUESTED: "Changes requested",

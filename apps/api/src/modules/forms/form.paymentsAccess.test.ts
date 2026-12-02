@@ -48,6 +48,22 @@ vi.mock("../formShares/formShare.access.js", () => ({
   hasResponseViewShare: vi.fn(async () => false),
 }));
 
+// Entitlement checks are covered in the entitlements tests; stub them here so
+// this suite keeps testing only its own behaviour.
+const entitlementMock = vi.hoisted(() => ({
+  assertCanPublish: vi.fn(),
+  assertCanUseFeature: vi.fn(),
+  assertWorkspaceWritable: vi.fn(),
+}));
+vi.mock("../entitlements/entitlements.assert.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../entitlements/entitlements.assert.js")>()),
+  ...entitlementMock,
+}));
+vi.mock("../entitlements/entitlements.service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../entitlements/entitlements.service.js")>()),
+  lockActiveForms: vi.fn(),
+  getGatedAllowance: vi.fn(async () => ({ manualUpi: true, razorpay: true })),
+}));
 const {
   getPublicForm,
   updateFormSettings,

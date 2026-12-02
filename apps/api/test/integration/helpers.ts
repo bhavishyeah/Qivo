@@ -58,6 +58,15 @@ export async function as(user: { token: string }) {
   };
 }
 
+/** Grants the Qivo Pass to a signed-up user (mirrors the admin action). */
+export async function grantPass(user: TestUser): Promise<void> {
+  const prisma = await getPrisma();
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { passGrantedAt: new Date(), passSource: "ADMIN_GRANT" },
+  });
+}
+
 export async function publicApi() {
   const app = await getApp();
   return {

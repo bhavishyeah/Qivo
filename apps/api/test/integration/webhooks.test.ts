@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { as, buildPublishedForm, getPrisma, publicApi, signupUser } from "./helpers.js";
+import { as, buildPublishedForm, getPrisma, grantPass, publicApi, signupUser } from "./helpers.js";
 
 describe("webhooks", () => {
   it("rejects loopback and private webhook targets", async () => {
     const owner = await signupUser();
+    await grantPass(owner);
     const form = await buildPublishedForm(owner, [{ label: "Name", type: "SHORT_TEXT" }]);
     const api = await as(owner);
     for (const url of ["https://127.0.0.1/hook", "https://10.0.0.5/hook", "http://example.com/hook"]) {

@@ -16,7 +16,8 @@ import {
 } from "./entitlements.compute.js";
 
 export type Db = PrismaClient | Prisma.TransactionClient;
-export type Actor = { id: string; email: string };
+/** `email` may be omitted; it is then looked up so platform-admin bypass still works. */
+export type Actor = { id: string; email?: string | undefined };
 
 /** Injectable clock so tests (and the integration suite) can move time. */
 export const clock: { now: () => Date } = { now: () => new Date() };
@@ -146,13 +147,17 @@ export async function evaluateWorkspace(db: Db, opts: EvaluateOptions): Promise<
 
   let accountPlan: AccountPlan = "FREE";
   let ownedWorkspaces = 0;
-  if (needAccount && opts.actor) {
+  let actorEmail = opts.actor?.email;
+  if (opts.actor && (needAccount || actorEmail === undefined)) {
     const user = await db.user.findUnique({
       where: { id: opts.actor.id },
-      select: { passGrantedAt: true },
+      select: { email: true, passGrantedAt: true },
     });
-    accountPlan = accountPlanOf(user);
-    ownedWorkspaces = await countOwnedWorkspaces(db, opts.actor.id);
+    actorEmail = actorEmail ?? user?.email;
+    if (needAccount) {
+      accountPlan = accountPlanOf(user);
+      ownedWorkspaces = await countOwnedWorkspaces(db, opts.actor.id);
+    }
   }
 
   let workspacePlan: Plan = workspace ? accountPlanOf({ passGrantedAt: workspace.ownerPassGrantedAt }) : accountPlan;
@@ -164,7 +169,7 @@ export async function evaluateWorkspace(db: Db, opts: EvaluateOptions): Promise<
   }
 
   const bypass =
-    isPlatformAdminEmail(opts.actor?.email) || isPlatformAdminEmail(workspace?.ownerEmail);
+    isPlatformAdminEmail(actorEmail) || isPlatformAdminEmail(workspace?.ownerEmail);
 
   const activeForms =
     workspace && opts.withActiveForms
@@ -174,6 +179,19 @@ export async function evaluateWorkspace(db: Db, opts: EvaluateOptions): Promise<
   const usage = { ownedWorkspaces, activeForms };
   const computed = computeEntitlements({ accountPlan, workspacePlan, org, bypass, usage });
   return { computed, workspace, workspacePlan, accountPlan, org, bypass, usage };
+}
+
+/** Plan/state view of the gated payment features, used to sanitise copied settings. */
+export async function getGatedAllowance(
+  db: Db,
+  workspaceId: string,
+  actor: Actor | null,
+): Promise<{ manualUpi: boolean; razorpay: boolean }> {
+  const { computed } = await evaluateWorkspace(db, { workspaceId, actor });
+  return {
+    manualUpi: computed.features.manualUpi.allowed,
+    razorpay: computed.features.razorpay.allowed,
+  };
 }
 
 export interface EntitlementsResponse {

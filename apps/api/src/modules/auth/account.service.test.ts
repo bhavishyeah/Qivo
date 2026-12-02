@@ -30,6 +30,7 @@ const prismaMock = vi.hoisted(() => ({
   workspaceMember: { findMany: vi.fn() },
   form: { findMany: vi.fn() },
   formResponse: { findMany: vi.fn() },
+  organisation: { findFirst: vi.fn(), findMany: vi.fn() },
   $transaction: vi.fn(),
 }));
 
@@ -92,9 +93,45 @@ beforeEach(() => {
     email: EMAIL,
     passwordHash: bcrypt.hashSync("correct-horse", 4),
   });
+  prismaMock.organisation.findFirst.mockResolvedValue(null);
+  prismaMock.organisation.findMany.mockResolvedValue([]);
   logActionMock.mockResolvedValue(undefined);
   destroyAssetsMock.mockResolvedValue(undefined);
   sendDeletedEmailMock.mockResolvedValue(undefined);
+});
+
+describe("deleteAccount with an institution", () => {
+  it("is blocked with 409 ORG_OWNER_BLOCKED while the user's organisation is ACTIVE or SUSPENDED", async () => {
+    prismaMock.organisation.findFirst.mockResolvedValue({ id: "org_1" });
+    await expect(
+      deleteAccount(USER_ID, { email: EMAIL, password: "correct-horse" }),
+    ).rejects.toMatchObject({ status: 409, code: "ORG_OWNER_BLOCKED" });
+    expect(prismaMock.organisation.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { applicantUserId: USER_ID, status: { in: ["ACTIVE", "SUSPENDED"] } },
+      }),
+    );
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("is not blocked by a PENDING or REJECTED application (they cascade away)", async () => {
+    await deleteAccount(USER_ID, { email: EMAIL, password: "correct-horse" });
+    expect(prismaMock.$transaction).toHaveBeenCalled();
+  });
+});
+
+describe("exportAccountData organisations", () => {
+  it("includes the user's own applications and never selects adminNotes", async () => {
+    prismaMock.user.findUnique.mockResolvedValue({ id: USER_ID, name: "A", email: EMAIL });
+    prismaMock.workspaceMember.findMany.mockResolvedValue([]);
+    prismaMock.form.findMany.mockResolvedValue([]);
+    prismaMock.formResponse.findMany.mockResolvedValue([]);
+    prismaMock.organisation.findMany.mockResolvedValue([{ name: "Tech College", status: "ACTIVE" }]);
+    const data = await exportAccountData(USER_ID);
+    expect(data.organisations).toEqual([{ name: "Tech College", status: "ACTIVE" }]);
+    const select = (prismaMock.organisation.findMany.mock.calls[0]?.[0] as { select: Record<string, boolean> }).select;
+    expect(select).not.toHaveProperty("adminNotes");
+  });
 });
 
 describe("deleteAccount", () => {

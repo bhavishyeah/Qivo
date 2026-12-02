@@ -9,6 +9,7 @@ import {
 } from "../../services/cloudinary.js";
 import { sendAccountDeletedEmail } from "../../services/email.js";
 import { hasNoPassword } from "./auth.service.js";
+import { HttpError } from "../../utils/httpError.js";
 
 function namedError(name: string, message: string): Error {
   const error = new Error(message);
@@ -47,6 +48,20 @@ export async function deleteAccount(
     if (!ok) {
       throw namedError("PASSWORD_INVALID", "Incorrect password.");
     }
+  }
+
+  // An active institution lives in a workspace owned by the applicant; deleting
+  // the account would cascade away its forms and responses, so ask first.
+  const liveOrganisation = await prisma.organisation.findFirst({
+    where: { applicantUserId: userId, status: { in: ["ACTIVE", "SUSPENDED"] } },
+    select: { id: true },
+  });
+  if (liveOrganisation) {
+    throw new HttpError(
+      409,
+      "ORG_OWNER_BLOCKED",
+      "Your institution is active on Qivo. Contact support before deleting your account.",
+    );
   }
 
   const assets: CloudinaryAsset[] = [];
@@ -208,6 +223,21 @@ export async function exportAccountData(userId: string) {
     throw namedError("USER_NOT_FOUND", "User not found.");
   }
 
+  // The user's own institution applications (never the private admin notes).
+  const organisations = await prisma.organisation.findMany({
+    where: { applicantUserId: userId },
+    select: {
+      name: true,
+      type: true,
+      status: true,
+      createdAt: true,
+      approvedAt: true,
+      rejectionReason: true,
+      suspensionReason: true,
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
   const [memberships, forms, submitted] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { userId },
@@ -266,6 +296,7 @@ export async function exportAccountData(userId: string) {
       joinedAt: m.joinedAt,
       workspace: m.workspace,
     })),
+    organisations,
     forms,
     responses: received.map((r) => {
       const labels = labelsByForm.get(r.formId);

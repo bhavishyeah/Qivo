@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +14,11 @@ afterEach(() => {
   delete process.env.SENTRY_DSN;
   delete process.env.QIVO_TEST_OTHER;
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+// The module side effect may already have picked up the developer's real
+// .env at import time; each scenario starts from a clean slate.
+beforeEach(() => {
+  delete process.env.SENTRY_DSN;
 });
 
 describe("loadEnvFile", () => {

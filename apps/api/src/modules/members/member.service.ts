@@ -1,5 +1,6 @@
 import prisma from "../../db/prisma.js";
 import { createNotification } from "../notifications/notification.service.js";
+import { assertWorkspaceWritable } from "../entitlements/entitlements.assert.js";
 import { logAction } from "../audit/audit.service.js";
 
 type WorkspaceRole = "OWNER" | "ADMIN" | "EDITOR" | "VIEWER";
@@ -59,6 +60,8 @@ export async function inviteMember(
   input: { email: string; role: "ADMIN" | "EDITOR" | "VIEWER" },
 ) {
   await requireManagerRole(workspaceId, actorId);
+  // Lapsed or suspended organisations cannot add members; every other plan can.
+  await assertWorkspaceWritable(prisma, workspaceId, { id: actorId }, "inviteMember");
 
   // Find user by email
   const targetUser = await prisma.user.findUnique({

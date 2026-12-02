@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import prisma from "../../db/prisma.js";
 import { getEditableForm } from "../forms/form.service.js";
+import { assertCanUseFeature } from "../entitlements/entitlements.assert.js";
 import {
   assertSafeWebhookUrl,
   MAX_WEBHOOKS_PER_FORM,
@@ -93,7 +94,8 @@ export async function createWebhook(
   userId: string,
   input: { url: string; description?: string | undefined; events?: string[] | undefined },
 ): Promise<WebhookDto> {
-  await getEditableForm(formId, userId);
+  const editable = await getEditableForm(formId, userId);
+  await assertCanUseFeature(prisma, editable.workspaceId, "webhooks", { id: userId });
 
   // 1) Count check first — an over-cap create does not pay for a DNS lookup.
   const count = await prisma.webhook.count({ where: { formId } });
@@ -126,8 +128,12 @@ export async function updateWebhook(
   userId: string,
   input: { enabled: boolean; events?: string[] | undefined },
 ): Promise<WebhookDto> {
-  await getEditableForm(formId, userId);
-  await getWebhookForForm(formId, webhookId);
+  const editable = await getEditableForm(formId, userId);
+  const existing = await getWebhookForForm(formId, webhookId);
+  // Only re-enabling is gated; disabling and event edits stay open to everyone.
+  if (input.enabled === true && existing.enabled !== true) {
+    await assertCanUseFeature(prisma, editable.workspaceId, "webhooks", { id: userId });
+  }
   const updated = await prisma.webhook.update({
     where: { id: webhookId },
     data: {
