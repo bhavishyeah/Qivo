@@ -41,5 +41,5 @@
     "moduleDetection": "force",
     "skipLibCheck": true,
   },
-  "exclude": ["vitest.config.ts", "dist"]
+  "exclude": ["vitest.config.ts", "vitest.integration.config.ts", "test", "dist"]
 }

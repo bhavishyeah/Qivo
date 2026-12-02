@@ -1,0 +1,13 @@
+# Throwaway Postgres for the opt-in integration suite (see TESTING.md).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: qivo_test
+      POSTGRES_PASSWORD: qivo_test
+      POSTGRES_DB: qivo_test
+    ports:
+      - "127.0.0.1:54329:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    command: ["postgres", "-c", "fsync=off"]
