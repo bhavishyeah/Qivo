@@ -20,12 +20,22 @@
       property="og:description"
       content="Build forms for registrations and fees. Take UPI payments, limit seats, and review every response."
     />
-    <meta name="twitter:card" content="summary" />
+    <!-- Link previews: this is a single-page app with no server-side rendering, so every URL
+         (including /f/:slug) shows this generic card. Per-form previews would need SSR or an edge function.
+         __SITE_URL__ is replaced at build time by the qivo-site-url plugin in vite.config.ts (VITE_SITE_URL). -->
+    <meta property="og:url" content="__SITE_URL__/" />
+    <meta property="og:image" content="__SITE_URL__/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Qivo: forms for colleges, clubs and events" />
+    <link rel="canonical" href="__SITE_URL__/" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Qivo | Forms for colleges, clubs and events in India" />
     <meta
       name="twitter:description"
       content="Build forms for registrations and fees. Take UPI payments, limit seats, and review every response."
     />
+    <meta name="twitter:image" content="__SITE_URL__/og-image.png" />
     <title>Qivo | Forms for colleges, clubs and events in India</title>
     <!-- Self-hosted fonts: preload the two used above the fold. crossorigin is required for font preloads. -->
     <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />

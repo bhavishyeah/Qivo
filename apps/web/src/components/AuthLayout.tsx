@@ -23,7 +23,7 @@ export default function AuthLayout({ title, subtitle, children, footer }: AuthLa
             <span className="auth-tagline-accent">Hear back.</span>
           </p>
           <p className="auth-panel-copy">
-            Forms for college fests, orientations and events, with UPI payments, QR check-in and live responses in one link.
+            Forms for college fests, orientations and events, with UPI payments, QR sharing and live responses in one link.
           </p>
         </div>
         <div className="auth-strip" aria-hidden="true">

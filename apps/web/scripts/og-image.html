@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Qivo share image</title>
+    <style>
+      /* Fonts are loaded from public/fonts by make-og-image.mjs, which rewrites __FONTS__ to a file:// URL. */
+      @font-face {
+        font-family: "Fraunces";
+        src: url("__FONTS__/fraunces-latin-opsz-normal.woff2") format("woff2");
+        font-weight: 100 900;
+      }
+      @font-face {
+        font-family: "Schibsted Grotesk";
+        src: url("__FONTS__/schibsted-grotesk-latin-wght-normal.woff2") format("woff2");
+        font-weight: 400 900;
+      }
+      * { box-sizing: border-box; margin: 0; }
+      html, body { width: 1200px; height: 630px; overflow: hidden; }
+      body {
+        background: #42005f;
+        color: #ffffff;
+        font-family: "Schibsted Grotesk", sans-serif;
+        padding: 72px 80px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        position: relative;
+      }
+      .word { font-family: "Fraunces", serif; font-weight: 800; font-size: 64px; letter-spacing: -1px; }
+      .word span { color: #b2fd00; }
+      h1 { font-family: "Fraunces", serif; font-weight: 700; font-size: 92px; line-height: 1.02; letter-spacing: -2px; max-width: 980px; }
+      h1 em { font-style: normal; color: #b2fd00; }
+      p { font-size: 36px; color: #e6d3f0; }
+      .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; background: #b2fd00; }
+    </style>
+  </head>
+  <body>
+    <div class="word">Qivo<span>.</span></div>
+    <div>
+      <h1>Forms for colleges, <em>clubs</em> and events</h1>
+    </div>
+    <p>Registrations, fees by UPI, one form.</p>
+    <div class="bar"></div>
+  </body>
+</html>

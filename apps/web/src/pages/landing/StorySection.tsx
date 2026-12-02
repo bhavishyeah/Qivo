@@ -15,7 +15,7 @@ const STORY: ReadonlyArray<readonly [string, string, string]> = [
   [
     "03",
     "Collect fees",
-    "Take payments with Razorpay, or show your UPI ID and check each UTR and screenshot yourself.",
+    "Show your UPI ID and check each UTR and screenshot yourself. Razorpay is available where it is enabled.",
   ],
   ["04", "Review responses", "Check payments, watch the numbers, and export to CSV or Excel."],
 ];

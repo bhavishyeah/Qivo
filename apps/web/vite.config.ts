@@ -21,11 +21,20 @@ function apiPreconnect(apiUrl: string | undefined): Plugin {
   }
 }
 
+// Replaces the __SITE_URL__ token in index.html (absolute og:image/canonical URLs).
+function siteUrl(url: string | undefined): Plugin {
+  const base = (url || 'https://qivo-web-dusky.vercel.app').replace(/\/+$/, '')
+  return {
+    name: 'qivo-site-url',
+    transformIndexHtml: (html) => html.replaceAll('__SITE_URL__', base),
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   return {
-    plugins: [react(), apiPreconnect(env.VITE_API_URL)],
+    plugins: [react(), apiPreconnect(env.VITE_API_URL), siteUrl(env.VITE_SITE_URL)],
     server: {
       port: 5173,
     },

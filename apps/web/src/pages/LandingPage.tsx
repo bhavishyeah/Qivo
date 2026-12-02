@@ -26,8 +26,8 @@ const FEATURES: ReadonlyArray<readonly [string, string]> = [
   ],
   ["Sharing and invites", "Share a link or QR code. Invite people to respond, edit or view."],
   [
-    "Razorpay and manual UPI",
-    "Take payments online, or show a UPI ID and check each UTR and screenshot yourself.",
+    "Manual UPI and Razorpay",
+    "Show a UPI ID and check each UTR and screenshot yourself. Online Razorpay payments are switched on per account.",
   ],
   ["Response capacity", "Set a seat limit. The form shows that it is full when the seats run out."],
   ["Save and resume", "Partial answers are kept so people can return and finish."],
@@ -44,7 +44,7 @@ const FEATURES: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const INDIA: ReadonlyArray<readonly [string, string]> = [
-  ["Fees by UPI", "Collect registration fees through Razorpay or your own UPI ID. Amounts are in rupees."],
+  ["Fees by UPI", "Collect registration fees on your own UPI ID, or through Razorpay where it is enabled. Amounts are in rupees."],
   ["College events", "Fests, hackathons, workshops and seminars, with a seat limit on each."],
   ["Clubs and departments", "Add teammates to a workspace as admin, editor or viewer."],
   [
