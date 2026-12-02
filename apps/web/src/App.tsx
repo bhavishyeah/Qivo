@@ -46,6 +46,8 @@ const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage"));
 const FormReportsPage = lazy(() => import("./pages/FormReportsPage"));
 // Landing is guest-only, so logged-in users never download this chunk.
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
+const TermsPage = lazy(() => import("./pages/TermsPage"));
 
 function LandingLoadFailed() {
   return (
@@ -104,6 +106,8 @@ function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
 
         {/* Public form routes */}
         <Route path="/f/:slug" element={<PublicFormPage />} />

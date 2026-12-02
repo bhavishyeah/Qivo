@@ -169,6 +169,9 @@ export default function LoginPage() {
           {loading ? "Logging in..." : "Log in"}
         </button>
       </form>
+      <p className="auth-consent">
+        By continuing you agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
+      </p>
 
       {/* Google Sign-In */}
       {import.meta.env.VITE_GOOGLE_CLIENT_ID ? (

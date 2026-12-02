@@ -1627,6 +1627,7 @@ export default function PublicFormPage() {
         <p className="public-form-brand">Powered by Qivo Forms</p>
         <p className="report-footer">
           <ReportFormLink slug={slug ?? null} />
+          <a className="report-link" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
         </p>
       </div>
     </main>

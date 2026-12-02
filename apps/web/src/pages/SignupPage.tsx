@@ -110,6 +110,9 @@ export default function SignupPage() {
           {loading ? "Creating account..." : "Sign up"}
         </button>
       </form>
+      <p className="auth-consent">
+        By continuing you agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
+      </p>
     </AuthLayout>
   );
 }

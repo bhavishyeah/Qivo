@@ -302,3 +302,15 @@
   }
 }
 
+
+/* Terms and Privacy consent line under the login and signup forms */
+.auth-consent {
+  margin: 14px 0 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+.auth-consent a {
+  color: var(--color-link);
+  text-decoration: underline;
+}

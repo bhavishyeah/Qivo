@@ -260,6 +260,12 @@ export default function LandingPage() {
             <li>
               <Link to="/forgot-password">Reset password</Link>
             </li>
+            <li>
+              <Link to="/privacy">Privacy</Link>
+            </li>
+            <li>
+              <Link to="/terms">Terms</Link>
+            </li>
           </ul>
           <p className="l-mono-note">&copy; {new Date().getFullYear()} Qivo</p>
         </div>

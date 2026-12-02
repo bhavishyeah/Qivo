@@ -1,0 +1,75 @@
+/* Privacy and Terms pages. Uses app tokens, so light and dark both work. */
+.legal-root {
+  min-height: 100vh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body, inherit);
+}
+.legal-header {
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.legal-main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 32px 20px 56px;
+  line-height: 1.65;
+}
+.legal-main h1 {
+  font-size: 2rem;
+  margin: 0 0 4px;
+}
+.legal-main h2 {
+  font-size: 1.25rem;
+  margin: 0 0 8px;
+  scroll-margin-top: 16px;
+}
+.legal-main p,
+.legal-main ul {
+  margin: 0 0 12px;
+}
+.legal-main ul {
+  padding-left: 22px;
+}
+.legal-main a {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+.legal-updated {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+.legal-intro {
+  margin: 16px 0;
+}
+.legal-toc {
+  margin: 20px 0 28px;
+  padding: 14px 18px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+.legal-toc ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.legal-section {
+  margin-bottom: 26px;
+}
+.legal-footer {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+  padding: 20px;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.875rem;
+}
+.legal-footer a {
+  color: var(--color-link);
+}
+.legal-links {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
