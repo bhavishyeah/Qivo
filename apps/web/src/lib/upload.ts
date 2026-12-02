@@ -3,7 +3,12 @@
 // stays happy and the helpers can be imported anywhere.
 
 import { api, publicPost } from "./api";
-import { consumeTurnstileToken } from "./turnstile";
+import {
+  TURNSTILE_LOADING_MESSAGE,
+  TURNSTILE_SITE_KEY,
+  sendWithTurnstileRetry,
+  takeTurnstileToken,
+} from "./turnstile";
 
 /**
  * True only for URLs that point at an actual image we can render as an <img>.
@@ -105,16 +110,21 @@ export async function uploadToCloudinary(
   const file = opts?.skipCompression ? rawFile : await maybeCompressImage(rawFile);
 
   // 1) Get a short-lived signature from our API (form must be published).
-  const turnstileToken = consumeTurnstileToken();
-  const sig = await publicPost<{
-    cloudName: string;
-    apiKey: string;
-    timestamp: number;
-    signature: string;
-    folder: string;
-  }>(`/api/forms/public/${slug}/upload-signature?t=${Date.now()}`, {
-    ...(turnstileToken ? { turnstileToken } : {}),
-  });
+  const turnstileToken = await takeTurnstileToken();
+  if (TURNSTILE_SITE_KEY && !turnstileToken) throw new Error(TURNSTILE_LOADING_MESSAGE);
+  const sig = await sendWithTurnstileRetry(
+    (token) =>
+      publicPost<{
+        cloudName: string;
+        apiKey: string;
+        timestamp: number;
+        signature: string;
+        folder: string;
+      }>(`/api/forms/public/${slug}/upload-signature?t=${Date.now()}`, {
+        ...(token ? { turnstileToken: token } : {}),
+      }),
+    turnstileToken,
+  );
 
   // 2) Upload straight to Cloudinary (bytes never touch our API). Use XHR so we
   // can report real upload progress.

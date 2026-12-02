@@ -58,3 +58,27 @@ describe("api monitoring init and capture", () => {
     expect(fake.captureException).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("scrubEvent on transaction events", () => {
+  it("masks transaction name, span descriptions/data and trace context", () => {
+    const out = scrubEvent({
+      type: "transaction",
+      transaction: "GET /f/my-slug/extra?token=abc123",
+      request: {
+        url: "https://x.test/f/my-slug?token=abc123",
+        headers: { authorization: "Bearer secrettoken" },
+        data: { answers: ["private"] },
+      },
+      contexts: { trace: { data: { "http.url": "https://x.test/f/s?email=a@b.com" } } },
+      spans: [
+        { description: "GET https://x.test/f/slug-1/more?t=abc123 for jane@example.com", op: "http" },
+        { description: "ok", data: { auth: "Bearer abcdef123456", url: "/f/s2/a?x=1" } },
+      ],
+    });
+    expect(out.transaction).toBe("GET /f/my-slug?[redacted]");
+    expect(out.request).not.toHaveProperty("headers");
+    expect(out.request).not.toHaveProperty("data");
+    expect(out.spans?.[0]?.op).toBe("http");
+    expect(JSON.stringify(out)).not.toMatch(/abc123|secrettoken|abcdef123456|jane@example\.com|a@b\.com|private|extra/);
+  });
+});

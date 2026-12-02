@@ -54,7 +54,14 @@ import { useForceLightScheme } from "../lib/useForceLightScheme";
 import ManualUpiPayment from "../components/ManualUpiPayment";
 import ReportFormLink from "../components/ReportFormLink";
 import TurnstileWidget from "../components/TurnstileWidget";
-import { consumeTurnstileToken, registerTurnstileReset, setTurnstileToken } from "../lib/turnstile";
+import {
+  TURNSTILE_LOADING_MESSAGE,
+  TURNSTILE_SITE_KEY,
+  registerTurnstileReset,
+  sendWithTurnstileRetry,
+  setTurnstileToken,
+  takeTurnstileToken,
+} from "../lib/turnstile";
 import { formatInr, normalizeUtr, validateManualPayment } from "../lib/manualUpi";
 import { ensureFontLoaded, resolveTheme } from "../lib/theme";
 import { publicFormVars } from "../lib/publicFormTheme";
@@ -660,7 +667,11 @@ export default function PublicFormPage() {
       const collectEmail = Boolean(form?.schema.settings.collectEmail);
       const normalizedEmail = email.trim().toLowerCase();
       // Single-use; consuming also asks the widget for a fresh token.
-      const turnstileToken = consumeTurnstileToken();
+      const turnstileToken = await takeTurnstileToken();
+      if (TURNSTILE_SITE_KEY && !turnstileToken) {
+        setSubmitError(TURNSTILE_LOADING_MESSAGE);
+        return;
+      }
       const body: {
         answers: typeof answers;
         email?: string;
@@ -698,11 +709,16 @@ export default function PublicFormPage() {
 
       if (isEditing && responseId && editToken) {
         // Editing an existing response: re-use the same-session token.
-        const result = await publicPost<{
-          quizScore?: { earned: number; total: number; percentage: number };
-        }>(
-          `/api/forms/public/${slug}/responses/${responseId}/edit`,
-          { ...body, editToken },
+        const result = await sendWithTurnstileRetry(
+          (token) =>
+            publicPost<{
+              quizScore?: { earned: number; total: number; percentage: number };
+            }>(`/api/forms/public/${slug}/responses/${responseId}/edit`, {
+              ...body,
+              turnstileToken: token,
+              editToken,
+            }),
+          turnstileToken,
         );
         if (result?.quizScore) setQuizScore(result.quizScore);
         // Keep the same token/window so the respondent can edit again.
@@ -714,13 +730,14 @@ export default function PublicFormPage() {
 
       // Post the final response (free or paid) and render the confirmation.
       const postResponse = async () => {
-        const result = await publicPost<{
-          response?: { id: string; submittedAt: string };
-          quizScore?: { earned: number; total: number; percentage: number };
-          editToken?: string;
-        }>(
-          `/api/forms/public/${slug}/responses`,
-          body,
+        const result = await sendWithTurnstileRetry(
+          (token) =>
+            publicPost<{
+              response?: { id: string; submittedAt: string };
+              quizScore?: { earned: number; total: number; percentage: number };
+              editToken?: string;
+            }>(`/api/forms/public/${slug}/responses`, { ...body, turnstileToken: token }),
+          turnstileToken,
         );
         if (result?.quizScore) setQuizScore(result.quizScore);
 

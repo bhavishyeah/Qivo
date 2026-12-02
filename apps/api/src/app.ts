@@ -193,15 +193,31 @@ app.use("/api/workspaces", workspaceRouter);
 app.use("/api/public", createPublicReportRouter());
 app.use("/api/admin", adminReportRouter);
 
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", async (_req, res) => {
   // Never cache this endpoint — it reflects live runtime state.
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.setHeader("Pragma", "no-cache");
-  res.json({
-    success: true,
+  let db = false;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("db ping timed out")), 2000);
+      }),
+    ]);
+    db = true;
+  } catch (error) {
+    console.error("[health] database ping failed:", error instanceof Error ? error.name : "unknown error");
+  } finally {
+    clearTimeout(timer);
+  }
+  res.status(db ? 200 : 503).json({
+    success: db,
     data: {
       service: "qivo-api",
-      status: "ok",
+      status: db ? "ok" : "degraded",
+      db,
       ts: Date.now(),
       // Booleans only (never the key values) so this stays safe on the public
       // health endpoint. Lets ops confirm keys/webhook secret post-deploy.

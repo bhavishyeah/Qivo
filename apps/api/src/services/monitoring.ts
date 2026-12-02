@@ -58,6 +58,15 @@ export function scrubEvent<T extends Record<string, any>>(event: T): T {
     if (e[key]) e[key] = maskDeep(e[key]);
   }
   if (typeof e.message === "string") e.message = maskString(e.message);
+  // Transaction events: the name is a URL/route and spans carry URLs and SQL/HTTP data.
+  if (typeof e.transaction === "string") e.transaction = maskString(e.transaction);
+  if (Array.isArray(e.spans)) {
+    e.spans = e.spans.map((s: Record<string, unknown>) => ({
+      ...s,
+      ...(typeof s.description === "string" ? { description: maskString(s.description) } : {}),
+      ...(s.data ? { data: maskDeep(s.data) } : {}),
+    }));
+  }
   if (e.exception?.values) {
     e.exception = {
       ...e.exception,
@@ -81,6 +90,7 @@ export async function initMonitoring(): Promise<void> {
       release: process.env.RAILWAY_GIT_COMMIT_SHA || undefined,
       tracesSampleRate: 0.05,
       beforeSend: (event) => scrubEvent(event),
+      beforeSendTransaction: (event) => scrubEvent(event),
     });
     sentry = mod;
   } catch (err) {
