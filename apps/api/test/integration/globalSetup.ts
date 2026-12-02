@@ -28,7 +28,7 @@ export async function setup() {
     TURNSTILE_SECRET_KEY: "",
     SENTRY_DSN: "",
     PAYMENTS_ALLOWED_OWNER_EMAILS: "",
-    PLATFORM_ADMIN_EMAILS: "admin@it.test",
+    PLATFORM_ADMIN_EMAILS: "admin@it.test,orgadmin@it.test",
     TRUST_PROXY_HOPS: "1",
     REPORT_IP_SECRET: "integration-secret",
   });
