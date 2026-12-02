@@ -58,9 +58,11 @@ export default function TurnstileWidget({ onToken, onReady, resetKey = 0 }: Prop
   const hostRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
-  onTokenRef.current = onToken;
   const onReadyRef = useRef(onReady);
-  onReadyRef.current = onReady;
+  useEffect(() => {
+    onTokenRef.current = onToken;
+    onReadyRef.current = onReady;
+  });
 
   useEffect(() => {
     const siteKey = TURNSTILE_SITE_KEY;
