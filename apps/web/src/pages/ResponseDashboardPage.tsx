@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { api, ApiRequestError } from "../lib/api";
 import { isImageUrl } from "../lib/upload";
 import { Chips } from "../components/Chips";
+import Modal from "../components/Modal";
 import { plainLabel } from "../lib/piping";
 import {
   ManualPaymentCell,
@@ -172,6 +173,9 @@ export default function ResponseDashboardPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [manualFilter, setManualFilter] = useState<"" | ManualPaymentStatus>("");
 
@@ -335,6 +339,48 @@ export default function ResponseDashboardPage() {
     }
   }
 
+  async function deleteSelected(ids: string[]) {
+    if (!formId) return;
+    setBulkDeleting(true);
+    try {
+      const result = await api.post<{ deleted: number }>(
+        `/api/forms/${formId}/responses/bulk-delete`,
+        { ids },
+      );
+      setResponses((current) => current.filter((r) => !ids.includes(r.id)));
+      setTotalCount((c) => (c !== null ? Math.max(0, c - result.deleted) : c));
+      setSelectedIds(new Set());
+      if (selectedResponse && ids.includes(selectedResponse.id)) setSelectedResponse(null);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : "Unable to delete responses.");
+    } finally {
+      setBulkDeleting(false);
+    }
+  }
+
+  async function confirmDelete() {
+    const ids = confirmIds;
+    if (!ids || ids.length === 0) return;
+    if (ids.length === 1) {
+      await deleteResponse(ids[0]!);
+    } else {
+      await deleteSelected(ids);
+    }
+    setConfirmIds(null);
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const selectedOnPage = responses.filter((r) => selectedIds.has(r.id)).map((r) => r.id);
+  const allOnPageSelected = responses.length > 0 && selectedOnPage.length === responses.length;
+
   if (loading) {
     return (
       <main className="page-shell">
@@ -442,6 +488,29 @@ export default function ResponseDashboardPage() {
           </div>
         ) : (
           <div className="response-list">
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={allOnPageSelected}
+                  onChange={() =>
+                    setSelectedIds(allOnPageSelected ? new Set() : new Set(responses.map((r) => r.id)))
+                  }
+                />
+                <span className="muted">Select all on this page</span>
+              </label>
+              {selectedOnPage.length > 0 ? (
+                <button
+                  type="button"
+                  className="danger-button"
+                  style={{ padding: "8px 12px", fontSize: "0.82rem" }}
+                  disabled={bulkDeleting}
+                  onClick={() => setConfirmIds(selectedOnPage)}
+                >
+                  Delete selected ({selectedOnPage.length})
+                </button>
+              ) : null}
+            </div>
             {responses.map((response) => {
               const manualPayment = getManualPayment(response.metadata);
               return (
@@ -449,6 +518,12 @@ export default function ResponseDashboardPage() {
                 key={response.id}
                 style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
               >
+                <input
+                  type="checkbox"
+                  aria-label={`Select response ${response.id}`}
+                  checked={selectedIds.has(response.id)}
+                  onChange={() => toggleSelected(response.id)}
+                />
                 <button
                   className="response-row"
                   type="button"
@@ -468,7 +543,7 @@ export default function ResponseDashboardPage() {
                   className="danger-button"
                   style={{ flexShrink: 0, padding: "8px 10px", fontSize: "0.78rem" }}
                   disabled={deletingId === response.id}
-                  onClick={() => void deleteResponse(response.id)}
+                  onClick={() => setConfirmIds([response.id])}
                   title="Delete response"
                 >
                   {deletingId === response.id ? "..." : "Delete"}
@@ -530,6 +605,41 @@ export default function ResponseDashboardPage() {
           }
           onClose={() => setSelectedResponse(null)}
         />
+      ) : null}
+
+      {confirmIds ? (
+        <Modal
+          title={confirmIds.length === 1 ? "Delete this response?" : `Delete ${confirmIds.length} responses?`}
+          role="alertdialog"
+          onClose={() => {
+            if (!bulkDeleting && !deletingId) setConfirmIds(null);
+          }}
+        >
+          <p className="muted">
+            {confirmIds.length === 1
+              ? "This response will be permanently deleted. This cannot be undone."
+              : "These responses will be permanently deleted. This cannot be undone."}
+          </p>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setConfirmIds(null)}
+              disabled={bulkDeleting || deletingId !== null}
+              data-autofocus
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="danger-button"
+              onClick={() => void confirmDelete()}
+              disabled={bulkDeleting || deletingId !== null}
+            >
+              {bulkDeleting || deletingId !== null ? "Deleting..." : "Delete"}
+            </button>
+          </div>
+        </Modal>
       ) : null}
     </main>
   );

@@ -4664,11 +4664,7 @@ export async function restoreFormVersion(
   return updated;
 }
 
-export async function deleteFormResponse(
-  formId: string,
-  responseId: string,
-  userId: string,
-) {
+async function assertCanDeleteResponses(formId: string, userId: string) {
   // 1) Workspace path: a NON-VIEWER member may delete responses.
   let form = await prisma.form.findFirst({
     where: {
@@ -4705,6 +4701,16 @@ export async function deleteFormResponse(
     throw formNotFoundError();
   }
 
+  return form;
+}
+
+export async function deleteFormResponse(
+  formId: string,
+  responseId: string,
+  userId: string,
+) {
+  const form = await assertCanDeleteResponses(formId, userId);
+
   const response = await prisma.formResponse.findFirst({
     where: { id: responseId, formId },
   });
@@ -4715,7 +4721,43 @@ export async function deleteFormResponse(
     throw error;
   }
 
-  return prisma.formResponse.delete({ where: { id: responseId } });
+  const deleted = await prisma.formResponse.delete({ where: { id: responseId } });
+
+  // Audit only. Deleting a response never fires a webhook.
+  void logAction({
+    workspaceId: form.workspaceId,
+    userId,
+    action: "response.delete",
+    entityType: "formResponse",
+    entityId: responseId,
+    metadata: { formId },
+  }).catch((err) => console.error("logAction response.delete failed:", err));
+
+  return deleted;
+}
+
+export async function deleteFormResponses(
+  formId: string,
+  responseIds: string[],
+  userId: string,
+) {
+  const form = await assertCanDeleteResponses(formId, userId);
+  const ids = [...new Set(responseIds)];
+
+  const result = await prisma.formResponse.deleteMany({
+    where: { formId, id: { in: ids } },
+  });
+
+  void logAction({
+    workspaceId: form.workspaceId,
+    userId,
+    action: "response.bulkDelete",
+    entityType: "form",
+    entityId: formId,
+    metadata: { count: result.count },
+  }).catch((err) => console.error("logAction response.bulkDelete failed:", err));
+
+  return { deleted: result.count };
 }
 
 export async function getFormResponseCount(

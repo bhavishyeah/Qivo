@@ -59,3 +59,72 @@ export function signUpload(folder: string): CloudinarySignature {
 
   return { cloudName, apiKey, timestamp, signature, folder };
 }
+
+const CLOUDINARY_URL_RE =
+  /https:\/\/res\.cloudinary\.com\/([^/\s"'\\]+)\/(image|video|raw)\/upload\/(?:[^/\s"'\\]*,[^/\s"'\\]*\/)?(?:v\d+\/)?([^\s"'\\?#]+)/g;
+
+export type CloudinaryAsset = {
+  resourceType: "image" | "video" | "raw";
+  publicId: string;
+};
+
+/**
+ * Find Cloudinary delivery URLs for our own cloud inside any JSON-ish value and
+ * return the assets they point to. Other clouds' URLs are ignored.
+ */
+export function extractCloudinaryAssets(value: unknown): CloudinaryAsset[] {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  if (!cloudName) return [];
+  const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
+  const seen = new Map<string, CloudinaryAsset>();
+  for (const match of text.matchAll(CLOUDINARY_URL_RE)) {
+    const [, cloud, type, rest] = match;
+    if (cloud !== cloudName || !type || !rest) continue;
+    let publicId: string;
+    try {
+      publicId = decodeURIComponent(rest);
+    } catch {
+      continue;
+    }
+    // Images and videos are addressed without their extension; raw files keep it.
+    if (type !== "raw") publicId = publicId.replace(/\.[A-Za-z0-9]+$/, "");
+    const resourceType = type as CloudinaryAsset["resourceType"];
+    seen.set(`${resourceType}:${publicId}`, { resourceType, publicId });
+  }
+  return [...seen.values()];
+}
+
+/**
+ * Best-effort deletion of uploaded assets. No-op when Cloudinary is not
+ * configured. Never throws: failures are logged and skipped.
+ */
+export async function destroyAssets(assets: CloudinaryAsset[]): Promise<void> {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret) return;
+
+  for (const asset of assets.slice(0, 500)) {
+    try {
+      const timestamp = Math.floor(Date.now() / 1000);
+      const signature = createHash("sha1")
+        .update(`public_id=${asset.publicId}&timestamp=${timestamp}${apiSecret}`)
+        .digest("hex");
+      const body = new URLSearchParams({
+        public_id: asset.publicId,
+        timestamp: String(timestamp),
+        api_key: apiKey,
+        signature,
+      });
+      const response = await fetch(
+        `https://api.cloudinary.com/v1_1/${cloudName}/${asset.resourceType}/destroy`,
+        { method: "POST", body },
+      );
+      if (!response.ok) {
+        console.error(`Cloudinary destroy failed (${response.status}) for an asset.`);
+      }
+    } catch (err) {
+      console.error("Cloudinary destroy error:", err);
+    }
+  }
+}

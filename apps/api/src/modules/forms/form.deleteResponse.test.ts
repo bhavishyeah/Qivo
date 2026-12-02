@@ -3,21 +3,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Mock DB and side-effect services so no real network/DB call happens.
 const prismaMock = vi.hoisted(() => ({
   form: { findFirst: vi.fn() },
-  formResponse: { findFirst: vi.fn(), delete: vi.fn() },
+  formResponse: { findFirst: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
 }));
 
 vi.mock("../../db/prisma.js", () => ({ default: prismaMock }));
 vi.mock("../notifications/notification.service.js", () => ({
   notifyFormEvent: vi.fn(),
 }));
+const logActionMock = vi.hoisted(() => vi.fn());
 vi.mock("../audit/audit.service.js", () => ({
-  logAction: vi.fn(),
+  logAction: logActionMock,
 }));
-vi.mock("../../services/webhookDelivery.js", () => ({
+const webhookMocks = vi.hoisted(() => ({
   sendWebhooksForResponse: vi.fn(),
   buildResponseCreatedPayload: vi.fn(),
   sendFormEventWebhooks: vi.fn(),
 }));
+vi.mock("../../services/webhookDelivery.js", () => webhookMocks);
 vi.mock("../../services/email.js", () => ({
   sendNewResponseNotificationEmail: vi.fn(),
   sendResponseConfirmationEmail: vi.fn(),
@@ -49,7 +51,7 @@ vi.mock("../formShares/formShare.access.js", () => ({
   hasResponseViewShare: vi.fn(),
 }));
 
-const { deleteFormResponse } = await import("./form.service.js");
+const { deleteFormResponse, deleteFormResponses } = await import("./form.service.js");
 
 // Shared fixtures
 const FORM_ID = "form_abc";
@@ -72,6 +74,7 @@ const responseRow = { id: RESPONSE_ID, formId: FORM_ID };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  logActionMock.mockResolvedValue(undefined);
 });
 
 describe("deleteFormResponse — HIGH-3 per-form EDITOR share fallback", () => {
@@ -124,5 +127,59 @@ describe("deleteFormResponse — HIGH-3 per-form EDITOR share fallback", () => {
       name: "FORBIDDEN",
     });
     expect(prismaMock.formResponse.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("response deletion audit", () => {
+  it("writes an audit entry for a single delete and fires no webhook", async () => {
+    prismaMock.form.findFirst.mockResolvedValueOnce(formRow);
+    prismaMock.formResponse.findFirst.mockResolvedValue(responseRow);
+    prismaMock.formResponse.delete.mockResolvedValue(responseRow);
+
+    await deleteFormResponse(FORM_ID, RESPONSE_ID, USER_ID);
+
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws_1",
+        userId: USER_ID,
+        action: "response.delete",
+        entityId: RESPONSE_ID,
+      }),
+    );
+    expect(webhookMocks.sendWebhooksForResponse).not.toHaveBeenCalled();
+    expect(webhookMocks.sendFormEventWebhooks).not.toHaveBeenCalled();
+  });
+
+  it("bulk delete removes only responses of this form, audits the count and fires no webhook", async () => {
+    prismaMock.form.findFirst.mockResolvedValueOnce(formRow);
+    prismaMock.formResponse.deleteMany.mockResolvedValue({ count: 2 });
+
+    const result = await deleteFormResponses(FORM_ID, ["a", "b", "a"], USER_ID);
+
+    expect(result).toEqual({ deleted: 2 });
+    expect(prismaMock.formResponse.deleteMany).toHaveBeenCalledWith({
+      where: { formId: FORM_ID, id: { in: ["a", "b"] } },
+    });
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "response.bulkDelete",
+        entityId: FORM_ID,
+        metadata: { count: 2 },
+      }),
+    );
+    expect(webhookMocks.sendWebhooksForResponse).not.toHaveBeenCalled();
+    expect(webhookMocks.sendFormEventWebhooks).not.toHaveBeenCalled();
+  });
+
+  it("bulk delete is forbidden for a VIEWER member", async () => {
+    prismaMock.form.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: FORM_ID });
+    hasEditorShareMock.mockResolvedValue(false);
+
+    await expect(deleteFormResponses(FORM_ID, ["a"], USER_ID)).rejects.toMatchObject({
+      name: "FORBIDDEN",
+    });
+    expect(prismaMock.formResponse.deleteMany).not.toHaveBeenCalled();
   });
 });

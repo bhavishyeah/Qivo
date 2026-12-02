@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   Router,
   type Router as ExpressRouter,
@@ -58,6 +59,7 @@ import {
   deleteSection,
   deleteForm,
   deleteFormResponse,
+  deleteFormResponses,
   setManualPaymentStatus,
   getManualPaymentSummary,
   deleteQuestion,
@@ -1113,6 +1115,28 @@ formRouter.delete(
   },
 );
 
+formRouter.post(
+  "/:formId/responses/bulk-delete",
+  requireAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, error: { code: "UNAUTHENTICATED", message: "Authentication is required." } });
+        return;
+      }
+      const { formId } = req.params;
+      if (typeof formId !== "string") {
+        res.status(400).json({ success: false, error: { code: "INVALID_FORM_ID", message: "A valid form ID is required." } });
+        return;
+      }
+      const input = z.object({ ids: z.array(z.string().min(1)).min(1).max(500) }).parse(req.body);
+      const result = await deleteFormResponses(formId, input.ids, req.user.id);
+      res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 formRouter.patch(
   "/:formId/responses/:responseId/manual-payment",
   requireAuth,

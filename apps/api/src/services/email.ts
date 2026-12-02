@@ -140,6 +140,17 @@ export async function sendVerificationEmail(to: string, token: string) {
   });
 }
 
+export async function sendAccountDeletedEmail(to: string) {
+  await sendEmail({
+    to,
+    subject: "Your Qivo account has been deleted",
+    html: layout(
+      "Your account has been deleted",
+      `<p style="color:#475569;font-size:15px;line-height:1.6;">Your Qivo account and the workspaces you solely owned have been permanently deleted. If this was not you, please contact support right away.</p>`,
+    ),
+    text: "Your Qivo account and the workspaces you solely owned have been permanently deleted. If this was not you, please contact support right away.",
+  });
+}
 export async function sendTeamInviteEmail(
   to: string,
   workspaceName: string,
