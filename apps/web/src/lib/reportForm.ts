@@ -37,11 +37,13 @@ export async function sendReport(
   slug: string,
   draft: ReportDraft,
   honeypot: string,
+  turnstileToken?: string,
 ): Promise<void> {
   await publicPost(`/api/public/forms/${encodeURIComponent(slug)}/report`, {
     reason: draft.reason,
     details: draft.details.trim() || undefined,
     reporterEmail: draft.email.trim() || undefined,
     website: honeypot,
+    ...(turnstileToken ? { turnstileToken } : {}),
   });
 }

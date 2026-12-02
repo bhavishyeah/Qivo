@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import Modal from "./Modal";
+import TurnstileWidget from "./TurnstileWidget";
 import { ApiRequestError } from "../lib/api";
 import {
   MAX_REPORT_DETAILS,
@@ -34,6 +35,8 @@ export function ReportFormModal({ slug, onClose }: { slug: string; onClose: () =
   const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -43,9 +46,10 @@ export function ReportFormModal({ slug, onClose }: { slug: string; onClose: () =
     setSubmitting(true);
     setSubmitError("");
     try {
-      await sendReport(slug, draft, honeypotRef.current?.value ?? "");
+      await sendReport(slug, draft, honeypotRef.current?.value ?? "", turnstileToken ?? undefined);
       setDone(true);
     } catch (err) {
+      setTurnstileReset((n) => n + 1);
       setSubmitError(
         err instanceof ApiRequestError ? err.message : "Could not send your report. Please try again.",
       );
@@ -134,6 +138,7 @@ export function ReportFormModal({ slug, onClose }: { slug: string; onClose: () =
               <input ref={honeypotRef} type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
             </label>
           </div>
+          <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileReset} />
           {submitError ? <p className="msg msg-error" role="alert">{submitError}</p> : null}
           <div className="modal-actions">
             <button type="button" className="secondary-button" onClick={onClose}>

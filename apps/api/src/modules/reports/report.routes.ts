@@ -6,6 +6,7 @@ import {
 } from "express";
 import rateLimit from "express-rate-limit";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
+import { verifyTurnstile } from "../../middleware/verifyTurnstile.js";
 import { isPlatformAdminEmail } from "../../services/platformAdmin.js";
 import {
   createReportSchema,
@@ -39,7 +40,7 @@ export function createPublicReportRouter(
     },
   });
 
-  router.post("/forms/:slug/report", limiter, async (req, res, next) => {
+  router.post("/forms/:slug/report", limiter, verifyTurnstile, async (req, res, next) => {
     try {
       const slug = req.params.slug;
       if (typeof slug !== "string" || !slug) {

@@ -8,6 +8,7 @@ import {
   requireAuth,
   type AuthenticatedRequest,
 } from "../../middleware/auth.js";
+import { verifyTurnstile } from "../../middleware/verifyTurnstile.js";
 
 import {
   createFormSchema,
@@ -1515,6 +1516,7 @@ formRouter.get(
 // covered by the public rate limiter.
 formRouter.post(
   "/public/:slug/upload-signature",
+  verifyTurnstile,
   async (req, res, next) => {
     try {
       const slug = req.params.slug;
@@ -1803,6 +1805,7 @@ formRouter.post(
 
 formRouter.post(
   "/public/:slug/responses",
+  verifyTurnstile,
   async (req, res, next) => {
     try {
       const slug = req.params.slug;
@@ -1858,6 +1861,7 @@ formRouter.post(
 
 formRouter.post(
   "/public/:slug/responses/:responseId/edit",
+  verifyTurnstile,
   async (req, res, next) => {
     try {
       const slug = req.params.slug;

@@ -53,6 +53,8 @@ import SignaturePad, { type SignaturePadHandle } from "../components/SignaturePa
 import { useForceLightScheme } from "../lib/useForceLightScheme";
 import ManualUpiPayment from "../components/ManualUpiPayment";
 import ReportFormLink from "../components/ReportFormLink";
+import TurnstileWidget from "../components/TurnstileWidget";
+import { consumeTurnstileToken, registerTurnstileReset, setTurnstileToken } from "../lib/turnstile";
 import { formatInr, normalizeUtr, validateManualPayment } from "../lib/manualUpi";
 import { ensureFontLoaded, resolveTheme } from "../lib/theme";
 import { publicFormVars } from "../lib/publicFormTheme";
@@ -657,6 +659,8 @@ export default function PublicFormPage() {
     try {
       const collectEmail = Boolean(form?.schema.settings.collectEmail);
       const normalizedEmail = email.trim().toLowerCase();
+      // Single-use; consuming also asks the widget for a fresh token.
+      const turnstileToken = consumeTurnstileToken();
       const body: {
         answers: typeof answers;
         email?: string;
@@ -667,6 +671,7 @@ export default function PublicFormPage() {
           razorpaySignature: string;
         };
         manualPayment?: { utr: string; proofUrl?: string };
+        turnstileToken?: string;
       } = {
         answers: normalizeOtherAnswers(answers),
         ...(form?.manualUpi?.enabled && !isEditing
@@ -678,6 +683,7 @@ export default function PublicFormPage() {
             }
           : {}),
         ...(collectEmail ? { email: normalizedEmail } : {}),
+        ...(turnstileToken ? { turnstileToken } : {}),
         metadata: {
           source: "qivo-web",
           ...(startedAtRef.current
@@ -1456,6 +1462,7 @@ export default function PublicFormPage() {
             </p>
           ) : null}
 
+          <TurnstileWidget onToken={setTurnstileToken} onReady={registerTurnstileReset} />
           {/* Navigation */}
           <div className="public-form-nav">
             {isMultiSection && canGoBack ? (
