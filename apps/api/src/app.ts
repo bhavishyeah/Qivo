@@ -16,6 +16,7 @@ import { env } from "./config/env.js";
 import { csrfProtection } from "./middleware/csrf.js";
 import { isRazorpayConfigured } from "./services/razorpay.js";
 import { isAllowListConfigured } from "./services/paymentsAccess.js";
+import { captureServerError } from "./services/monitoring.js";
 import { zodErrorMessage } from "./utils/zodMessage.js";
 import authRouter from "./modules/auth/auth.routes.js";
 import formRouter from "./modules/forms/form.routes.js";
@@ -246,6 +247,7 @@ const errorHandler: ErrorRequestHandler = (
   _next,
 ) => {
   console.error(error);
+  res.once("finish", () => captureServerError(error, _req, res.statusCode));
 
   if (error instanceof z.ZodError) {
     res.status(400).json({

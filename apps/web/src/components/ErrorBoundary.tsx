@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { captureError } from "../lib/monitoring";
 
 type Props = { fallback: ReactNode; children: ReactNode };
 type State = { failed: boolean };
@@ -13,6 +14,7 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: unknown): void {
     console.error(error);
+    captureError(error);
   }
 
   render() {

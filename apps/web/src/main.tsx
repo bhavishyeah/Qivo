@@ -9,12 +9,15 @@ import './styles/legacy-aliases.css'
 import './styles/public-form-freeze.css'
 import App from './App.tsx'
 import './styles/public-form-polish.css'
+import { initMonitoring } from './lib/monitoring'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
   </StrictMode>,
 )
+
+void initMonitoring()
 
 // Register service worker for PWA
 if ("serviceWorker" in navigator) {

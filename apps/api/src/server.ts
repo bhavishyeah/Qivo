@@ -1,4 +1,5 @@
-﻿import { config } from "dotenv";
+﻿import "./services/monitoringInit.js";
+import { config } from "dotenv";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 
