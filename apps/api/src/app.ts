@@ -30,6 +30,8 @@ import auditRouter from "./modules/audit/audit.routes.js";
 import eventRouter from "./modules/events/event.routes.js";
 import workspaceRouter from "./modules/workspaces/workspace.routes.js";
 import { adminReportRouter, createPublicReportRouter } from "./modules/reports/report.routes.js";
+import { meRouter, publicPlansRouter } from "./modules/entitlements/entitlements.routes.js";
+import { HttpError } from "./utils/httpError.js";
 
 const app: Express = express();
 
@@ -191,6 +193,8 @@ app.use("/api/events", eventRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/workspaces", workspaceRouter);
 app.use("/api/public", createPublicReportRouter());
+app.use("/api/public", publicPlansRouter);
+app.use("/api/me", meRouter);
 app.use("/api/admin", adminReportRouter);
 
 app.get("/api/health", async (_req, res) => {
@@ -262,6 +266,20 @@ const errorHandler: ErrorRequestHandler = (
   res,
   _next,
 ) => {
+  if (error instanceof HttpError) {
+    // Expected outcome (plan limit, unavailable form): warn only, no stack, no Sentry.
+    console.warn(`[http] ${error.status} ${error.code}`);
+    res.status(error.status).json({
+      success: false,
+      error: {
+        code: error.code,
+        message: error.message,
+        ...(error.details !== undefined ? { details: error.details } : {}),
+      },
+    });
+    return;
+  }
+
   console.error(error);
   res.once("finish", () => captureServerError(error, _req, res.statusCode));
 

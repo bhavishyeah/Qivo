@@ -31,7 +31,11 @@ workspaceRouter.get(
           userId: req.user.id,
         },
         include: {
-          workspace: true,
+          workspace: {
+            include: {
+              organisation: { select: { id: true, status: true, verifiedBadge: true } },
+            },
+          },
         },
         orderBy: {
           joinedAt: "asc",
@@ -46,6 +50,16 @@ workspaceRouter.get(
             name: workspace.name,
             slug: workspace.slug,
             type: workspace.type,
+            kind: workspace.kind,
+            organisation: workspace.organisation
+              ? {
+                  id: workspace.organisation.id,
+                  status: workspace.organisation.status,
+                  verified:
+                    workspace.organisation.status === "ACTIVE" &&
+                    workspace.organisation.verifiedBadge,
+                }
+              : null,
             role,
             createdAt: workspace.createdAt,
             logoUrl: workspace.logoUrl,
@@ -138,7 +152,11 @@ workspaceRouter.get(
           },
         },
         include: {
-          workspace: true,
+          workspace: {
+            include: {
+              organisation: { select: { id: true, status: true, verifiedBadge: true } },
+            },
+          },
         },
       });
 
@@ -161,6 +179,16 @@ workspaceRouter.get(
             name: membership.workspace.name,
             slug: membership.workspace.slug,
             type: membership.workspace.type,
+            kind: membership.workspace.kind,
+            organisation: membership.workspace.organisation
+              ? {
+                  id: membership.workspace.organisation.id,
+                  status: membership.workspace.organisation.status,
+                  verified:
+                    membership.workspace.organisation.status === "ACTIVE" &&
+                    membership.workspace.organisation.verifiedBadge,
+                }
+              : null,
             role: membership.role,
             createdAt: membership.workspace.createdAt,
           },
