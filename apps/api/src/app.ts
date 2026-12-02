@@ -31,6 +31,8 @@ import eventRouter from "./modules/events/event.routes.js";
 import workspaceRouter from "./modules/workspaces/workspace.routes.js";
 import { adminReportRouter, createPublicReportRouter } from "./modules/reports/report.routes.js";
 import { meRouter, publicPlansRouter } from "./modules/entitlements/entitlements.routes.js";
+import organisationRouter from "./modules/organisations/organisation.routes.js";
+import adminRouter from "./modules/admin/admin.routes.js";
 import { HttpError } from "./utils/httpError.js";
 
 const app: Express = express();
@@ -196,6 +198,8 @@ app.use("/api/public", createPublicReportRouter());
 app.use("/api/public", publicPlansRouter);
 app.use("/api/me", meRouter);
 app.use("/api/admin", adminReportRouter);
+app.use("/api/admin", adminRouter);
+app.use("/api/organisations", organisationRouter);
 
 app.get("/api/health", async (_req, res) => {
   // Never cache this endpoint — it reflects live runtime state.

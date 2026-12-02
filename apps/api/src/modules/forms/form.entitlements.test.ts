@@ -132,7 +132,7 @@ describe("publishForm enforcement", () => {
       ...formRow({ status }),
       workspace: { members: [{ role: "OWNER" }] },
     });
-    prismaMock.form.findUnique.mockResolvedValue({ version: 1, status, deletedAt: null });
+    prismaMock.form.findUnique.mockResolvedValue({ version: 1, status, deletedAt: null, workspaceId: "ws_1" });
   }
 
   it("takes the active-forms lock before counting and allows the 4th live form", async () => {
@@ -176,7 +176,7 @@ describe("publishForm enforcement", () => {
       ...formRow({ status: "CLOSED" }, { manualUpi: { enabled: true, upiId: "a@b", payeeName: "A" } }),
       workspace: { members: [{ role: "OWNER" }] },
     });
-    prismaMock.form.findUnique.mockResolvedValue({ version: 1, status: "CLOSED", deletedAt: null });
+    prismaMock.form.findUnique.mockResolvedValue({ version: 1, status: "CLOSED", deletedAt: null, workspaceId: "ws_1" });
     activeFormCount(1);
     await expect(service.publishForm("form_1", "u1")).resolves.toBeDefined();
   });
@@ -189,7 +189,7 @@ describe("publishForm enforcement", () => {
 
   it("a deleted form found inside the transaction is treated as not found", async () => {
     publishSetup("DRAFT");
-    prismaMock.form.findUnique.mockResolvedValue({ version: 1, status: "DRAFT", deletedAt: new Date() });
+    prismaMock.form.findUnique.mockResolvedValue({ version: 1, status: "DRAFT", deletedAt: new Date(), workspaceId: "ws_1" });
     await expect(service.publishForm("form_1", "u1")).rejects.toMatchObject({ name: "FORM_NOT_FOUND" });
   });
 });

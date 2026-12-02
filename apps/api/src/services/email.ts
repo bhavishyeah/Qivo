@@ -375,3 +375,52 @@ export async function sendResumeLinkEmail(
     text: `Resume your response to "${opts.formTitle}": ${link}\n\nThis link works for 30 days.`,
   });
 }
+
+
+/**
+ * Billing notice for institution plan OWNER/ADMIN members. Honest about billing:
+ * nothing here says online payment is available; the recipient contacts the
+ * Qivo team. Reaches only verified addresses until the sending domain is set
+ * up (the in-app notification is the reliable channel).
+ */
+export async function sendBillingNoticeEmail(
+  to: string,
+  opts: {
+    kind: "DUE_SOON" | "GRACE" | "LAPSED";
+    orgName: string;
+    paidUntil: Date | null;
+    graceEndsAt: Date | null;
+  },
+): Promise<void> {
+  const d = (x: Date | null) =>
+    x ? x.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+  const webUrl = getWebUrl();
+  const link = `${webUrl}/organisations/mine`;
+  let subject: string;
+  let body: string;
+  switch (opts.kind) {
+    case "DUE_SOON":
+      subject = `Your institution plan for "${opts.orgName}" ends on ${d(opts.paidUntil)}`;
+      body = `Your institution plan period for <strong>${opts.orgName}</strong> ends on <strong>${d(opts.paidUntil)}</strong>. Please contact the Qivo team to extend it. Billing opens soon.`;
+      break;
+    case "GRACE":
+      subject = `Your institution plan for "${opts.orgName}" is past due`;
+      body = `Your institution plan for <strong>${opts.orgName}</strong> is past due. Everything keeps working until <strong>${d(opts.graceEndsAt)}</strong>. Please contact the Qivo team to extend it.`;
+      break;
+    default:
+      subject = `Your institution plan for "${opts.orgName}" has lapsed`;
+      body = `Your institution plan for <strong>${opts.orgName}</strong> has lapsed. Creating new forms and enabling payments is paused. Your published forms are still live and your responses are safe. Please contact the Qivo team to renew.`;
+      break;
+  }
+  await sendEmail({
+    to,
+    subject,
+    html: layout(
+      "Institution billing notice",
+      `<p style="color:#475569;font-size:15px;line-height:1.6;">${body}</p>
+       ${button(link, "View organisation status")}
+       <p style="color:#94a3b8;font-size:13px;margin-top:16px;">Or copy this link: ${link}</p>`,
+    ),
+    text: `${body.replace(/<[^>]+>/g, "")}\n\nView status: ${link}`,
+  });
+}

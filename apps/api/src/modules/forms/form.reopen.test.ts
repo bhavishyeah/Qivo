@@ -105,8 +105,23 @@ describe("publishForm reopening a CLOSED form", () => {
   it("moves CLOSED to PUBLISHED, snapshots a new version and fires form.published", async () => {
     prismaMock.form.findFirst.mockResolvedValue(closedForm());
     const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([{ count: 0 }]),
+      workspace: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "ws_1",
+          name: "W",
+          kind: "PERSONAL",
+          ownerId: "user_1",
+          owner: { email: "owner@example.com", passGrantedAt: null },
+          organisation: null,
+        }),
+      },
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ email: "owner@example.com", passGrantedAt: null }),
+      },
       form: {
-        findUnique: vi.fn().mockResolvedValue({ version: 3 }),
+        findUnique: vi.fn().mockResolvedValue({ version: 3, status: "CLOSED", deletedAt: null, workspaceId: "ws_1" }),
         update: vi.fn().mockResolvedValue({ id: "form_1", title: "My Form", slug: "my-form", status: "PUBLISHED" }),
       },
       formVersion: { create: vi.fn() },

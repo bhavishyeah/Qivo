@@ -17,6 +17,7 @@ if (!process.env.DATABASE_URL) {
 import app from "./app.js";
 import { publishDueForms, closeDueForms, sendResponseDigests, deleteExpiredDrafts } from "./modules/forms/form.service.js";
 import { deliverDueWebhooks } from "./services/webhookDelivery.js";
+import { throttledBillingNoticeSweep } from "./modules/entitlements/billingNotice.service.js";
 
 const port = Number(process.env.PORT ?? 3000);
 
@@ -44,6 +45,12 @@ async function runPublishSweep() {
     if (delivered > 0) console.log(`[scheduler] delivered/retried ${delivered} webhook(s)`);
     const prunedDrafts = await deleteExpiredDrafts();
     if (prunedDrafts > 0) console.log(`[scheduler] pruned ${prunedDrafts} expired draft(s)`);
+    try {
+      const notices = await throttledBillingNoticeSweep();
+      if (notices > 0) console.log(`[scheduler] sent ${notices} billing notice(s)`);
+    } catch (noticeErr) {
+      console.error("[scheduler] billing notice sweep failed:", noticeErr);
+    }
   } catch (err) {
     console.error("[scheduler] publish/close sweep failed:", err);
   }

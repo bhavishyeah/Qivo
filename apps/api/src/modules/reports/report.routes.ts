@@ -1,13 +1,11 @@
 import {
   Router,
-  type NextFunction,
-  type Response,
   type Router as ExpressRouter,
 } from "express";
 import rateLimit from "express-rate-limit";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import { verifyTurnstile } from "../../middleware/verifyTurnstile.js";
-import { isPlatformAdminEmail } from "../../services/platformAdmin.js";
+import { requirePlatformAdmin } from "../../middleware/requirePlatformAdmin.js";
 import {
   createReportSchema,
   listReportsQuerySchema,
@@ -68,21 +66,6 @@ export function createPublicReportRouter(
   });
 
   return router;
-}
-
-function requirePlatformAdmin(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction,
-) {
-  if (!req.user || !isPlatformAdminEmail(req.user.email)) {
-    res.status(403).json({
-      success: false,
-      error: { code: "FORBIDDEN", message: "Platform admin access is required." },
-    });
-    return;
-  }
-  next();
 }
 
 export const adminReportRouter: ExpressRouter = Router();

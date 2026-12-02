@@ -12,6 +12,7 @@ import {
   assertCanUseFeature,
   assertWorkspaceWritable,
 } from "../entitlements/entitlements.assert.js";
+import { HttpError } from "../../utils/httpError.js";
 import { getGatedAllowance, lockActiveForms } from "../entitlements/entitlements.service.js";
 import { sanitizeSettingsForEntitlements } from "../entitlements/entitlements.sanitize.js";
 import { signUpload, type CloudinarySignature } from "../../services/cloudinary.js";
@@ -1758,10 +1759,16 @@ export async function publishForm(
     await lockActiveForms(tx, form.workspaceId);
     const current = await tx.form.findUnique({
       where: { id: formId },
-      select: { version: true, status: true, deletedAt: true },
+      select: { version: true, status: true, deletedAt: true, workspaceId: true },
     });
     if (current?.deletedAt) {
       throw formNotFoundError();
+    }
+    // A concurrent approval moved the form to another workspace between the
+    // pre-lock read and the lock: the lock was taken on the old key, so stop
+    // (the caller retries) rather than count against the wrong workspace.
+    if (current?.workspaceId !== form.workspaceId) {
+      throw formNotFoundError("Form not found or not editable.");
     }
     if (current?.status !== "PUBLISHED") {
       await assertCanPublish(tx, {
@@ -1846,6 +1853,15 @@ export async function publishForm(
   return updatedForm;
 }
 
+/**
+ * Where-clause fragment for silent public lookups (start tracking, duplicate
+ * pre-check, partial-save drafts): a suspended organisation's forms behave
+ * exactly like missing forms (generic 404, no analytics noise, no leak).
+ */
+const NOT_ORG_SUSPENDED = {
+  NOT: { workspace: { organisation: { is: { status: "SUSPENDED" as const } } } },
+} as const;
+
 export async function getPublicForm(
   slug: string,
 ) {
@@ -1869,6 +1885,7 @@ export async function getPublicForm(
           name: true,
           logoUrl: true,
           primaryColor: true,
+          organisation: { select: { status: true } },
         },
       },
     },
@@ -1880,6 +1897,9 @@ export async function getPublicForm(
     );
     error.name = "PUBLIC_FORM_NOT_FOUND";
     throw error;
+  }
+  if (form.workspace.organisation?.status === "SUSPENDED") {
+    throw new HttpError(403, "FORM_UNAVAILABLE", "This form is temporarily unavailable.");
   }
 
   // Track view (fire-and-forget; never let analytics failure break form load)
@@ -2037,11 +2057,15 @@ export async function createPaymentOrder(
 ) {
   const form = await prisma.form.findFirst({
     where: { slug, deletedAt: null, status: "PUBLISHED" },
+    include: { workspace: { select: { organisation: { select: { status: true } } } } },
   });
   if (!form) {
     const error = new Error("Published form not found.");
     error.name = "PUBLIC_FORM_NOT_FOUND";
     throw error;
+  }
+  if (form.workspace?.organisation?.status === "SUSPENDED") {
+    throw new HttpError(403, "FORM_UNAVAILABLE", "This form is temporarily unavailable.");
   }
 
   const schema = getFormSchema(form.schema);
@@ -2176,7 +2200,7 @@ export async function checkAlreadyResponded(
   email: string,
 ): Promise<{ alreadyResponded: boolean }> {
   const form = await prisma.form.findFirst({
-    where: { slug, deletedAt: null, status: "PUBLISHED" },
+    where: { slug, deletedAt: null, status: "PUBLISHED", ...NOT_ORG_SUSPENDED },
   });
   if (!form) {
     const error = new Error("Published form not found.");
@@ -3195,13 +3219,16 @@ export async function getUploadSignatureForForm(
 ): Promise<CloudinarySignature> {
   const form = await prisma.form.findFirst({
     where: { slug, status: "PUBLISHED", deletedAt: null },
-    select: { id: true },
+    select: { id: true, workspace: { select: { organisation: { select: { status: true } } } } },
   });
 
   if (!form) {
     const error = new Error("Published form not found.");
     error.name = "PUBLIC_FORM_NOT_FOUND";
     throw error;
+  }
+  if (form.workspace?.organisation?.status === "SUSPENDED") {
+    throw new HttpError(403, "FORM_UNAVAILABLE", "This form is temporarily unavailable.");
   }
 
   return signUpload(`qivo/forms/${form.id}`);
@@ -3368,6 +3395,7 @@ export async function submitFormResponse(
       status: "PUBLISHED",
       deletedAt: null,
     },
+    include: { workspace: { select: { organisation: { select: { status: true } } } } },
   });
 
   if (!form) {
@@ -3376,6 +3404,9 @@ export async function submitFormResponse(
     );
     error.name = "PUBLIC_FORM_NOT_FOUND";
     throw error;
+  }
+  if (form.workspace?.organisation?.status === "SUSPENDED") {
+    throw new HttpError(403, "FORM_UNAVAILABLE", "This form is temporarily unavailable.");
   }
 
   const schema = getFormSchema(form.schema);
@@ -5587,7 +5618,7 @@ export async function getFormDailyTimeSeries(
  */
 export async function recordFormStart(slug: string): Promise<void> {
   const form = await prisma.form.findFirst({
-    where: { slug, deletedAt: null, status: "PUBLISHED" },
+    where: { slug, deletedAt: null, status: "PUBLISHED", ...NOT_ORG_SUSPENDED },
     select: { id: true },
   });
 
@@ -5621,7 +5652,7 @@ const DRAFT_SEED_KEY = "__shuffleSeed";
 // caller can't probe which forms exist or which have the feature enabled.
 async function getPartialSaveForm(slug: string): Promise<{ id: string }> {
   const form = await prisma.form.findFirst({
-    where: { slug, deletedAt: null, status: "PUBLISHED" },
+    where: { slug, deletedAt: null, status: "PUBLISHED", ...NOT_ORG_SUSPENDED },
     select: { id: true, schema: true },
   });
 
