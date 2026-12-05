@@ -89,6 +89,7 @@ export async function initMonitoring(): Promise<void> {
       environment: process.env.NODE_ENV ?? "development",
       release: process.env.RAILWAY_GIT_COMMIT_SHA || undefined,
       tracesSampleRate: 0.05,
+      traceLifecycle: 'static',
       beforeSend: (event) => scrubEvent(event),
       beforeSendTransaction: (event) => scrubEvent(event),
     });
