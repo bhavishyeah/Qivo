@@ -68,11 +68,107 @@ function defaultSettings(): Json {
   return { collectEmail: false, allowMultipleResponses: true }
 }
 
+/** A FREE-plan entitlements payload with every feature allowed. */
+export function freeEntitlements(): Json {
+  return {
+    plan: 'FREE',
+    planName: 'Qivo Free',
+    accountPlan: 'FREE',
+    isPlatformAdmin: false,
+    bypass: false,
+    workspace: { id: WORKSPACE.id, name: WORKSPACE.name, kind: 'PERSONAL' },
+    organisation: null,
+    billing: null,
+    limits: { ownedWorkspaces: 1, activeForms: 4 },
+    usage: { ownedWorkspaces: 1, activeForms: 1 },
+    features: {
+      createWorkspace: { allowed: true },
+      createForm: { allowed: true },
+      publishForm: { allowed: true },
+      manualUpi: { allowed: true },
+      razorpay: { allowed: true },
+      webhooks: { allowed: true },
+      inviteMember: { allowed: true },
+    },
+  }
+}
+
+/** A FREE plan already at the 4/4 active-form limit: publishing is locked. */
+export function freeAtFormLimit(): Json {
+  const base = freeEntitlements()
+  return {
+    ...base,
+    usage: { ownedWorkspaces: 1, activeForms: 4 },
+    features: {
+      ...(base.features as Json),
+      publishForm: {
+        allowed: false,
+        code: 'PLAN_LIMIT_REACHED',
+        message: 'Free accounts can have 4 live forms. Qivo Pass lifts this.',
+        requiredPlan: 'PASS',
+      },
+    },
+  }
+}
+
+/** A PASS holder: no limits, everything allowed. */
+export function passEntitlements(): Json {
+  const base = freeEntitlements()
+  return {
+    ...base,
+    plan: 'PASS',
+    planName: 'Qivo Pass',
+    accountPlan: 'PASS',
+    limits: { ownedWorkspaces: 3, activeForms: 200 },
+    features: {
+      ...(base.features as Json),
+    },
+  }
+}
+
+/** An organisation workspace in the given billing state. */
+export function orgBillingEntitlements(state: 'GRACE' | 'LAPSED'): Json {
+  const now = Date.now()
+  return {
+    ...freeEntitlements(),
+    plan: 'ORGANISATION',
+    planName: 'Qivo for Institutions',
+    workspace: { id: 'ws-org', name: 'Sunrise University', kind: 'ORGANISATION' },
+    organisation: { id: 'org-1', name: 'Sunrise University', status: 'ACTIVE', verified: true },
+    billing: {
+      state,
+      paidUntil: new Date(now - 2 * 86_400_000).toISOString(),
+      graceEndsAt: new Date(now + (state === 'GRACE' ? 2 : -1) * 86_400_000).toISOString(),
+      daysUntilDue: -2,
+    },
+  }
+}
+
 export class MockApi {
   forms: MockForm[] = []
   questions = new Map<string, MockQuestion[]>()
   responses = new Map<string, Json[]>()
   reports: Json[] = []
+  /** GET /api/me/entitlements payload; tests override per scenario. */
+  entitlements: Json = freeEntitlements()
+  /** Rows behind GET /api/organisations/mine. */
+  orgs: Json[] = []
+  /** Rows behind GET /api/admin/organisations (Pending tab). */
+  adminOrgs: Json[] = []
+  /** Payload for GET /api/admin/overview. */
+  adminOverview: Json = {
+    usersTotal: 12,
+    individuals: 10,
+    orgMembers: 2,
+    passHolders: 1,
+    organisations: { PENDING: 1, ACTIVE: 1, SUSPENDED: 0, REJECTED: 0 },
+    newUsers7d: 3,
+    newUsers30d: 6,
+    formsPublished: 9,
+    responses7d: 40,
+  }
+  /** Rows behind GET /api/admin/users. */
+  adminUsers: Json[] = []
   /** Every API request that reached the mock, in order. */
   calls: MockCall[] = []
   /** Requests no handler knew about; the suite asserts this stays empty. */
@@ -248,6 +344,77 @@ export class MockApi {
     if (!authed) return fail(401, 'UNAUTHORIZED', 'Not signed in.')
 
     if (method === 'GET' && path === '/api/workspaces') return ok({ workspaces: [WORKSPACE] })
+    if (method === 'GET' && path === '/api/members') return ok({ members: [] })
+    if (method === 'GET' && path === '/api/me/entitlements') return ok(this.entitlements)
+    if (method === 'GET' && path === '/api/public/plans') {
+      return ok({
+        billingNote: 'Billing opens soon. Nothing is charged yet.',
+        plans: [
+          { id: 'FREE', name: 'Qivo Free', price: { amountInr: 0, period: null } },
+          { id: 'PASS', name: 'Qivo Pass', price: { amountInr: 99, period: 'one-time' } },
+          { id: 'ORGANISATION', name: 'Qivo for Institutions', price: { amountInr: 99, period: 'month' } },
+        ],
+      })
+    }
+
+    // ---- organisations (applicant side) -----------------------------------
+    if (method === 'GET' && path === '/api/organisations/movable-forms') return ok({ forms: [] })
+    if (method === 'GET' && path === '/api/organisations/mine') return ok({ organisations: this.orgs })
+    if (method === 'POST' && path === '/api/organisations') {
+      this.orgs.push({
+        id: this.nextId('org'),
+        name: String(body?.name ?? ''),
+        status: 'PENDING',
+        verifiedBadge: false,
+        workspaceId: null,
+        rejectionReason: null,
+        suspensionReason: null,
+        createdAt: new Date().toISOString(),
+      })
+      return ok({ organisation: this.orgs[this.orgs.length - 1] }, 201)
+    }
+
+    // ---- platform admin -----------------------------------------------------
+    if (method === 'GET' && path === '/api/admin/overview') return ok(this.adminOverview)
+    if (method === 'GET' && path === '/api/admin/organisations') {
+      const status = url.searchParams.get('status')
+      const rows = status ? this.adminOrgs.filter((o) => o.status === status) : this.adminOrgs
+      return ok({ total: rows.length, page: 1, pageSize: 20, organisations: rows })
+    }
+    m = path.match(/^\/api\/admin\/organisations\/([^/]+)$/)
+    if (m && method === 'GET') {
+      const row = this.adminOrgs.find((o) => o.id === m![1])
+      if (!row) return fail(404, 'ORG_NOT_FOUND', 'Organisation not found.')
+      return ok({
+        organisation: { ...row, adminNotes: null, description: 'A test institution.', country: 'IN' },
+        domainMatch: true,
+        billing: { state: 'TRIAL', paidUntil: null, graceEndsAt: null, daysUntilDue: null },
+        members: [],
+        forms: [],
+        totalForms: 0,
+        audit: [],
+      })
+    }
+    m = path.match(/^\/api\/admin\/organisations\/([^/]+)\/(approve|reject|suspend|unsuspend)$/)
+    if (m && method === 'POST') {
+      const row = this.adminOrgs.find((o) => o.id === m![1])
+      if (row) {
+        if (m![2] === 'approve') { row.status = 'ACTIVE'; row.paidUntil = String(body?.paidUntil ?? '') }
+        if (m![2] === 'reject') row.status = 'REJECTED'
+        if (m![2] === 'suspend') row.status = 'SUSPENDED'
+        if (m![2] === 'unsuspend') row.status = 'ACTIVE'
+      }
+      return ok({ organisation: row ?? {} })
+    }
+    m = path.match(/^\/api\/admin\/organisations\/([^/]+)\/(billing|notes)$/)
+    if (m && method === 'PATCH') {
+      const row = this.adminOrgs.find((o) => o.id === m![1])
+      if (row && m![2] === 'billing' && body?.waived === true) row.billingStatus = 'WAIVED'
+      return ok({ organisation: row ?? {} })
+    }
+    if (method === 'GET' && path === '/api/admin/users') return ok({ total: this.adminUsers.length, page: 1, pageSize: 20, users: this.adminUsers })
+    m = path.match(/^\/api\/admin\/users\/([^/]+)\/(grant-pass|revoke-pass)$/)
+    if (m && method === 'POST') return ok({ user: { id: m![1], passGrantedAt: m![2] === 'grant-pass' ? new Date().toISOString() : null } })
     if (method === 'GET' && path === '/api/folders') return ok({ folders: [] })
     if (method === 'GET' && path === '/api/events') return ok({ events: [] })
     if (method === 'GET' && path === '/api/notifications/unread-count') return ok({ count: 0 })
