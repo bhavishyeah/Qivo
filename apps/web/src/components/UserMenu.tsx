@@ -77,6 +77,8 @@ export default function UserMenu({
         },
         { id: "settings", label: "Account settings", href: "/settings" },
         { id: "password", label: "Change password", href: "/settings#password" },
+        { id: "plans", label: "Plans", href: "/plans" },
+        { id: "org-mine", label: "My institutions", href: "/organisations/mine" },
         ...moreItems,
         { id: "divider", label: "", divider: true },
         { id: "logout", label: "Log out", danger: true, onSelect: onLogout },

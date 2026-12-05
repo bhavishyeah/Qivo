@@ -1,0 +1,223 @@
+/* Organisation registration and status pages */
+.org-register-page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.org-register-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+  color: var(--color-text);
+}
+
+.org-register-subtitle {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  margin-bottom: 2rem;
+  line-height: 1.5;
+}
+
+.org-register-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.org-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.form-field label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.form-field input,
+.form-field select,
+.form-field textarea {
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-input-bg);
+  color: var(--color-text);
+  font-size: 0.9rem;
+  font-family: inherit;
+  transition: border-color 0.15s;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.form-field input:focus,
+.form-field select:focus,
+.form-field textarea:focus {
+  outline: none;
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 2px var(--color-focus-halo);
+}
+
+.form-field input[aria-invalid="true"],
+.form-field select[aria-invalid="true"],
+.form-field textarea[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.form-field textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+.form-field-error {
+  font-size: 0.8rem;
+  color: var(--color-danger-text);
+}
+
+.org-movable-forms {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 1rem;
+  background: var(--color-surface-sunken);
+}
+
+.org-movable-forms-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+  color: var(--color-text);
+}
+
+.org-movable-forms-note {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0.75rem;
+  line-height: 1.4;
+}
+
+.org-movable-forms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.org-movable-form-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.org-movable-form-item input[type="checkbox"] {
+  width: auto;
+}
+
+.org-consent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.org-consent-row input[type="checkbox"] {
+  margin-top: 0.1rem;
+  flex-shrink: 0;
+}
+
+.org-consent-row a {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+
+.org-register-submit {
+  align-self: flex-start;
+}
+
+/* Organisation status card */
+.org-status-page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.org-status-card {
+  border: 1.5px solid var(--color-border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  background: var(--color-surface);
+  margin-bottom: 1.5rem;
+}
+
+.org-status-card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.org-status-name {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--color-text);
+  flex: 1;
+}
+
+.org-status-badge {
+  display: inline-block;
+  padding: 0.2em 0.7em;
+  border-radius: 20px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.org-status-badge-pending {
+  background: var(--color-warning-tint);
+  color: var(--color-warning-text);
+}
+
+.org-status-badge-active {
+  background: var(--color-success-tint);
+  color: var(--color-success-text);
+}
+
+.org-status-badge-rejected {
+  background: var(--color-danger-tint);
+  color: var(--color-danger-text);
+}
+
+.org-status-badge-suspended {
+  background: var(--color-warning-tint);
+  color: var(--color-warning-text);
+}
+
+.org-status-detail {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  line-height: 1.6;
+}
+
+.org-status-reason {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  background: var(--color-danger-tint);
+  border-radius: 7px;
+  font-size: 0.875rem;
+  color: var(--color-danger-text);
+}
+
+@media (max-width: 480px) {
+  .org-field-row {
+    grid-template-columns: 1fr;
+  }
+}

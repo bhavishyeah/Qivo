@@ -28,6 +28,21 @@ beforeEach(() => {
   assign.mockReset();
   apiMock.get.mockImplementation(async (path: string) => {
     if (path === "/api/auth/me") return { user: { ...user, hasPassword: true } };
+    if (path === "/api/me/entitlements") {
+      return {
+        plan: "FREE",
+        planName: "Qivo Free",
+        accountPlan: "FREE",
+        isPlatformAdmin: false,
+        bypass: false,
+        workspace: { id: "ws1", name: "Personal", kind: "PERSONAL" },
+        organisation: null,
+        billing: null,
+        limits: { ownedWorkspaces: 1, activeForms: 4 },
+        usage: { ownedWorkspaces: 1, activeForms: 2 },
+        features: {},
+      };
+    }
     return { schemaVersion: 1 };
   });
   Object.defineProperty(window, "location", {

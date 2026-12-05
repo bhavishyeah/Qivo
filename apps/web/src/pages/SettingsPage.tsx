@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api, ApiRequestError, setToken } from "../lib/api";
 import Modal from "../components/Modal";
+import VerifiedBadge from "../components/VerifiedBadge";
+import { useEntitlements } from "../lib/entitlements";
 
 type UserInfo = { id: string; name: string; email: string };
 
@@ -14,6 +16,7 @@ export default function SettingsPage({ user }: { user: UserInfo }) {
   const [message, setMessage] = useState("");
   const { hash } = useLocation();
   const [hasPassword, setHasPassword] = useState(false);
+  const entitlements = useEntitlements();
   const [showDelete, setShowDelete] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
@@ -137,6 +140,74 @@ export default function SettingsPage({ user }: { user: UserInfo }) {
           <p className="muted">Manage your account and preferences.</p>
         </div>
       </header>
+
+      {/* Plan */}
+      <section className="editor-card" style={{ maxWidth: 680, margin: "0 auto 20px" }}>
+        <div className="editor-card-header">
+          <div>
+            <p className="eyebrow">Plan</p>
+            <h2>
+              Your plan
+              {entitlements.data?.organisation?.verified ? <VerifiedBadge /> : null}
+            </h2>
+          </div>
+          <Link to="/plans" className="btn btn-secondary">See plans</Link>
+        </div>
+
+        {entitlements.data ? (
+          <div style={{ display: "grid", gap: 12 }}>
+            <div>
+              <span className="summary-label">Current plan</span>
+              <p style={{ margin: "4px 0 0", color: "var(--color-text)", fontWeight: 600 }}>
+                {entitlements.data.planName}
+                {entitlements.data.plan === "PASS" ? " (lifetime)" : ""}
+                {entitlements.data.plan === "ORGANISATION" ? " (institution)" : ""}
+              </p>
+            </div>
+            <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
+              <div>
+                <span className="summary-label">Workspaces</span>
+                <p style={{ margin: "4px 0 0" }}>
+                  {entitlements.data.usage.ownedWorkspaces}
+                  {entitlements.data.limits.ownedWorkspaces !== null
+                    ? ` of ${entitlements.data.limits.ownedWorkspaces}`
+                    : " (no limit)"}
+                </p>
+              </div>
+              <div>
+                <span className="summary-label">Active forms</span>
+                <p style={{ margin: "4px 0 0" }}>
+                  {entitlements.data.usage.activeForms}
+                  {entitlements.data.limits.activeForms !== null
+                    ? ` of ${entitlements.data.limits.activeForms}`
+                    : " (no limit)"}
+                </p>
+              </div>
+            </div>
+            {entitlements.data.billing ? (
+              <div>
+                <span className="summary-label">Institution billing</span>
+                <p style={{ margin: "4px 0 0" }}>
+                  {entitlements.data.billing.state === "WAIVED" ? "Waived" : entitlements.data.billing.state}
+                  {entitlements.data.billing.paidUntil
+                    ? ` · paid until ${new Date(entitlements.data.billing.paidUntil).toLocaleDateString()}`
+                    : ""}
+                </p>
+              </div>
+            ) : null}
+            <p className="muted" style={{ margin: 0, fontSize: "0.9em" }}>
+              {entitlements.data.organisation
+                ? "Your institution is registered. "
+                : "Run a college, school or NGO? "}
+              <Link to={entitlements.data.organisation ? "/organisations/mine" : "/organisations/register"}>
+                {entitlements.data.organisation ? "View applications" : "Register as an institution"}
+              </Link>
+            </p>
+          </div>
+        ) : (
+          <p className="muted">Loading plan details…</p>
+        )}
+      </section>
 
       {/* Profile info */}
       <section className="editor-card" style={{ maxWidth: 680, margin: "0 auto 20px" }}>

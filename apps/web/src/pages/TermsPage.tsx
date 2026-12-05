@@ -45,6 +45,25 @@ const sections: LegalSection[] = [
     ),
   },
   {
+    id: "plans-and-billing",
+    title: "Plans and billing",
+    body: (
+      <>
+        <p>
+          Qivo Free lets you keep 1 workspace and 4 active forms, with responses and exports always
+          available. Qivo Pass is a one-time lifetime payment. Institution accounts are billed
+          monthly. Billing is not open yet: while it is closed, Pass and Institution features are
+          granted by the Qivo team and nothing is charged.
+        </p>
+        <p>
+          Your responses, exports and existing forms are never locked behind a plan. If an
+          institution subscription lapses, a short grace period keeps everything working and your
+          published forms stay live.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "payments",
     title: "Payments",
     body: (

@@ -13,6 +13,7 @@ type ApiError = {
   error: {
     code: string;
     message: string;
+    details?: unknown;
   };
 };
 
@@ -20,10 +21,13 @@ type ApiResult<T> = ApiResponse<T> | ApiError;
 
 export class ApiRequestError extends Error {
   code: string;
+  /** Optional machine-readable payload the API attaches to some errors. */
+  details?: unknown;
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, details?: unknown) {
     super(message);
     this.code = code;
+    this.details = details;
     this.name = "ApiRequestError";
   }
 }
@@ -62,6 +66,7 @@ async function parseApiResponse<T>(response: Response): Promise<T> {
       throw new ApiRequestError(
         body.error?.code ?? "UNKNOWN",
         body.error?.message ?? "Something went wrong.",
+        body.error?.details,
       );
     }
 

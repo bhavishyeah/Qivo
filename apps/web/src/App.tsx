@@ -40,6 +40,9 @@ const AuditLogPage = lazy(() => import("./pages/AuditLogPage"));
 const EventsPage = lazy(() => import("./pages/EventsPage"));
 const AdminPanelPage = lazy(() => import("./pages/AdminPanelPage"));
 const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage"));
+const PlansPage = lazy(() => import("./pages/PlansPage"));
+const OrganisationRegisterPage = lazy(() => import("./pages/OrganisationRegisterPage"));
+const OrganisationsMinePage = lazy(() => import("./pages/OrganisationsMinePage"));
 
 // Every page is its own chunk so a route only downloads what it renders.
 // (FormReportsPage also pulls in recharts.)
@@ -108,6 +111,7 @@ function App() {
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
+        <Route path="/plans" element={<PlansPage />} />
 
         {/* Public form routes */}
         <Route path="/f/:slug" element={<PublicFormPage />} />
@@ -130,6 +134,8 @@ function App() {
         <Route path="/events" element={<Protected>{() => <EventsPage />}</Protected>} />
         <Route path="/admin" element={<Protected>{() => <AdminPanelPage />}</Protected>} />
         <Route path="/shared" element={<Protected>{() => <SharedWithMePage />}</Protected>} />
+        <Route path="/organisations/register" element={<Protected>{() => <OrganisationRegisterPage />}</Protected>} />
+        <Route path="/organisations/mine" element={<Protected>{() => <OrganisationsMinePage />}</Protected>} />
 
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />

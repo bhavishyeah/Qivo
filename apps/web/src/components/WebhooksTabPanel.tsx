@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiRequestError } from "../lib/api";
+import { usePlanErrorHandler } from "./PlanLimitDialog";
 import type { Webhook, WebhookDelivery } from "../types";
 
 /**
@@ -71,11 +72,21 @@ function formatRelativeTime(iso: string): string {
   return `${day}d ago`;
 }
 
-export default function WebhooksTabPanel({ formId }: { formId: string }) {
+export default function WebhooksTabPanel({
+  formId,
+  locked = false,
+  lockMessage,
+}: {
+  formId: string;
+  /** True when the current plan does not include webhooks. */
+  locked?: boolean;
+  lockMessage?: string;
+}) {
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const { handlePlanError, dialog: planLimitDialog } = usePlanErrorHandler();
 
   // Add-form state
   const [url, setUrl] = useState("");
@@ -127,6 +138,7 @@ export default function WebhooksTabPanel({ formId }: { formId: string }) {
       setEvents(["response.created"]);
       setMessage("Webhook added.");
     } catch (err) {
+      if (err instanceof ApiRequestError && handlePlanError(err)) return;
       setError(err instanceof ApiRequestError ? err.message : "Unable to add webhook.");
     } finally {
       setAdding(false);
@@ -143,6 +155,7 @@ export default function WebhooksTabPanel({ formId }: { formId: string }) {
       );
       setWebhooks((prev) => prev.map((w) => (w.id === webhook.id ? data.webhook : w)));
     } catch (err) {
+      if (err instanceof ApiRequestError && handlePlanError(err)) return;
       setError(err instanceof ApiRequestError ? err.message : "Unable to update webhook.");
     }
   }
@@ -197,8 +210,16 @@ export default function WebhooksTabPanel({ formId }: { formId: string }) {
       </p>
       <code className="wh-signature">X-Qivo-Signature: sha256=&lt;hex&gt;</code>
 
+      {locked ? (
+        <div role="note" className="wh-note" style={{ border: "1px solid var(--color-warning-text)", background: "var(--color-warning-tint)", borderRadius: 10, padding: "10px 12px" }}>
+          {lockMessage ?? "Webhooks need Qivo Pass or an institution account."}{" "}
+          <a href="/plans" className="locked-hint-link">See plans</a>
+        </div>
+      ) : null}
+
       {error ? <p className="submit-error" role="alert">{error}</p> : null}
       {message ? <p className="wh-note is-success" role="status">{message}</p> : null}
+      {planLimitDialog}
 
       {/* Add webhook */}
       <form className="wh-form" onSubmit={handleAdd}>
@@ -212,6 +233,7 @@ export default function WebhooksTabPanel({ formId }: { formId: string }) {
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://example.com/webhooks/qivo"
             required
+            disabled={locked}
           />
           <p className="field-help">Qivo sends a signed POST request to this URL.</p>
         </div>
@@ -247,7 +269,7 @@ export default function WebhooksTabPanel({ formId }: { formId: string }) {
           ))}
         </fieldset>
         <div className="wh-form-actions">
-          <button type="submit" className="btn btn-primary" disabled={adding}>
+          <button type="submit" className="btn btn-primary" disabled={adding || locked}>
             {adding ? "Adding..." : "Add webhook"}
           </button>
         </div>
@@ -273,6 +295,7 @@ export default function WebhooksTabPanel({ formId }: { formId: string }) {
               formId={formId}
               webhook={webhook}
               onToggle={() => void handleToggle(webhook)}
+              locked={locked}
               onRegenerate={() => void handleRegenerate(webhook.id)}
               onDelete={() => void handleDelete(webhook.id)}
               onCopy={() => void handleCopy(webhook.secret)}
@@ -288,6 +311,7 @@ function WebhookRow({
   formId,
   webhook,
   onToggle,
+  locked,
   onRegenerate,
   onDelete,
   onCopy,
@@ -295,6 +319,7 @@ function WebhookRow({
   formId: string;
   webhook: Webhook;
   onToggle: () => void;
+  locked?: boolean;
   onRegenerate: () => void;
   onDelete: () => void;
   onCopy: () => void;
@@ -343,7 +368,14 @@ function WebhookRow({
           </div>
         </div>
         <label className="wh-switch">
-          <input className="switch" type="checkbox" checked={webhook.enabled} onChange={onToggle} />
+          <input
+            className="switch"
+            type="checkbox"
+            checked={webhook.enabled}
+            disabled={locked && !webhook.enabled}
+            aria-disabled={locked && !webhook.enabled ? true : undefined}
+            onChange={onToggle}
+          />
           <span>{webhook.enabled ? "Enabled" : "Disabled"}</span>
         </label>
       </div>

@@ -40,6 +40,10 @@ import { defaultSettingsFor, isGridType } from "../lib/questionTypes";
 import ChoiceOptionsEditor from "../components/ChoiceOptionsEditor";
 import DateTimePicker from "../components/DateTimePicker";
 import { useToast } from "../components/Toast";
+import { useEntitlements, featureAllowed, featureMessage } from "../lib/entitlements";
+import LockedHint from "../components/LockedHint";
+import PlanBanner from "../components/PlanBanner";
+import { usePlanErrorHandler } from "../components/PlanLimitDialog";
 import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { useRichTextField } from "../lib/useRichTextField";
 import { stripRichText } from "../lib/richText";
@@ -171,6 +175,29 @@ export default function FormEditorPage() {
   // working), not to a banner pinned at the top of the page.
   const toast = useToast();
   const setMessage = useCallback((text: string) => { if (text) toast.show(text); }, [toast]);
+
+  // ─── Plan entitlements (workspace-scoped once the form is loaded) ──────────
+  const entitlements = useEntitlements(form?.workspaceId, { enabled: Boolean(form?.workspaceId) });
+  const { handlePlanError, dialog: planLimitDialog } = usePlanErrorHandler();
+  // The banner is for workspace OWNER/ADMINs; /api/workspaces carries my role.
+  const [myWorkspaceRole, setMyWorkspaceRole] = useState("");
+  useEffect(() => {
+    if (!form?.workspaceId) return;
+    let cancelled = false;
+    api
+      .get<{ workspaces: Array<{ id: string; role: string }> }>("/api/workspaces")
+      .then((data) => {
+        if (cancelled) return;
+        setMyWorkspaceRole(data.workspaces.find((w) => w.id === form.workspaceId)?.role ?? "");
+      })
+      .catch(() => { /* non-critical */ });
+    return () => { cancelled = true; };
+  }, [form?.workspaceId]);
+
+  const publishLocked = entitlements.data ? !featureAllowed(entitlements.data.features.publishForm) : false;
+  const publishLockMessage = featureMessage(entitlements.data?.features.publishForm) ?? "";
+  const manualUpiLocked = entitlements.data ? !featureAllowed(entitlements.data.features.manualUpi) : false;
+  const manualUpiLockMessage = featureMessage(entitlements.data?.features.manualUpi) ?? "";
 
   // Autosave
   type SaveStatus = "idle" | "saving" | "saved" | "error" | "offline";
@@ -1390,6 +1417,7 @@ export default function FormEditorPage() {
       setForm(data.form); setMessage("Settings saved.");
       if (!paymentsAllowed) setPaymentWasEnabled(false);
     } catch (err) {
+      if (err instanceof ApiRequestError && handlePlanError(err)) return;
       setError(err instanceof ApiRequestError ? err.message : "Unable to save settings.");
     } finally { setSavingSettings(false); }
   }
@@ -1408,6 +1436,7 @@ export default function FormEditorPage() {
       if (reopening) setMessage("Form reopened. It is accepting responses again.");
       else setShowPublished(true);
     } catch (err) {
+      if (err instanceof ApiRequestError && handlePlanError(err)) return;
       setError(err instanceof ApiRequestError ? err.message : "Unable to publish.");
     } finally { setSaving(false); }
   }
@@ -1554,14 +1583,16 @@ export default function FormEditorPage() {
               <button className="editor-topnav-btn hide-narrow" type="button" disabled={saving} onClick={() => void openReviewPanel()} title="Submit for review" aria-label="Submit for review"><ClipboardCheckIcon size={20} /></button>
             ) : null}
             {canPublish ? (
-              <button
-                className="editor-topnav-publish"
-                type="button"
-                disabled={saving}
-                onClick={() => void publishEditorForm()}
-              >
-                {saving ? "Publishing..." : form.status === "APPROVED" ? "Publish \u2713" : "Publish"}
-              </button>
+              <LockedHint locked={publishLocked} message={publishLockMessage} inline>
+                <button
+                  className="editor-topnav-publish"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void publishEditorForm()}
+                >
+                  {saving ? "Publishing..." : form.status === "APPROVED" ? "Publish \u2713" : "Publish"}
+                </button>
+              </LockedHint>
             ) : null}
             {isClosed ? (
               <button className="editor-topnav-publish" type="button" disabled={saving} onClick={() => void publishEditorForm()}>
@@ -1586,6 +1617,16 @@ export default function FormEditorPage() {
             />          </div>
         </div>
       </nav>
+
+      {entitlements.data?.billing && (entitlements.data.billing.state === "GRACE" || entitlements.data.billing.state === "LAPSED") && entitlements.data.organisation ? (
+        <PlanBanner
+          orgId={entitlements.data.organisation.id}
+          state={entitlements.data.billing.state as "GRACE" | "LAPSED"}
+          paidUntil={entitlements.data.billing.paidUntil}
+          graceEndsAt={entitlements.data.billing.graceEndsAt}
+          role={myWorkspaceRole}
+        />
+      ) : null}
 
       {confirmClose ? (
         <Modal title="Close this form?" role="alertdialog" onClose={() => { if (!saving) setConfirmClose(false); }}>
@@ -1619,6 +1660,7 @@ export default function FormEditorPage() {
         </Modal>
       ) : null}
       {error ? <p className="submit-error" role="alert">{error}</p> : null}
+      {planLimitDialog}
 
       {/* ── Workspace Tabs ── */}
       <div className="editor-tabs">
@@ -1995,7 +2037,11 @@ export default function FormEditorPage() {
 
       {/* ── TAB: Webhooks ── */}
       {activeTab === "webhooks" ? (
-        <WebhooksTabPanel formId={formId!} />
+        <WebhooksTabPanel
+          formId={formId!}
+          locked={entitlements.data ? !featureAllowed(entitlements.data.features.webhooks) : false}
+          lockMessage={featureMessage(entitlements.data?.features.webhooks) ?? undefined}
+        />
       ) : null}
 
       {/* ── TAB: Settings ── */}
@@ -2022,7 +2068,7 @@ export default function FormEditorPage() {
             </SettingsGroup>
             <SettingsGroup title="Access & Schedule" description="When the form opens and closes" summary={`${scheduledPublishAt ? "Scheduled" : "Manual publish"} · ${scheduledCloseAt ? "Auto-close set" : "No close date"}`}>
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                <div className="question-field" style={{ flex: 1, minWidth: 200 }}><label htmlFor="s-publish">Scheduled publish</label><DateTimePicker id="s-publish" value={scheduledPublishAt} onChange={setScheduledPublishAt} /><small className="muted">Form becomes public at this time.</small></div>
+                <div className="question-field" style={{ flex: 1, minWidth: 200 }}><label htmlFor="s-publish">Scheduled publish</label><DateTimePicker id="s-publish" value={scheduledPublishAt} onChange={setScheduledPublishAt} disabled={publishLocked} /><small className="muted">{publishLocked ? `Scheduling is paused — ${publishLockMessage}` : "Form becomes public at this time."}</small></div>
                 <div className="question-field" style={{ flex: 1, minWidth: 200 }}><label htmlFor="s-close">Scheduled close</label><DateTimePicker id="s-close" value={scheduledCloseAt} onChange={setScheduledCloseAt} {...(scheduledPublishAt ? { min: scheduledPublishAt } : {})} /><small className="muted">Stops accepting responses at this time.</small></div>
               </div>
               <div className="question-field"><label htmlFor="s-response-editing">Let respondents edit their response</label><Select id="s-response-editing" value={responseEditing} onChange={(v) => setResponseEditing(v as "disabled" | "timed" | "until_close")} options={[{ value: "disabled", label: "Off" }, { value: "timed", label: "Allow editing for a few minutes" }, { value: "until_close", label: "Allow editing until the form closes" }]} /><small className="muted">Respondents can correct their own just-submitted response in the same session.</small></div>
@@ -2093,7 +2139,8 @@ export default function FormEditorPage() {
               <div role="note" className="manual-upi-notice">
                 A seat is reserved as soon as a response is submitted, even before you verify the payment. Delete rejected responses to free their seats.
               </div>
-              <label className="settings-toggle"><input type="checkbox" checked={manualUpiEnabled} onChange={(e) => { const on = e.target.checked; setManualUpiEnabled(on); if (on && paymentEnabled) { setPaymentEnabled(false); setPaymentTurnedOffNote(true); } if (!on) setPaymentTurnedOffNote(false); }} /><span><strong>Accept manual UPI payments</strong><small>Respondents pay your UPI ID in their own UPI app, then enter the UTR{upiRequireScreenshot ? " and upload a screenshot" : ""}.</small></span></label>
+              <label className="settings-toggle" style={manualUpiLocked && !manualUpiEnabled ? { opacity: 0.6 } : undefined}><input type="checkbox" checked={manualUpiEnabled} disabled={manualUpiLocked && !manualUpiEnabled} onChange={(e) => { const on = e.target.checked; setManualUpiEnabled(on); if (on && paymentEnabled) { setPaymentEnabled(false); setPaymentTurnedOffNote(true); } if (!on) setPaymentTurnedOffNote(false); }} /><span><strong>Accept manual UPI payments</strong><small>Respondents pay your UPI ID in their own UPI app, then enter the UTR{upiRequireScreenshot ? " and upload a screenshot" : ""}.</small></span></label>
+              {manualUpiLocked && !manualUpiEnabled ? (<p role="note" className="muted" style={{ margin: 0, fontSize: "0.85em" }}>{manualUpiLockMessage} <a href="/plans" className="locked-hint-link">See plans</a></p>) : null}
               {paymentTurnedOffNote ? (<p role="status" className="muted">Online payments were turned off because a form can use only one payment method.</p>) : null}
               {manualUpiEnabled ? (
                 <>

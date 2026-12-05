@@ -238,10 +238,16 @@ export type WorkspaceRecord = {
   name: string;
   slug: string;
   type: "PERSONAL" | "TEAM";
+  kind?: "PERSONAL" | "ORGANISATION";
   role: string;
   createdAt: string;
   logoUrl?: string | null;
   primaryColor?: string | null;
+  organisation?: {
+    id: string;
+    status: "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
+    verified: boolean;
+  } | null;
 };
 
 export type FormShareRole = "RESPONDER" | "EDITOR" | "VIEWER";

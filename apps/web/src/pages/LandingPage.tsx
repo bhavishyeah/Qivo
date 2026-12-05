@@ -266,6 +266,9 @@ export default function LandingPage() {
             <li>
               <Link to="/terms">Terms</Link>
             </li>
+            <li>
+              <Link to="/plans">Plans</Link>
+            </li>
           </ul>
           <p className="l-mono-note">&copy; {new Date().getFullYear()} Qivo</p>
         </div>

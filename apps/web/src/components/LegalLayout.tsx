@@ -62,6 +62,7 @@ export default function LegalLayout({ title, description, intro, sections }: Leg
       <footer className="legal-footer">
         <Link to="/privacy">Privacy</Link>
         <Link to="/terms">Terms</Link>
+        <Link to="/plans">Plans</Link>
         <Link to="/">Home</Link>
       </footer>
     </div>

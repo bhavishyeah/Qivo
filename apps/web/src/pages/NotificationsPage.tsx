@@ -23,6 +23,10 @@ const TYPE_ICONS: Record<string, PageIconName> = {
   MEMBER_REMOVED: "user",
   RESPONSE_MILESTONE: "chart",
   FORM_SHARED: "link",
+  ORGANISATION_APPLICATION: "users",
+  ORGANISATION_STATUS: "check",
+  BILLING_NOTICE: "calendar",
+  PUBLISH_BLOCKED: "lock",
 };
 
 function groupByDate(notifications: NotificationRecord[]) {
@@ -91,6 +95,14 @@ export default function NotificationsPage() {
 
   function handleClick(notification: NotificationRecord) {
     void markAsRead(notification.id);
+    if (notification.type === "ORGANISATION_APPLICATION" || notification.type === "ORGANISATION_STATUS") {
+      navigate("/organisations/mine");
+      return;
+    }
+    if (notification.type === "BILLING_NOTICE") {
+      navigate("/settings");
+      return;
+    }
     if (notification.metadata?.formId) {
       navigate(`/forms/${notification.metadata.formId}/edit`);
     }
@@ -156,7 +168,11 @@ export default function NotificationsPage() {
               <h2 className="act-group-title">{group.label}</h2>
               <div className="panel panel-flush" style={{ marginBottom: 0 }}>
                 {group.items.map((notification) => {
-                  const linked = Boolean(notification.metadata?.formId);
+                  const linked =
+                    Boolean(notification.metadata?.formId) ||
+                    notification.type === "ORGANISATION_APPLICATION" ||
+                    notification.type === "ORGANISATION_STATUS" ||
+                    notification.type === "BILLING_NOTICE";
                   return (
                     <button
                       key={notification.id}

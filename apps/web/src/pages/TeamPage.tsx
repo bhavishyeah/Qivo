@@ -2,6 +2,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiRequestError } from "../lib/api";
 import Select, { type SelectOption } from "../components/Select";
 import ColorPicker from "../components/ColorPicker";
+import LockedHint from "../components/LockedHint";
+import VerifiedBadge from "../components/VerifiedBadge";
+import { usePlanErrorHandler } from "../components/PlanLimitDialog";
+import { useEntitlements, featureAllowed, featureMessage } from "../lib/entitlements";
 import type { WorkspaceRecord } from "../types";
 
 type Member = {
@@ -30,6 +34,9 @@ export default function TeamPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const entitlements = useEntitlements();
+  const { handlePlanError, dialog: planLimitDialog } = usePlanErrorHandler();
+  const createWorkspaceLocked = entitlements.data ? !featureAllowed(entitlements.data.features.createWorkspace) : false;
 
   // Invite
   const [inviteEmail, setInviteEmail] = useState("");
@@ -116,6 +123,7 @@ export default function TeamPage() {
       setInviteEmail("");
       await loadMembers(selectedWorkspace);
     } catch (err) {
+      if (err instanceof ApiRequestError && handlePlanError(err)) return;
       setError(err instanceof ApiRequestError ? err.message : "Unable to invite member.");
     } finally {
       setInviting(false);
@@ -171,6 +179,7 @@ export default function TeamPage() {
       setMessage(`Workspace "${newWs.name}" created.`);
       await loadMembers(newWs.id);
     } catch (err) {
+      if (err instanceof ApiRequestError && handlePlanError(err)) return;
       setError(err instanceof ApiRequestError ? err.message : "Unable to create workspace.");
     } finally {
       setCreatingWs(false);
@@ -290,13 +299,19 @@ export default function TeamPage() {
               {showBranding ? "Cancel" : "Branding"}
             </button>
           ) : null}
-          <button
-            type="button"
-            className={`btn ${showCreateWs ? "btn-secondary" : "btn-primary"}`}
-            onClick={() => setShowCreateWs((v) => !v)}
+          <LockedHint
+            locked={createWorkspaceLocked}
+            message={featureMessage(entitlements.data?.features.createWorkspace) ?? undefined}
+            inline
           >
-            {showCreateWs ? "Cancel" : "+ New workspace"}
-          </button>
+            <button
+              type="button"
+              className={`btn ${showCreateWs ? "btn-secondary" : "btn-primary"}`}
+              onClick={() => setShowCreateWs((v) => !v)}
+            >
+              {showCreateWs ? "Cancel" : "+ New workspace"}
+            </button>
+          </LockedHint>
         </div>
       </header>
 
@@ -311,6 +326,7 @@ export default function TeamPage() {
           {error}
         </p>
       ) : null}
+      {planLimitDialog}
 
       {/* Workspace switcher */}
       {workspaces.length > 1 ? (
@@ -328,6 +344,7 @@ export default function TeamPage() {
                 onClick={() => void handleWorkspaceChange(ws.id)}
               >
                 {ws.name}
+                {ws.organisation?.verified ? <VerifiedBadge /> : null}
                 <small>
                   {ws.type} {"\u00B7"} {ws.role}
                 </small>

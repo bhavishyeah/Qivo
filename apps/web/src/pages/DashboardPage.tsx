@@ -8,6 +8,9 @@ import Select, { type SelectOption } from "../components/Select";
 import Tooltip from "../components/Tooltip";
 import { EmptyState, ErrorState, SkeletonTile } from "../components/States";
 import { useToast } from "../components/Toast";
+import PlanBanner from "../components/PlanBanner";
+import { useEntitlements } from "../lib/entitlements";
+import { usePlanErrorHandler } from "../components/PlanLimitDialog";
 import { folderTone } from "../lib/folderTone";
 import type { FormRecord, WorkspaceRecord } from "../types";
 
@@ -52,6 +55,9 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const toast = useToast();
+  const { handlePlanError, dialog: planLimitDialog } = usePlanErrorHandler();
+  // Plan state for the active workspace (empty until the first load finishes).
+  const entitlements = useEntitlements(activeWorkspaceId || undefined, { enabled: Boolean(activeWorkspaceId) });
 
   // Filters (read folder from URL params)
   const [search, setSearch] = useState("");
@@ -157,7 +163,9 @@ export default function DashboardPage() {
     try {
       const data = await api.post<{ form: FormRecord }>(`/api/forms/${formId}/duplicate`);
       setForms((current) => [data.form, ...current]);
-    } catch { /* silent */ }
+    } catch (err) {
+      if (err instanceof ApiRequestError) handlePlanError(err); // dialog or ignore — duplicating is silent today
+    }
   }
 
   // Save a form as a reusable custom template. Unlike duplicate (which inserts a
@@ -234,6 +242,7 @@ export default function DashboardPage() {
   }
 
   const hasFolders = folders.length > 0;
+  const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
 
   return (
     <main className="dashboard-shell">
@@ -249,7 +258,7 @@ export default function DashboardPage() {
         <div className="dash-header-actions">
           {/* Workspace switcher */}
           {workspaces.length > 1 ? (
-            <Select size="sm" fullWidth={false} aria-label="Workspace" value={activeWorkspaceId} onChange={(v) => void switchWorkspace(v)} options={workspaces.map((ws) => ({ value: ws.id, label: ws.name }))} />
+            <Select size="sm" fullWidth={false} aria-label="Workspace" value={activeWorkspaceId} onChange={(v) => void switchWorkspace(v)} options={workspaces.map((ws) => ({ value: ws.id, label: ws.name + (ws.organisation?.verified ? " (Verified)" : "") }))} />
           ) : null}
 
           <button className="btn btn-primary dashboard-new-form-btn" type="button" onClick={() => navigate("/forms/new")}>
@@ -257,6 +266,19 @@ export default function DashboardPage() {
           </button>
         </div>
       </header>
+
+      {entitlements.data?.billing && (entitlements.data.billing.state === "GRACE" || entitlements.data.billing.state === "LAPSED") && entitlements.data.organisation ? (
+        <div className="page-col">
+          <PlanBanner
+            orgId={entitlements.data.organisation.id}
+            state={entitlements.data.billing.state as "GRACE" | "LAPSED"}
+            paidUntil={entitlements.data.billing.paidUntil}
+            graceEndsAt={entitlements.data.billing.graceEndsAt}
+            role={activeWorkspace?.role ?? ""}
+          />
+        </div>
+      ) : null}
+      {planLimitDialog}
 
       {error ? (
         <div style={{ maxWidth: "var(--container)", margin: "0 auto var(--space-4)" }}>
