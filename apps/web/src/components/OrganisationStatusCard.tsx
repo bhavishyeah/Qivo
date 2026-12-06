@@ -13,6 +13,7 @@ interface OrgStatus {
   rejectionReason?: string | null;
   suspensionReason?: string | null;
   createdAt: string;
+  razorpaySubscriptionId?: string | null;
 }
 
 function StatusBadge({ status }: { status: OrgStatus["status"] }) {
@@ -52,6 +53,20 @@ export default function OrganisationStatusCard({ org }: { org: OrgStatus }) {
             <a href="/dashboard" className="link">
               Go to dashboard →
             </a>
+          </p>
+        )}
+        {org.status === "ACTIVE" && org.razorpaySubscriptionId && (
+          <p>
+            To manage or cancel your subscription, contact support or{" "}
+            <a
+              href="https://dashboard.razorpay.com/subscriptions"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="link"
+            >
+              visit your Razorpay account
+            </a>
+            .
           </p>
         )}
       </div>

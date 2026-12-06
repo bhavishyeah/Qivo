@@ -12,6 +12,7 @@ import {
   assertCanUseFeature,
   assertWorkspaceWritable,
 } from "../entitlements/entitlements.assert.js";
+import { PLATFORM_AUDIT_WORKSPACE_ID } from "../entitlements/entitlements.constants.js";
 import { HttpError } from "../../utils/httpError.js";
 import { getGatedAllowance, lockActiveForms } from "../entitlements/entitlements.service.js";
 import { sanitizeSettingsForEntitlements } from "../entitlements/entitlements.sanitize.js";
@@ -39,6 +40,7 @@ import {
   sendNewResponseNotificationEmail,
   sendResponseConfirmationEmail,
   sendResponseDigestEmail,
+  sendPassActivationEmail,
 } from "../../services/email.js";
 import {
   hasEditorShare,
@@ -2279,13 +2281,54 @@ export async function handleRazorpayWebhook(
   const payload = (parsedEvent as { payload?: unknown } | null)?.payload as
     | {
         payment?: {
-          entity?: { id?: string; order_id?: string; amount?: number };
+          entity?: { id?: string; order_id?: string; amount?: number; notes?: Record<string, string> };
         };
         order?: { entity?: { id?: string; amount?: number } };
       }
     | undefined;
   const paymentEntity = payload?.payment?.entity;
   const orderEntity = payload?.order?.entity;
+
+  // 4a. Pass purchase: payment.captured with notes.passUserId → grant pass, return early.
+  if (event === "payment.captured" && paymentEntity?.notes?.passUserId) {
+    const passUserId = paymentEntity.notes.passUserId;
+    const passUser = await prisma.user.findUnique({
+      where: { id: passUserId },
+      select: { passGrantedAt: true, email: true },
+    });
+    if (!passUser) {
+      console.warn(`[razorpay] pass activation: user not found passUserId=${passUserId}`);
+      return;
+    }
+    if (passUser.passGrantedAt !== null) {
+      console.log(`[razorpay] pass already activated userId=${passUserId} — idempotency skip`);
+      return;
+    }
+    await prisma.user.update({
+      where: { id: passUserId },
+      data: { passGrantedAt: new Date(), passSource: "PURCHASE" },
+    });
+    void createNotification({
+      userId: passUserId,
+      type: "BILLING_NOTICE",
+      title: "Qivo Pass activated",
+      message: "Your Qivo Pass is now active. Your limits are lifted.",
+    }).catch((err: unknown) => console.error("[razorpay] pass notification failed:", err));
+    void sendPassActivationEmail(passUser.email, { activationDate: new Date() }).catch(
+      (err: unknown) => console.error("[razorpay] pass activation email failed:", err),
+    );
+    void logAction({
+      workspaceId: PLATFORM_AUDIT_WORKSPACE_ID,
+      userId: passUserId,
+      action: "PASS_GRANTED",
+      entityType: "user",
+      entityId: passUserId,
+      metadata: { source: "PURCHASE", paymentId: paymentEntity?.id },
+    }).catch((err: unknown) => console.error("[razorpay] pass audit log failed:", err));
+    console.log(`[razorpay] pass activated userId=${passUserId} paymentId=${paymentEntity?.id ?? "unknown"}`);
+    return;
+  }
+
   const orderId = paymentEntity?.order_id ?? orderEntity?.id;
   const paymentId = paymentEntity?.id ?? null;
   const observedAmount = paymentEntity?.amount ?? orderEntity?.amount ?? null;

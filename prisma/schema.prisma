@@ -170,6 +170,7 @@ model Organisation {
   suspendedAt           DateTime?
   billingStatus         OrgBillingStatus   @default(TRIAL)
   paidUntil             DateTime?
+  razorpaySubscriptionId String?
   lastBillingNoticeKind String?
   verifiedBadge         Boolean            @default(false)
   createdAt             DateTime           @default(now())

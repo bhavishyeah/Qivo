@@ -2,7 +2,11 @@
  * Public plans page at /plans.
  * Shows the three plan tiers with an honest comparison table.
  */
+import { useState } from "react";
 import "../styles/plans.css";
+import { useEntitlements, invalidateEntitlementCache } from "../lib/entitlements";
+import { api, ApiRequestError } from "../lib/api";
+import { loadRazorpayCheckout } from "../lib/razorpay";
 
 // Rupee via Unicode escape to avoid byte-order issues.
 const RS = "\u20B9";
@@ -37,6 +41,78 @@ function Cell({ value }: { value: string | boolean }) {
 }
 
 export default function PlansPage() {
+  const { data: ent } = useEntitlements();
+  const [subLoading, setSubLoading] = useState(false);
+  const [passLoading, setPassLoading] = useState(false);
+  const [passError, setPassError] = useState<string | null>(null);
+
+  async function handleSubscribe() {
+    if (!ent?.organisation?.id) return;
+    setSubLoading(true);
+    try {
+      const result = await api.post<{ subscriptionId: string; shortUrl: string }>(
+        `/api/organisations/${ent.organisation.id}/subscribe`,
+        {},
+      );
+      window.location.assign(result.shortUrl);
+    } catch (err) {
+      alert(err instanceof ApiRequestError ? err.message : "Could not start subscription. Please try again.");
+    } finally {
+      setSubLoading(false);
+    }
+  }
+
+  async function handleGetPass() {
+    setPassLoading(true);
+    setPassError(null);
+    try {
+      const order = await api.post<{ orderId: string; amount: number; currency: string; keyId: string | null }>(
+        "/api/pass/purchase",
+        {},
+      );
+      if (!order.keyId || !window.Razorpay) {
+        await loadRazorpayCheckout();
+      }
+      if (!order.keyId || !window.Razorpay) {
+        setPassError("Could not load payment. Please try again.");
+        return;
+      }
+      const checkout = new window.Razorpay({
+        key: order.keyId,
+        order_id: order.orderId,
+        amount: order.amount,
+        currency: order.currency ?? "INR",
+        name: "Qivo Pass",
+        description: "One-time lifetime pass",
+        handler: () => {
+          invalidateEntitlementCache();
+          alert("Qivo Pass activated! Your limits are now lifted.");
+          window.location.reload();
+        },
+        modal: {
+          ondismiss: () => {
+            setPassLoading(false);
+          },
+        },
+      });
+      checkout.open();
+    } catch (err) {
+      setPassError(err instanceof ApiRequestError ? err.message : "Could not start payment. Please try again.");
+      setPassLoading(false);
+    }
+  }
+
+  // Determine institution card CTA
+  const hasActiveOrg =
+    ent?.organisation?.status === "ACTIVE" ||
+    ent?.billing?.state === "GRACE" ||
+    ent?.billing?.state === "LAPSED";
+
+  // Determine pass card CTA
+  const hasPass = ent?.accountPlan === "PASS";
+  const isOrgMember = ent?.plan === "ORGANISATION";
+  const showPassButton = ent !== null && !hasPass && !isOrgMember;
+
   return (
     <main className="plans-page">
       <h1 className="plans-page-title">Plans</h1>
@@ -75,7 +151,26 @@ export default function PlansPage() {
             once, use forever.
           </p>
           <div className="plan-card-cta">
-            <span className="billing-soon-badge">Billing opens soon</span>
+            {hasPass ? (
+              <span className="billing-soon-badge">Pass activated</span>
+            ) : showPassButton ? (
+              <>
+                {passError && (
+                  <p style={{ color: "var(--color-error, red)", fontSize: "0.875rem", marginBottom: "0.5rem" }}>
+                    {passError}
+                  </p>
+                )}
+                <button
+                  className="btn btn-primary"
+                  disabled={passLoading}
+                  onClick={() => void handleGetPass()}
+                >
+                  {passLoading ? "Loading..." : `Get Pass ${RS}\u00A099 lifetime`}
+                </button>
+              </>
+            ) : (
+              <span className="billing-soon-badge">Billing opens soon</span>
+            )}
           </div>
         </article>
 
@@ -91,12 +186,28 @@ export default function PlansPage() {
             limits and a Verified badge on every form.
           </p>
           <div className="plan-card-cta">
-            <span className="billing-soon-badge">Billing opens soon</span>
-            <div style={{ marginTop: "0.5rem" }}>
+            {hasActiveOrg ? (
+              <button
+                className="btn btn-primary"
+                disabled={subLoading}
+                onClick={() => void handleSubscribe()}
+              >
+                {subLoading ? "Loading..." : `Subscribe ${RS}\u00A099/month`}
+              </button>
+            ) : ent !== null ? (
               <a href="/organisations/register" className="btn btn-ghost">
-                Apply now (free for now)
+                Apply as an institution
               </a>
-            </div>
+            ) : (
+              <>
+                <span className="billing-soon-badge">Billing opens soon</span>
+                <div style={{ marginTop: "0.5rem" }}>
+                  <a href="/organisations/register" className="btn btn-ghost">
+                    Apply now (free for now)
+                  </a>
+                </div>
+              </>
+            )}
           </div>
         </article>
       </div>

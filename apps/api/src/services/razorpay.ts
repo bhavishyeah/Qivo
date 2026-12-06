@@ -156,6 +156,97 @@ function safeEqualHex(expectedHex: string, providedHex: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+// ── Pure: subscription webhook signature verification ──
+// Same logic as verifyWebhookSignature but reads RAZORPAY_SUBSCRIPTION_WEBHOOK_SECRET
+export function verifySubscriptionWebhookSignature(
+  rawBody: Buffer | string | undefined,
+  signature: string,
+): boolean {
+  const secret = process.env.RAZORPAY_SUBSCRIPTION_WEBHOOK_SECRET;
+  if (!secret) return false;
+  if (rawBody == null) return false;
+  if (typeof rawBody !== "string" && !Buffer.isBuffer(rawBody)) return false;
+  if (rawBody.length === 0) return false;
+  const expected = createHmac("sha256", secret)
+    .update(rawBody)
+    .digest("hex");
+  return safeEqualHex(expected, signature);
+}
+
+// ── Impure: create a Razorpay subscription ──
+export async function createRazorpaySubscription(args: {
+  orgId: string;
+  userId: string;
+}): Promise<{ id: string; short_url: string }> {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const planId = process.env.RAZORPAY_SUBSCRIPTION_PLAN_ID;
+  if (!keyId || !keySecret) throw paymentsNotConfigured();
+  if (!planId) {
+    const error = new Error("Subscription payments are not configured.");
+    error.name = "PAYMENTS_NOT_CONFIGURED";
+    throw error;
+  }
+
+  const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+  const res = await fetch("https://api.razorpay.com/v1/subscriptions", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${auth}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      plan_id: planId,
+      total_count: 120,
+      customer_notify: 1,
+      notes: { orgId: args.orgId, userId: args.userId },
+    }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    console.error(`[razorpay] subscription creation failed (${res.status}): ${text}`);
+    const error = new Error(`Razorpay subscription creation failed (${res.status}).`);
+    error.name = "SUBSCRIPTION_CREATE_FAILED";
+    throw error;
+  }
+  const sub = JSON.parse(text) as { id: string; short_url: string };
+  return { id: sub.id, short_url: sub.short_url };
+}
+
+// ── Impure: create a Pass order via the Razorpay REST API ──
+export async function createPassOrder(args: {
+  userId: string;
+}): Promise<{ id: string; amount: number; currency: string }> {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!keyId || !keySecret) throw paymentsNotConfigured();
+
+  const amount = parseInt(process.env.RAZORPAY_PASS_AMOUNT ?? "9900", 10);
+  const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+  const res = await fetch("https://api.razorpay.com/v1/orders", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${auth}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      amount,
+      currency: "INR",
+      receipt: `pass_${args.userId}_${Date.now()}`,
+      notes: { passUserId: args.userId },
+    }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    console.error(`[razorpay] pass order creation failed (${res.status}): ${text}`);
+    const error = new Error(`Razorpay pass order creation failed (${res.status}).`);
+    error.name = "PAYMENT_ORDER_FAILED";
+    throw error;
+  }
+  const order = JSON.parse(text) as { id: string; amount: number; currency: string };
+  return { id: order.id, amount: order.amount, currency: order.currency };
+}
+
 // ── Impure: create an order via the Razorpay REST API ──
 // Single authenticated POST; no npm SDK (mirrors the Resend/Cloudinary
 // precedent of calling the REST API with fetch directly).

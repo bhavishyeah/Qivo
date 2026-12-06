@@ -56,7 +56,7 @@ export default function PlanBanner({ orgId, state, graceEndsAt, role }: PlanBann
             Your institution plan is past due.{" "}
             {dateLabel && <>Everything keeps working for {dateLabel}.</>}{" "}
             <a href="/plans" className="plan-banner-link">
-              See plans
+              Renew
             </a>
           </>
         ) : (
@@ -64,7 +64,7 @@ export default function PlanBanner({ orgId, state, graceEndsAt, role }: PlanBann
             Your institution plan has lapsed. Creating new forms and enabling payments is paused.
             Your published forms are still live.{" "}
             <a href="/plans" className="plan-banner-link">
-              See plans
+              Renew
             </a>
           </>
         )}

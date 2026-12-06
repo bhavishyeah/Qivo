@@ -32,6 +32,9 @@ import workspaceRouter from "./modules/workspaces/workspace.routes.js";
 import { adminReportRouter, createPublicReportRouter } from "./modules/reports/report.routes.js";
 import { meRouter, publicPlansRouter } from "./modules/entitlements/entitlements.routes.js";
 import organisationRouter from "./modules/organisations/organisation.routes.js";
+import organisationBillingRouter from "./modules/organisations/organisation.billing.routes.js";
+import passRouter from "./modules/pass/pass.routes.js";
+import subscriptionWebhookRouter from "./modules/billing/subscriptionWebhook.routes.js";
 import adminRouter from "./modules/admin/admin.routes.js";
 import { HttpError } from "./utils/httpError.js";
 
@@ -163,6 +166,9 @@ const publicFormLimiter = rateLimit({
 });
 app.use("/api/forms/public", publicFormLimiter);
 
+// Subscription webhook: mounted before CSRF protection (no session, HMAC-signed).
+app.use("/api/webhooks", subscriptionWebhookRouter);
+
 // Global API limiter, but skip the public form paths (handled above).
 app.use("/api", (req, res, next) => {
   if (req.path.startsWith("/forms/public")) {
@@ -200,6 +206,8 @@ app.use("/api/me", meRouter);
 app.use("/api/admin", adminReportRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/organisations", organisationRouter);
+app.use("/api/organisations", organisationBillingRouter);
+app.use("/api/pass", passRouter);
 
 app.get("/api/health", async (_req, res) => {
   // Never cache this endpoint — it reflects live runtime state.
@@ -784,6 +792,16 @@ const errorHandler: ErrorRequestHandler = (
         success: false,
         error: {
           code: "PAYMENT_ORDER_FAILED",
+          message: error.message,
+        },
+      });
+      return;
+
+    case "SUBSCRIPTION_CREATE_FAILED":
+      res.status(502).json({
+        success: false,
+        error: {
+          code: "SUBSCRIPTION_CREATE_FAILED",
           message: error.message,
         },
       });

@@ -195,6 +195,12 @@ export default function SettingsPage({ user }: { user: UserInfo }) {
                 </p>
               </div>
             ) : null}
+            {entitlements.data.accountPlan === "PASS" ? (
+              <div>
+                <span className="summary-label">Qivo Pass</span>
+                <p style={{ margin: "4px 0 0" }}>Activated</p>
+              </div>
+            ) : null}
             <p className="muted" style={{ margin: 0, fontSize: "0.9em" }}>
               {entitlements.data.organisation
                 ? "Your institution is registered. "

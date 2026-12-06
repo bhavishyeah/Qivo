@@ -378,6 +378,73 @@ export async function sendResumeLinkEmail(
 
 
 /**
+ * Subscription receipt email sent to the org owner after a successful charge.
+ * Wrap in try/catch — email failure must not cause the webhook to return non-200.
+ */
+export async function sendSubscriptionReceiptEmail(
+  to: string,
+  opts: { orgName: string; amount: number; nextBillingDate: Date },
+): Promise<void> {
+  const webUrl = getWebUrl();
+  const nextDate = opts.nextBillingDate.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  await sendEmail({
+    to,
+    subject: "Payment received \u2013 Qivo for Institutions",
+    html: layout(
+      "Payment received",
+      `<p style="color:#475569;font-size:15px;line-height:1.6;">
+        Your institution plan payment of <strong>\u20B9${opts.amount}</strong> for
+        <strong>${opts.orgName}</strong> was received successfully.
+       </p>
+       <p style="color:#475569;font-size:15px;line-height:1.6;">
+        Your plan is active until <strong>${nextDate}</strong>.
+       </p>
+       <p style="color:#475569;font-size:15px;line-height:1.6;">
+        This is a subscription charged by Razorpay. To cancel, contact support or
+        visit your Razorpay account.
+       </p>
+       ${button(`${webUrl}/organisations/mine`, "View organisation")}`,
+    ),
+    text: `Payment received \u2013 Qivo for Institutions\n\nYour institution plan payment of \u20B9${opts.amount} for ${opts.orgName} was received. Your plan is active until ${nextDate}.\n\nThis is a subscription charged by Razorpay. To cancel, contact support.\n\nView organisation: ${webUrl}/organisations/mine`,
+  });
+}
+
+/**
+ * Pass activation email sent to the user after their one-time Qivo Pass purchase.
+ * Wrap in try/catch — email failure must not cause the webhook to return non-200.
+ */
+export async function sendPassActivationEmail(
+  to: string,
+  opts: { activationDate: Date },
+): Promise<void> {
+  const webUrl = getWebUrl();
+  const activatedOn = opts.activationDate.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  await sendEmail({
+    to,
+    subject: "Qivo Pass activated",
+    html: layout(
+      "Qivo Pass activated",
+      `<p style="color:#475569;font-size:15px;line-height:1.6;">
+        Your Qivo Pass was activated on <strong>${activatedOn}</strong>.
+       </p>
+       <p style="color:#475569;font-size:15px;line-height:1.6;">
+        Your Qivo Pass is now active. You now have access to unlimited forms, responses,
+        and all Pro features including payment collection and webhooks.
+       </p>
+       ${button(`${webUrl}/plans`, "See what\u2019s unlocked")}`,
+    ),
+    text: `Qivo Pass activated\n\nYour Qivo Pass was activated on ${activatedOn}. You now have access to unlimited forms, responses, and all Pro features.\n\nSee plans: ${webUrl}/plans`,
+  });
+}
+/**
  * Billing notice for institution plan OWNER/ADMIN members. Honest about billing:
  * nothing here says online payment is available; the recipient contacts the
  * Qivo team. Reaches only verified addresses until the sending domain is set
