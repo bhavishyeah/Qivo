@@ -39,7 +39,7 @@ organisationBillingRouter.post(
         where: { id: orgId, applicantUserId: req.user.id },
       });
       if (!org) {
-        throw new HttpError(403, "FORBIDDEN", "Organisation not found or you do not own it.");
+        throw new HttpError(403, "FORBIDDEN", "Organisation not found or you are not the owner.");
       }
 
       if (org.status !== "ACTIVE") {

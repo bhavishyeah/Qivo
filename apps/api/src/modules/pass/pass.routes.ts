@@ -36,7 +36,7 @@ passRouter.post(
       });
 
       if (user?.passGrantedAt !== null && user?.passGrantedAt !== undefined) {
-        res.status(200).json({ success: true, data: { alreadyActivated: true } });
+        res.status(400).json({ success: false, error: { code: "PASS_ALREADY_ACTIVATED", message: "Pass already activated." } });
         return;
       }
 

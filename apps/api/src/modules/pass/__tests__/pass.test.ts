@@ -100,14 +100,14 @@ describe("Pass purchase endpoint", () => {
     expect(res.body.data.amount).toBe(9900);
   });
 
-  it("POST /api/pass/purchase — user already has pass → 200 alreadyActivated", async () => {
+  it("POST /api/pass/purchase — user already has pass → 400 PASS_ALREADY_ACTIVATED", async () => {
     mockUserFindUnique.mockResolvedValue({ passGrantedAt: new Date() });
     const res = await request(app)
       .post(PASS_PATH)
       .set("Authorization", `Bearer ${FAKE_TOKEN}`)
       .send({});
-    expect(res.status).toBe(200);
-    expect(res.body.data.alreadyActivated).toBe(true);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("PASS_ALREADY_ACTIVATED");
   });
 
   it("POST /api/pass/purchase — Razorpay unconfigured → 503", async () => {

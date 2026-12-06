@@ -118,7 +118,8 @@ describe("Subscription webhook", () => {
   });
 
   it("subscription.charged idempotency: skips update if paidUntil already far in future", async () => {
-    const farFuture = new Date(Date.now() + 32 * 86_400_000);
+    // paidUntil > now+29d triggers the spec idempotency guard
+    const farFuture = new Date(Date.now() + 30 * 86_400_000);
     mockOrgFindUnique.mockResolvedValue({ ...baseOrg, paidUntil: farFuture });
     const body = makeBody("subscription.charged");
     const res = await request(app)

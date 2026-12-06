@@ -87,8 +87,8 @@ subscriptionWebhookRouter.post(
       if (event === "subscription.charged") {
         const newPaidUntil = new Date(Date.now() + 31 * 86_400_000);
 
-        // Idempotency: skip if paidUntil is already far enough in the future
-        if (org.paidUntil && org.paidUntil >= new Date(newPaidUntil.getTime() - 60_000)) {
+        // Idempotency: skip if paidUntil is already more than 29 days out (spec threshold)
+        if (org.paidUntil && org.paidUntil > new Date(Date.now() + 29 * 86_400_000)) {
           console.log(`[subscription-webhook] subscription.charged idempotency skip orgId=${orgId}`);
           res.status(200).json({ success: true });
           return;
