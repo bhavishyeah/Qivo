@@ -154,6 +154,13 @@ const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   IMAGE_BLOCK: "Image",
 };
 
+const LOGIC_OPERATOR_OPTIONS = [
+  { value: "equals", label: "equals" },
+  { value: "not_equals", label: "not equals" },
+  { value: "contains", label: "contains" },
+  { value: "not_empty", label: "is answered" },
+];
+
 const CHOICE_TYPES = new Set<QuestionType>(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "DROPDOWN"]);
 const RATING_TYPES = new Set<QuestionType>(["RATING", "LINEAR_SCALE"]);
 const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
@@ -1047,7 +1054,6 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
       document.removeEventListener("click", onClick, true);
     };
     // hasUnsaved only reads refs, so the first closure stays correct.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Local checkpoint of unsaved work, debounced. Skipped while everything is saved.
@@ -3019,29 +3025,22 @@ function QuestionCard({
             {/* Answer piping: insert a reference to an EARLIER question's answer */}
             {answerable && (showRef || hasTokens) ? (
               <div className="editor-question-ref">
-                <select
-                  value=""
-                  disabled={earlierQuestions.length === 0}
-                  aria-label="Insert answer reference"
-                  title={earlierQuestions.length === 0 ? "Add questions above first" : "Insert answer reference"}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    if (!id) return;
-                    const sep = question.label && !question.label.endsWith(" ") ? " " : "";
-                    onChange(question.id, { label: `${question.label}${sep}{{${id}}}` });
-                    // Reset back to the placeholder so the same reference can
-                    // be inserted again.
-                    e.target.value = "";
-                  }}
-                >
-                  <option value="" disabled>
-                    Insert answer reference
-                  </option>
-                  {earlierQuestions.map((q) => (
-                    <option key={q.id} value={q.id}>{stripRichText(q.label).slice(0, 30) || "Untitled question"}</option>
-                  ))}
-                </select>
+                <span onClick={(e) => e.stopPropagation()} title={earlierQuestions.length === 0 ? "Add questions above first" : "Insert answer reference"} style={{ display: "inline-block", minWidth: 220 }}>
+                  <Select
+                    // Value stays empty so the same reference can be inserted again.
+                    value=""
+                    size="sm"
+                    disabled={earlierQuestions.length === 0}
+                    aria-label="Insert answer reference"
+                    placeholder="Insert answer reference"
+                    onChange={(id) => {
+                      if (!id) return;
+                      const sep = question.label && !question.label.endsWith(" ") ? " " : "";
+                      onChange(question.id, { label: `${question.label}${sep}{{${id}}}` });
+                    }}
+                    options={earlierQuestions.map((q) => ({ value: q.id, label: stripRichText(q.label).slice(0, 30) || "Untitled question" }))}
+                  />
+                </span>
                 {hasTokens ? (
                   <p className="muted" style={{ fontSize: "0.78rem", marginTop: 6 }}>
                     Preview: {previewLabelWithPlaceholders(question.label, allQuestions)}
@@ -3072,26 +3071,25 @@ function QuestionCard({
                   <>
                     <div>
                       <label htmlFor={`${question.id}-scale-min`} style={{ display: "block", fontSize: "0.82rem", fontWeight: 750, marginBottom: 4 }}>From</label>
-                      <select
+                      <Select
                         id={`${question.id}-scale-min`}
-                        value={question.settings?.min ?? 1}
-                        onChange={(e) => onChange(question.id, { settings: { ...question.settings, min: Number(e.target.value) } })}
-                        style={{ border: "1px solid var(--color-border-strong)", borderRadius: 8, padding: "8px 10px" }}
-                      >
-                        <option value={0}>0</option>
-                        <option value={1}>1</option>
-                      </select>
+                        size="sm"
+                        fullWidth={false}
+                        value={String(question.settings?.min ?? 1)}
+                        onChange={(v) => onChange(question.id, { settings: { ...question.settings, min: Number(v) } })}
+                        options={[{ value: "0", label: "0" }, { value: "1", label: "1" }]}
+                      />
                     </div>
                     <div>
                       <label htmlFor={`${question.id}-scale-max`} style={{ display: "block", fontSize: "0.82rem", fontWeight: 750, marginBottom: 4 }}>To</label>
-                      <select
+                      <Select
                         id={`${question.id}-scale-max`}
-                        value={question.settings?.max ?? 10}
-                        onChange={(e) => onChange(question.id, { settings: { ...question.settings, max: Number(e.target.value) } })}
-                        style={{ border: "1px solid var(--color-border-strong)", borderRadius: 8, padding: "8px 10px" }}
-                      >
-                        {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}
-                      </select>
+                        size="sm"
+                        fullWidth={false}
+                        value={String(question.settings?.max ?? 10)}
+                        onChange={(v) => onChange(question.id, { settings: { ...question.settings, max: Number(v) } })}
+                        options={[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ value: String(n), label: String(n) }))}
+                      />
                     </div>
                     <div>
                       <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 750, marginBottom: 4 }}>Low label</label>
@@ -3119,14 +3117,14 @@ function QuestionCard({
                 ) : (
                   <div>
                     <label htmlFor={`${question.id}-stars`} style={{ display: "block", fontSize: "0.82rem", fontWeight: 750, marginBottom: 4 }}>Stars</label>
-                    <select
+                    <Select
                       id={`${question.id}-stars`}
-                      value={question.settings?.max ?? 5}
-                      onChange={(e) => onChange(question.id, { settings: { ...question.settings, min: 1, max: Number(e.target.value) } })}
-                      style={{ border: "1px solid var(--color-border-strong)", borderRadius: 8, padding: "8px 10px" }}
-                    >
-                      {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select>
+                      size="sm"
+                      fullWidth={false}
+                      value={String(question.settings?.max ?? 5)}
+                      onChange={(v) => onChange(question.id, { settings: { ...question.settings, min: 1, max: Number(v) } })}
+                      options={[3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ value: String(n), label: String(n) }))}
+                    />
                     <span className="muted" aria-hidden="true" style={{ marginLeft: 10, color: "var(--color-warning-text)", letterSpacing: 2 }}>
                       {"\u2605".repeat(Math.min(10, Math.max(3, question.settings?.max ?? 5)))}
                     </span>
@@ -3257,14 +3255,13 @@ function QuestionCard({
                   <div style={{ flex: 1, minWidth: 160 }}>
                     <label style={{ display: "block", fontSize: "0.75rem", color: "var(--color-text-subtle)", marginBottom: 4 }}>Correct answer</label>
                     {question.options ? (
-                      <select
+                      <Select
+                        size="sm"
+                        aria-label="Correct answer"
                         value={question.settings?.correctAnswer ?? ""}
-                        onChange={(e) => onChange(question.id, { settings: { ...question.settings, correctAnswer: e.target.value || undefined } })}
-                        style={{ width: "100%", border: "1px solid var(--color-success-text)", borderRadius: 8, padding: "8px 10px", fontSize: "0.85rem" }}
-                      >
-                        <option value="">Not set</option>
-                        {question.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                      </select>
+                        onChange={(v) => onChange(question.id, { settings: { ...question.settings, correctAnswer: v || undefined } })}
+                        options={[{ value: "", label: "Not set" }, ...question.options.map((o) => ({ value: o.value, label: o.label }))]}
+                      />
                     ) : (
                       <input
                         type="text"
@@ -3785,39 +3782,36 @@ function SectionJumpEditor({
         const refQuestion = inSectionQuestions.find((q) => q.id === rule.questionId);
         return (
           <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              value={rule.questionId}
-              onChange={(e) => updateRule(idx, { questionId: e.target.value })}
-              style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem", maxWidth: 180 }}
-            >
-              {inSectionQuestions.map((q) => (
-                <option key={q.id} value={q.id}>{stripRichText(q.label).slice(0, 30)}</option>
-              ))}
-            </select>
-
-            <select
-              value={rule.operator}
-              onChange={(e) => updateRule(idx, { operator: e.target.value as SectionJumpRule["operator"] })}
-              style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem" }}
-            >
-              <option value="equals">equals</option>
-              <option value="not_equals">not equals</option>
-              <option value="contains">contains</option>
-              <option value="not_empty">is answered</option>
-            </select>
-
+            <span className="logic-select" style={{ width: 180 }}>
+              <Select
+                size="sm"
+                aria-label="Rule question"
+                value={rule.questionId}
+                onChange={(v) => updateRule(idx, { questionId: v })}
+                options={inSectionQuestions.map((q) => ({ value: q.id, label: stripRichText(q.label).slice(0, 30) || "Untitled question" }))}
+              />
+            </span>
+            <span className="logic-select" style={{ width: 140 }}>
+              <Select
+                size="sm"
+                aria-label="Rule operator"
+                value={rule.operator}
+                onChange={(v) => updateRule(idx, { operator: v as SectionJumpRule["operator"] })}
+                options={LOGIC_OPERATOR_OPTIONS}
+              />
+            </span>
             {rule.operator !== "not_empty" ? (
               refQuestion?.options ? (
-                <select
-                  value={rule.value ?? ""}
-                  onChange={(e) => updateRule(idx, { value: e.target.value })}
-                  style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem" }}
-                >
-                  <option value="">Select...</option>
-                  {refQuestion.options.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <span className="logic-select" style={{ width: 160 }}>
+                  <Select
+                    size="sm"
+                    aria-label="Rule value"
+                    placeholder="Select..."
+                    value={rule.value ?? ""}
+                    onChange={(v) => updateRule(idx, { value: v })}
+                    options={refQuestion.options.map((o) => ({ value: o.value, label: o.label }))}
+                  />
+                </span>
               ) : (
                 <input
                   type="text"
@@ -3831,16 +3825,18 @@ function SectionJumpEditor({
 
             <span style={{ fontSize: "0.78rem", color: "var(--color-warning-text)" }}>→ go to</span>
 
-            <select
-              value={rule.target}
-              onChange={(e) => updateRule(idx, { target: e.target.value })}
-              style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem", maxWidth: 180 }}
-            >
-              {laterSections.map((s) => (
-                <option key={s.id} value={s.id}>{(s.title || "Untitled section").slice(0, 30)}</option>
-              ))}
-              <option value={JUMP_TARGET_SUBMIT}>End of form (submit)</option>
-            </select>
+            <span className="logic-select" style={{ width: 180 }}>
+              <Select
+                size="sm"
+                aria-label="Go to section"
+                value={rule.target}
+                onChange={(v) => updateRule(idx, { target: v })}
+                options={[
+                  ...laterSections.map((s) => ({ value: s.id, label: (s.title || "Untitled section").slice(0, 30) })),
+                  { value: JUMP_TARGET_SUBMIT, label: "End of form (submit)" },
+                ]}
+              />
+            </span>
 
             <button
               type="button"
@@ -3989,39 +3985,36 @@ function ConditionEditor({
         const refQuestion = allQuestions.find((q) => q.id === rule.questionId);
         return (
           <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              value={rule.questionId}
-              onChange={(e) => updateCondition(idx, { questionId: e.target.value })}
-              style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem", maxWidth: 180 }}
-            >
-              {availableQuestions.map((q) => (
-                <option key={q.id} value={q.id}>{stripRichText(q.label).slice(0, 30)}</option>
-              ))}
-            </select>
-
-            <select
-              value={rule.operator}
-              onChange={(e) => updateCondition(idx, { operator: e.target.value as ConditionRule["operator"] })}
-              style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem" }}
-            >
-              <option value="equals">equals</option>
-              <option value="not_equals">not equals</option>
-              <option value="contains">contains</option>
-              <option value="not_empty">is answered</option>
-            </select>
-
+            <span className="logic-select" style={{ width: 180 }}>
+              <Select
+                size="sm"
+                aria-label="Condition question"
+                value={rule.questionId}
+                onChange={(v) => updateCondition(idx, { questionId: v })}
+                options={availableQuestions.map((q) => ({ value: q.id, label: stripRichText(q.label).slice(0, 30) || "Untitled question" }))}
+              />
+            </span>
+            <span className="logic-select" style={{ width: 140 }}>
+              <Select
+                size="sm"
+                aria-label="Condition operator"
+                value={rule.operator}
+                onChange={(v) => updateCondition(idx, { operator: v as ConditionRule["operator"] })}
+                options={LOGIC_OPERATOR_OPTIONS}
+              />
+            </span>
             {rule.operator !== "not_empty" ? (
               refQuestion?.options ? (
-                <select
-                  value={rule.value ?? ""}
-                  onChange={(e) => updateCondition(idx, { value: e.target.value })}
-                  style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem" }}
-                >
-                  <option value="">Select...</option>
-                  {refQuestion.options.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <span className="logic-select" style={{ width: 160 }}>
+                  <Select
+                    size="sm"
+                    aria-label="Condition value"
+                    placeholder="Select..."
+                    value={rule.value ?? ""}
+                    onChange={(v) => updateCondition(idx, { value: v })}
+                    options={refQuestion.options.map((o) => ({ value: o.value, label: o.label }))}
+                  />
+                </span>
               ) : (
                 <input
                   type="text"

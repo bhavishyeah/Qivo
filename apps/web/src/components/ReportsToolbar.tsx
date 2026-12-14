@@ -9,6 +9,9 @@
 // The toolbar is controlled: it owns no fetch logic and no debounce. It emits
 // onRangeChange / onFilterChange and the page owns the ~300ms debounce.
 
+import { useState } from "react";
+import Select from "./Select";
+
 export type RangePreset = "7d" | "30d" | "all" | "custom";
 
 export type RangeState = {
@@ -206,9 +209,9 @@ export function ReportsToolbar({
   );
 }
 
-// The inline builder holds its own draft state via uncontrolled selects seeded
-// from props; on Apply it bubbles the committed filter up. Kept as an inner
-// component so the chip (committed) and the builder (draft) stay independent.
+// The inline builder holds its own draft state seeded from props; on Apply it
+// bubbles the committed filter up. Kept as an inner component so the chip
+// (committed) and the builder (draft) stay independent.
 function FilterBuilder({
   questions,
   draftQuestionId,
@@ -222,94 +225,56 @@ function FilterBuilder({
   draftValue: string;
   onApply: (next: { questionId: string; operator: FilterOperator; value: string }) => void;
 }) {
+  const [questionId, setQuestionId] = useState(draftQuestionId);
+  const [operator, setOperator] = useState<FilterOperator>(draftOperator);
+  const [value, setValue] = useState(draftValue);
   return (
     <form
       className="filter-builder-inner"
       onSubmit={(e) => {
         e.preventDefault();
-        const form = e.currentTarget;
-        const q = (form.elements.namedItem("filterQuestion") as HTMLSelectElement).value;
-        const op = (form.elements.namedItem("filterOperator") as HTMLSelectElement)
-          .value as FilterOperator;
-        const valEl = form.elements.namedItem("filterValue") as HTMLInputElement | null;
-        onApply({ questionId: q, operator: op, value: valEl ? valEl.value : "" });
+        onApply({ questionId, operator, value: operator === "not_empty" ? "" : value });
       }}
     >
-      <label className="filter-field">
-        <span className="sr-only">Filter question</span>
-        <select name="filterQuestion" defaultValue={draftQuestionId} aria-label="Filter question">
-          {questions.map((q) => (
-            <option key={q.id} value={q.id}>
-              {q.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="filter-field">
+        <Select
+          name="filterQuestion"
+          aria-label="Filter question"
+          size="sm"
+          value={questionId}
+          onChange={setQuestionId}
+          options={questions.map((q) => ({ value: q.id, label: q.label }))}
+        />
+      </div>
 
-      <label className="filter-field">
-        <span className="sr-only">Filter operator</span>
-        <OperatorSelect defaultValue={draftOperator} />
-      </label>
+      <div className="filter-field">
+        <Select
+          name="filterOperator"
+          aria-label="Filter operator"
+          size="sm"
+          value={operator}
+          onChange={(v) => setOperator(v as FilterOperator)}
+          options={(Object.keys(OPERATOR_LABELS) as FilterOperator[]).map((op) => ({ value: op, label: OPERATOR_LABELS[op] }))}
+        />
+      </div>
 
-      <ValueField defaultOperator={draftOperator} defaultValue={draftValue} />
+      {operator !== "not_empty" ? (
+        <label className="filter-field" data-value-field>
+          <span className="sr-only">Filter value</span>
+          <input
+            type="text"
+            name="filterValue"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="Value"
+            aria-label="Filter value"
+          />
+        </label>
+      ) : null}
 
       <button type="submit" className="filter-apply">
         Apply filter
       </button>
     </form>
-  );
-}
-
-// A controlled operator select that toggles the value field's presence by
-// reading from the DOM form; kept uncontrolled here with native change to hide
-// the value input for not_empty. We mirror the operator into a data attribute
-// consumed by sibling CSS/JS via the form's onChange on the wrapper.
-function OperatorSelect({ defaultValue }: { defaultValue: FilterOperator }) {
-  return (
-    <select
-      name="filterOperator"
-      defaultValue={defaultValue}
-      aria-label="Filter operator"
-      onChange={(e) => {
-        // Toggle the sibling value input disabled/hidden state for not_empty.
-        const form = e.currentTarget.form;
-        if (!form) return;
-        const valWrap = form.querySelector<HTMLElement>("[data-value-field]");
-        if (valWrap) {
-          valWrap.style.display = e.currentTarget.value === "not_empty" ? "none" : "";
-        }
-      }}
-    >
-      {(Object.keys(OPERATOR_LABELS) as FilterOperator[]).map((op) => (
-        <option key={op} value={op}>
-          {OPERATOR_LABELS[op]}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-function ValueField({
-  defaultOperator,
-  defaultValue,
-}: {
-  defaultOperator: FilterOperator;
-  defaultValue: string;
-}) {
-  return (
-    <label
-      className="filter-field"
-      data-value-field
-      style={{ display: defaultOperator === "not_empty" ? "none" : undefined }}
-    >
-      <span className="sr-only">Filter value</span>
-      <input
-        type="text"
-        name="filterValue"
-        defaultValue={defaultValue}
-        placeholder="Value"
-        aria-label="Filter value"
-      />
-    </label>
   );
 }

@@ -1,5 +1,6 @@
 import { test, expect } from './helpers/fixtures.ts'
 import { loginAs } from './helpers/mockApi.ts'
+import { chooseOption } from './helpers/select.ts'
 
 test.beforeEach(async ({ page }) => {
   await loginAs(page)
@@ -24,7 +25,7 @@ test.describe('organisation registration', () => {
     await page.goto('/organisations/register')
 
     await page.getByLabel(/Institution \/ organisation name/).fill('Sunrise University')
-    await page.getByLabel('Type *', { exact: false }).selectOption('UNIVERSITY')
+    await chooseOption(page, page.getByLabel('Type *', { exact: false }), 'University')
     await page.getByLabel('Official email *').fill('admin@sunrise.edu')
     await page.getByLabel('Phone number *').fill('+91 9876543210')
     await page.getByLabel('City *').fill('Pune')

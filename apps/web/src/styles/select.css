@@ -172,3 +172,18 @@
     min-height: 44px;
   }
 }
+
+/* Error state (aria-invalid). */
+.select-trigger.is-invalid {
+  border-color: var(--color-danger-text);
+}
+.select-trigger.is-invalid:focus-visible {
+  box-shadow: 0 0 0 3px var(--color-danger-tint);
+}
+
+/* Compact Selects in the skip-logic and condition rows. */
+.logic-select {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+}

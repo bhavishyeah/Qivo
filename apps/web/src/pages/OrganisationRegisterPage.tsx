@@ -3,6 +3,7 @@
  * Auth-guarded multi-field form with movable-forms checklist.
  */
 import { useState, useEffect } from "react";
+import Select from "../components/Select";
 import { api, ApiRequestError } from "../lib/api";
 import {
   validateOrgForm,
@@ -167,18 +168,17 @@ export default function OrganisationRegisterPage() {
 
         <div className="form-field">
           <label htmlFor="type">Type *</label>
-          <select
+          <Select
             id="type"
             value={values.type}
-            onChange={(e) => { setValues((v) => ({ ...v, type: e.target.value as OrgType })); }}
+            onChange={(v) => { setValues((cur) => ({ ...cur, type: v as OrgType })); }}
+            placeholder={"Select type\u2026"}
+            required
             aria-invalid={errors.type ? true : undefined}
             aria-describedby={errors.type ? "type-error" : undefined}
-          >
-            <option value="">Select type…</option>
-            {(Object.entries(ORG_TYPE_LABELS) as [OrgType, string][]).map(([k, label]) => (
-              <option key={k} value={k}>{label}</option>
-            ))}
-          </select>
+            name="type"
+            options={(Object.entries(ORG_TYPE_LABELS) as [OrgType, string][]).map(([k, label]) => ({ value: k, label }))}
+          />
           {errors.type && <span id="type-error" className="form-field-error">{errors.type}</span>}
         </div>
 

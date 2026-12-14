@@ -90,6 +90,7 @@ export default function LuckyDrawDialog({
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data fetch on open; setState happens after await
     void loadPast();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formId]);

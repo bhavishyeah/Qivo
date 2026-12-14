@@ -33,6 +33,13 @@ export type SelectProps = {
   fullWidth?: boolean;
   className?: string;
   style?: CSSProperties;
+  /** Error state: styles the trigger and sets aria-invalid. */
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+  /** Announced as required (aria-required); validation stays with the form. */
+  required?: boolean;
+  /** Accessible name from another element (e.g. a heading or visible text). */
+  "aria-labelledby"?: string;
 };
 
 const SHEET_QUERY = "(max-width: 520px)";
@@ -108,6 +115,10 @@ export default function Select({
   fullWidth = true,
   className,
   style,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
+  required,
+  "aria-labelledby": ariaLabelledBy,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -264,6 +275,7 @@ export default function Select({
     "select-trigger",
     size === "sm" ? "is-sm" : "",
     fullWidth ? "is-full" : "",
+    ariaInvalid ? "is-invalid" : "",
     className ?? "",
   ].filter(Boolean).join(" ");
 
@@ -281,6 +293,10 @@ export default function Select({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={accessibleName}
+        aria-labelledby={ariaLabelledBy}
+        aria-invalid={ariaInvalid || undefined}
+        aria-describedby={ariaDescribedBy}
+        aria-required={required || undefined}
         onClick={(e) => {
           e.stopPropagation();
           if (open) close(false);
