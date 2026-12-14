@@ -166,7 +166,7 @@ export default function PlansPage() {
   // Determine pass card CTA
   const hasPass = ent?.accountPlan === "PASS";
   const isOrgMember = ent?.plan === "ORGANISATION";
-  const showPassButton = ent !== null && !hasPass && !isOrgMember && passAvailable !== false;
+  const showPassButton = ent !== null && !hasPass && !isOrgMember;
 
   return (
     <div className="plans-root plans-shell" ref={rootRef}>
@@ -251,6 +251,8 @@ export default function PlansPage() {
               <div className="plan-card-cta">
                 {hasPass ? (
                   <span className="billing-soon-badge">Pass activated</span>
+                ) : showPassButton && passAvailable === false ? (
+                  <span className="billing-soon-badge">Pass payments are unavailable right now</span>
                 ) : showPassButton ? (
                   <>
                     {passError && <p className="plan-error">{passError}</p>}
