@@ -3927,9 +3927,15 @@ textarea.editor-question-title {
   font-weight: 700;
 }
 
+/* The counter wraps onto its own line under the option, so the input keeps its width. */
+.editor-option-row:has(.limit-counter) {
+  flex-wrap: wrap;
+}
+
 .editor-option-row .limit-counter {
-  flex-basis: 100%;
-  margin-left: 28px;
+  flex: 0 0 100%;
+  order: 10;
+  margin: 0 0 0 32px;
 }
 
 .editor-option-row.is-over-limit .editor-option-input,
