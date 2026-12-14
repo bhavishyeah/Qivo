@@ -15,8 +15,8 @@ test.describe('legal pages', () => {
 
   test('landing footer and signup consent link to the pages', async ({ page }) => {
     await page.goto('/')
-    await expect(page.locator('.l-footer-links').getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
-    await expect(page.locator('.l-footer-links').getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
+    await expect(page.locator('footer.l-footer').getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
+    await expect(page.locator('footer.l-footer').getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
     await page.goto('/signup')
     await expect(page.locator('.auth-consent').getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
     await expect(page.locator('.auth-consent').getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy')

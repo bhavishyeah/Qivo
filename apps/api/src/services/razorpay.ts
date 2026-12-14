@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { HttpError } from "../utils/httpError.js";
+
 /**
  * Razorpay integration — fixed-INR payment gate for form submission.
  *
@@ -225,11 +227,21 @@ export function getPassAmountPaise(): number {
   if (!raw) return DEFAULT_PASS_AMOUNT_PAISE;
   const amount = Number(raw);
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount < MIN_PAISE) {
-    const error = new Error("RAZORPAY_PASS_AMOUNT must be an integer number of paise, at least 100.");
-    error.name = "PASS_AMOUNT_INVALID";
-    throw error;
+    console.error("[razorpay] RAZORPAY_PASS_AMOUNT must be an integer number of paise, at least 100.");
+    throw new HttpError(503, "PASS_AMOUNT_INVALID", "Qivo Pass pricing is misconfigured. Please try again later.");
   }
   return amount;
+}
+
+/** True when Pass can be bought: Razorpay keys present and RAZORPAY_PASS_AMOUNT (if set) valid. */
+export function isPassConfigured(): boolean {
+  if (!isRazorpayConfigured()) return false;
+  try {
+    getPassAmountPaise();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ── Impure: create a Pass order via the Razorpay REST API ──

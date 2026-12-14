@@ -5,6 +5,7 @@ import Logo from "./Logo";
 import UserMenu from "./UserMenu";
 import { useThemePreference } from "../lib/useThemePreference";
 import { ToastProvider } from "./Toast";
+import { clearAllDrafts } from "../lib/editorDraft";
 
 const iconProps = { viewBox: "0 0 24 24", width: 22, height: 22, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 const NavIcons = {
@@ -90,6 +91,7 @@ export default function AppLayout({
     } catch {
       // ignore
     }
+    clearAllDrafts();
     setToken(null);
     navigate("/login");
   }

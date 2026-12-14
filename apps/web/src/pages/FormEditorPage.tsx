@@ -50,7 +50,7 @@ import { stripRichText } from "../lib/richText";
 import { useAutoGrow } from "../lib/useAutoGrow";
 import LimitCounter from "../components/LimitCounter";
 import LuckyDrawDialog from "../components/LuckyDrawDialog";
-import { FORM_DESCRIPTION_MAX, QUESTION_DESCRIPTION_MAX, QUESTION_LABEL_MAX, TEXT_BLOCK_DESCRIPTION_MAX } from "../lib/limits";
+import { FORM_DESCRIPTION_MAX, QUESTION_DESCRIPTION_MAX, QUESTION_LABEL_MAX, SECTIONS_PER_FORM_MAX, TEXT_BLOCK_DESCRIPTION_MAX } from "../lib/limits";
 import { flushBatch, type FailedSave } from "../lib/autosaveQueue";
 import { describeSaveError } from "../lib/friendlyErrors";
 import {
@@ -987,15 +987,56 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
 
   // Re-applies the saved local draft through the normal save path: nothing on the server is
   // deleted first, and any rejection surfaces again with the friendly message.
-  function restoreDraft() {
+  async function restoreDraft() {
     const draft = restorable;
-    if (!draft) return;
+    if (!draft || !formId) return;
     setRestorable(null);
     const current = latest.current;
-    const draftById = new Map(draft.payload.questions.map((q) => [q.id, q]));
-    const serverIds = new Set(current.questions.map((q) => q.id));
-    const skipped = draft.payload.questions.filter((q) => !serverIds.has(q.id)).length;
     pushHistory(current.questions);
+
+    // Sections the server no longer has are created again (title only), then questions that
+    // exist only in the draft are created as blank questions and given their draft content
+    // through the normal save queue, so any rejection surfaces again with the friendly message.
+    const sectionMap = new Map<string, string>();
+    for (const s of current.sections) sectionMap.set(s.id, s.id);
+    const newSections: Array<{ id: string; title: string; jumpRules?: SectionJumpRule[] }> = [];
+    let failedCreates = 0;
+    for (const s of draft.payload.sections) {
+      if (sectionMap.has(s.id)) continue;
+      try {
+        const data = await api.post<{ section: { id: string; title: string } }>(`/api/forms/${formId}/sections`, { title: s.title || undefined });
+        sectionMap.set(s.id, data.section.id);
+        newSections.push({ id: data.section.id, title: data.section.title });
+      } catch {
+        failedCreates++;
+      }
+    }
+    if (newSections.length > 0) setSections((cur) => [...cur, ...newSections]);
+
+    const serverIds = new Set(current.questions.map((q) => q.id));
+    const idMap = new Map<string, string>();
+    for (const q of current.questions) idMap.set(q.id, q.id);
+    const createdQuestions: Question[] = [];
+    for (const d of draft.payload.questions) {
+      if (serverIds.has(d.id)) continue;
+      const sectionId = d.sectionId ? sectionMap.get(d.sectionId) : undefined;
+      try {
+        const data = await api.post<{ question: Question }>(`/api/forms/${formId}/questions`, {
+          label: "Untitled question",
+          type: "SHORT_TEXT",
+          required: false,
+          ...(sectionId ? { sectionId } : {}),
+        });
+        const base: Question = { ...d, id: data.question.id, ...(sectionId ? { sectionId } : {}) };
+        idMap.set(d.id, data.question.id);
+        createdQuestions.push(base);
+        pendingSaves.current.set(base.id, base);
+      } catch {
+        failedCreates++;
+      }
+    }
+
+    const draftById = new Map(draft.payload.questions.map((q) => [q.id, q]));
     const merged = current.questions.map((q) => {
       const d = draftById.get(q.id);
       if (!d || questionFingerprint(d) === questionFingerprint(q)) return q;
@@ -1003,13 +1044,43 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
       pendingSaves.current.set(q.id, next);
       return next;
     });
-    setQuestions(merged);
+    let all = [...merged, ...createdQuestions];
+
+    // Order: the draft's order first, then anything the draft does not know about.
+    const wanted = draft.payload.questions.map((q) => idMap.get(q.id)).filter((id): id is string => Boolean(id));
+    const rank = new Map(wanted.map((id, i) => [id, i]));
+    const ordered = [...all].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+    const orderChanged = ordered.some((q, i) => q.id !== all[i]?.id);
+    if (orderChanged) {
+      all = ordered;
+      try {
+        await api.post(`/api/forms/${formId}/questions/reorder`, { questionIds: all.map((q) => q.id) });
+      } catch {
+        failedCreates++;
+      }
+    }
+    setQuestions(all);
+
+    // Section titles and skip-logic rules.
+    for (const s of draft.payload.sections) {
+      const target = current.sections.find((x) => x.id === s.id);
+      if (!target) continue;
+      const rulesDiffer = JSON.stringify(s.jumpRules ?? []) !== JSON.stringify(target.jumpRules ?? []);
+      const titleDiffers = s.title.trim() !== "" && s.title !== target.title;
+      if (titleDiffers || rulesDiffer) {
+        await patchSection(s.id, {
+          ...(titleDiffers ? { title: s.title } : {}),
+          ...(rulesDiffer ? { jumpRules: s.jumpRules ?? [] } : {}),
+        });
+      }
+    }
+
     if (draft.payload.title && draft.payload.title !== current.form?.title) void saveTitle(draft.payload.title);
     if (draft.payload.description.trim() !== (current.form?.description ?? "").trim()) changeDescription(draft.payload.description);
     toast.show(
-      skipped > 0
-        ? `Restored your unsaved changes. ${skipped} question${skipped === 1 ? "" : "s"} no longer on the form ${skipped === 1 ? "was" : "were"} skipped.`
-        : "Restored your unsaved changes. Saving…",
+      failedCreates > 0
+        ? `Restored your unsaved changes. ${failedCreates} item${failedCreates === 1 ? "" : "s"} could not be recreated.`
+        : "Restored your unsaved changes. Saving\u2026",
     );
     scheduleAutosaveFlush();
   }
@@ -1252,6 +1323,10 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   async function addSection() {
     if (!formId) return;
     setMessage(""); setError("");
+    if (sections.length >= SECTIONS_PER_FORM_MAX) {
+      setError(`A form can have at most ${SECTIONS_PER_FORM_MAX} sections.`);
+      return;
+    }
     try {
       // With a selected question, the new section starts right after it (later
       // questions of that section move into the new one); otherwise it is appended.
@@ -1914,7 +1989,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
             You have unsaved changes from {new Date(restorable.savedAt).toLocaleString()} that never reached the server.
           </span>
           <span className="editor-draft-banner-actions">
-            <button type="button" className="primary-button compact" onClick={restoreDraft}>Restore my unsaved changes</button>
+            <button type="button" className="primary-button compact" onClick={() => void restoreDraft()}>Restore my unsaved changes</button>
             <button type="button" className="secondary-button compact" onClick={discardDraft}>Discard</button>
           </span>
         </div>

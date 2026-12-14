@@ -64,7 +64,7 @@ export function writeCheckpoint(
   storage: StorageLike | null = defaultStorage(),
 ): boolean {
   if (!storage) return false;
-  const size = JSON.stringify(checkpoint.payload).length;
+  const size = new TextEncoder().encode(JSON.stringify(checkpoint.payload)).length;
   if (size > DRAFT_MAX_BYTES) {
     console.warn(`[editor-draft] skipped: draft is ${size} bytes (limit ${DRAFT_MAX_BYTES}).`);
     return false;
@@ -91,6 +91,21 @@ export function clearUnsaved(key: string, storage: StorageLike | null = defaultS
     else storage.setItem(key, JSON.stringify({ v: 1, checkpoints: keep } satisfies Stored));
   } catch {
     /* nothing useful to do */
+  }
+}
+
+/** Removes every stored editor draft (all forms, all users). Called on log out so a shared device keeps none. */
+export function clearAllDrafts(storage: StorageLike & Partial<Pick<Storage, "key" | "length">> | null = defaultStorage()): void {
+  try {
+    if (!storage || typeof storage.length !== "number" || typeof storage.key !== "function") return;
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith("qivo:editor-draft:")) keys.push(k);
+    }
+    for (const k of keys) storage.removeItem(k);
+  } catch {
+    /* ignore */
   }
 }
 

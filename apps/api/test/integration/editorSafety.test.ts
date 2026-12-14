@@ -137,4 +137,18 @@ describe("form editor save safety", () => {
     expect(pub.body.data.form.description).toBe(text);
     expect(JSON.stringify(pub.body.data.form)).toContain(JSON.stringify(text).slice(1, -1));
   });
+  it("enforces the 2000-char hint cap on a description-only PATCH and the sections-per-form cap", async () => {
+    const { api, formId, ids } = await draftForm();
+    const long = "x".repeat(2001);
+    const rejected = await api.patch(`/api/forms/${formId}/questions/${ids[0]}`, { description: long });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.error.details.issues[0]).toMatchObject({ path: ["description"], code: "too_big", limit: 2000 });
+    const ok = await api.patch(`/api/forms/${formId}/questions/${ids[0]}`, { description: "x".repeat(2000) });
+    expect(ok.status).toBe(200);
+    let last = 201;
+    for (let i = 0; i < 100 && last === 201; i++) {
+      last = (await api.post(`/api/forms/${formId}/sections`, { title: `S${i}` })).status;
+    }
+    expect(last).toBe(400);
+  });
 });

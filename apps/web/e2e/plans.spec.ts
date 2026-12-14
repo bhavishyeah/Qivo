@@ -23,7 +23,7 @@ test.describe('plans page', () => {
     await expect(table.getByRole('columnheader', { name: 'Free' })).toBeVisible()
     await expect(table.getByRole('columnheader', { name: 'Pass' })).toBeVisible()
     await expect(table.getByRole('columnheader', { name: 'Institutions' })).toBeVisible()
-    await expect(table.getByRole('cell', { name: 'Webhooks' })).toBeVisible()
+    await expect(table.getByRole('rowheader', { name: 'Webhooks' })).toBeVisible()
 
     await expect(page.getByRole('heading', { name: 'How we keep it fair' })).toBeVisible()
   })

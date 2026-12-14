@@ -5,6 +5,7 @@ import { flushBatch } from "./autosaveQueue";
 import {
   DRAFT_KEEP,
   DRAFT_MAX_BYTES,
+  clearAllDrafts,
   clearUnsaved,
   draftKey,
   findRestorable,
@@ -165,6 +166,32 @@ describe("editor draft checkpoints", () => {
     expect(readCheckpoints(key, s)).toEqual([]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it("counts bytes, not characters, for the 2 MB guard", () => {
+    const s = memoryStorage();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // 900k characters of 3-byte text is about 2.7 MB: under 2M characters, over 2 MB.
+    const wide = q({ description: "\u20AC".repeat(900_000) });
+    expect(writeCheckpoint(key, cp("Unsaved changes", 1, [wide]), s)).toBe(false);
+    warn.mockRestore();
+  });
+
+  it("clearAllDrafts removes every editor draft and nothing else", () => {
+    const map = new Map<string, string>([
+      [draftKey("u1", "f1"), "{}"],
+      [draftKey("u2", "f2"), "{}"],
+      ["other", "keep"],
+    ]);
+    const store = {
+      get length() { return map.size; },
+      key: (i: number) => Array.from(map.keys())[i] ?? null,
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => void map.set(k, v),
+      removeItem: (k: string) => void map.delete(k),
+    };
+    clearAllDrafts(store);
+    expect(Array.from(map.keys())).toEqual(["other"]);
   });
 
   it("offers a newer, different unsaved draft and ignores an identical or older one", () => {

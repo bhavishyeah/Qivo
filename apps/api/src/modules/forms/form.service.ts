@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 
 import { customAlphabet } from "nanoid";
 
+import { z } from "zod";
+
 import { Prisma } from "../../generated/prisma/client.js";
 import prisma from "../../db/prisma.js";
 import { logAction } from "../audit/audit.service.js";
@@ -51,6 +53,7 @@ import {
   buildResponseCreatedPayload,
   sendFormEventWebhooks,
 } from "../../services/webhookDelivery.js";
+import { QUESTION_DESCRIPTION_MAX, SECTIONS_PER_FORM_MAX } from "./limits.js";
 import { stripPipingTokens } from "../../utils/pipingTokens.js";
 import { stripRichText } from "../../utils/stripRichText.js";
 import {
@@ -1327,6 +1330,12 @@ export async function createSection(
   const form = await lockFormRow(tx, formId);
   const schema = getFormSchema(form.schema);
 
+  if (schema.sections.length >= SECTIONS_PER_FORM_MAX) {
+    throw new z.ZodError([
+      { code: "too_big", origin: "array", maximum: SECTIONS_PER_FORM_MAX, inclusive: true, input: schema.sections, path: ["sections"], message: "Too big" },
+    ]);
+  }
+
   const section = {
     id: createSectionId(),
     title: input.title?.trim() || `Section ${schema.sections.length + 1}`,
@@ -1527,6 +1536,18 @@ export async function updateQuestion(
     }
 
     found = true;
+
+    // The route schema cannot see the stored type on a description-only PATCH, so enforce the hint cap here.
+    const effectiveType = input.type ?? question.type;
+    if (
+      typeof input.description === "string" &&
+      effectiveType !== "TEXT_BLOCK" &&
+      input.description.trim().length > QUESTION_DESCRIPTION_MAX
+    ) {
+      throw new z.ZodError([
+        { code: "too_big", origin: "string", maximum: QUESTION_DESCRIPTION_MAX, inclusive: true, input: input.description, path: ["description"], message: "Too big" },
+      ]);
+    }
 
     if (input.label !== undefined) {
       question.label = input.label.trim();
