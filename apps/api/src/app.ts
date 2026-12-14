@@ -17,7 +17,7 @@ import { csrfProtection } from "./middleware/csrf.js";
 import { isRazorpayConfigured } from "./services/razorpay.js";
 import { isAllowListConfigured } from "./services/paymentsAccess.js";
 import { captureServerError } from "./services/monitoring.js";
-import { zodErrorMessage } from "./utils/zodMessage.js";
+import { zodErrorMessage, zodIssueDetails } from "./utils/zodMessage.js";
 import authRouter from "./modules/auth/auth.routes.js";
 import formRouter from "./modules/forms/form.routes.js";
 import formShareRouter from "./modules/formShares/formShare.routes.js";
@@ -301,7 +301,7 @@ const errorHandler: ErrorRequestHandler = (
       error: {
         code: "VALIDATION_ERROR",
         message: zodErrorMessage(error),
-        details: error.flatten(),
+        details: { ...error.flatten(), issues: zodIssueDetails(error) },
       },
     });
     return;

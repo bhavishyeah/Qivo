@@ -120,8 +120,8 @@ function App() {
         {/* Protected dashboard routes */}
         <Route path="/dashboard" element={<Protected>{() => <DashboardPage />}</Protected>} />
         <Route path="/forms/new" element={<Protected>{() => <CreateFormPage />}</Protected>} />
-        <Route path="/forms/:formId/edit" element={<Protected>{() => <FormEditorPage />}</Protected>} />
-        <Route path="/forms/:formId/preview" element={<Protected>{() => <FormPreviewPage />}</Protected>} />
+        <Route path="/forms/:formId/edit" element={<Protected>{(user) => <FormEditorPage userId={user.id} />}</Protected>} />
+        <Route path="/forms/:formId/preview" element={<Protected>{(user) => <FormPreviewPage userId={user.id} />}</Protected>} />
         <Route path="/forms/:formId/responses" element={<Protected>{() => <ResponseDashboardPage />}</Protected>} />
         <Route path="/forms/:formId/reports" element={<Protected>{() => <Suspense fallback={<LazyFallback />}><FormReportsPage /></Suspense>}</Protected>} />
         <Route path="/forms/:formId/share" element={<Protected>{() => <FormSharePage />}</Protected>} />

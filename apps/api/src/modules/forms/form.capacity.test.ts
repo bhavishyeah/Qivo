@@ -182,6 +182,13 @@ describe("getPublicForm — derived capacity block", () => {
 
 // ── updateFormSettings round-trip ─────────────────────────────────────────
 describe("updateFormSettings — capacity round-trip", () => {
+  beforeEach(() => {
+    // updateFormSettings re-reads the form under a row lock inside a transaction.
+    prismaMock.$transaction.mockImplementation((cb: (tx: unknown) => unknown) =>
+      cb({ ...prismaMock, $queryRaw: vi.fn().mockResolvedValue([]) }),
+    );
+  });
+
   it("persists { enabled: true, limit: 120 } into the stored schema", async () => {
     prismaMock.form.findFirst.mockResolvedValue(
       formRow({ collectEmail: false, allowMultipleResponses: true }),

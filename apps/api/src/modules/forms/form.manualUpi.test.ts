@@ -176,6 +176,13 @@ describe("validateProofUrl", () => {
 });
 
 describe("settings round-trip and mutual exclusion", () => {
+  beforeEach(() => {
+    // updateFormSettings re-reads the form under a row lock inside a transaction.
+    prismaMock.$transaction.mockImplementation((cb: (tx: unknown) => unknown) =>
+      cb({ ...prismaMock, $queryRaw: vi.fn().mockResolvedValue([]) }),
+    );
+  });
+
   it("writes the normalized manualUpi object", async () => {
     prismaMock.form.findFirst.mockResolvedValue(formRow({}));
     await updateFormSettings("form_1", "owner_1", {

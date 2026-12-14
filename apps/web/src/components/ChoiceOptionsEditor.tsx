@@ -1,5 +1,8 @@
 import type { QuestionOption, QuestionType } from "../types";
 import { useStableKeys } from "../lib/useStableKeys";
+import { OPTION_LABEL_MAX, OPTIONS_PER_QUESTION_MAX } from "../lib/limits";
+import { optionInputId } from "../lib/editorValidation";
+import LimitCounter from "./LimitCounter";
 
 /**
  * Option rows for a choice question in the builder. Each row is keyed by a
@@ -9,6 +12,7 @@ import { useStableKeys } from "../lib/useStableKeys";
 export default function ChoiceOptionsEditor({
   type,
   options,
+  questionId = "q",
   allowsOther,
   otherOn,
   shuffleOn,
@@ -18,6 +22,8 @@ export default function ChoiceOptionsEditor({
 }: {
   type: QuestionType;
   options: QuestionOption[];
+  /** Used for stable input ids (the pre-save check scrolls to and focuses the offending option). */
+  questionId?: string;
   allowsOther: boolean;
   otherOn: boolean;
   shuffleOn: boolean;
@@ -48,12 +54,18 @@ export default function ChoiceOptionsEditor({
 
   return (
     <div className="editor-options">
-      {options.map((option, idx) => (
-        <div key={keys[idx]} className="editor-option-row">
+      {options.map((option, idx) => {
+        const over = option.label.length > OPTION_LABEL_MAX;
+        const counterId = `${optionInputId(questionId, idx)}-count`;
+        return (
+        <div key={keys[idx]} className={`editor-option-row${over ? " is-over-limit" : ""}`}>
           <span className={`editor-option-marker ${type === "MULTIPLE_CHOICE" ? "is-square" : ""}`} aria-hidden="true" />
           <input
+            id={optionInputId(questionId, idx)}
             type="text"
             className="editor-option-input"
+            aria-invalid={over ? true : undefined}
+            aria-describedby={over ? counterId : undefined}
             value={option.label}
             onChange={(e) => updateOption(idx, e.target.value)}
             onClick={(e) => e.stopPropagation()}
@@ -71,8 +83,10 @@ export default function ChoiceOptionsEditor({
               {"\u00d7"}
             </button>
           ) : null}
+          <LimitCounter id={counterId} noun="Option" length={option.label.length} limit={OPTION_LABEL_MAX} />
         </div>
-      ))}
+        );
+      })}
       {allowsOther && otherOn ? (
         <div className="editor-option-row">
           <span className={`editor-option-marker ${type === "MULTIPLE_CHOICE" ? "is-square" : ""}`} aria-hidden="true" />
@@ -93,6 +107,8 @@ export default function ChoiceOptionsEditor({
         <button
           type="button"
           className="editor-add-option"
+          disabled={options.length >= OPTIONS_PER_QUESTION_MAX}
+          title={options.length >= OPTIONS_PER_QUESTION_MAX ? `Up to ${OPTIONS_PER_QUESTION_MAX} options` : undefined}
           onClick={(e) => { e.stopPropagation(); addOption(); }}
         >
           Add option

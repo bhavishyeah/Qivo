@@ -6,6 +6,8 @@
  * Mirrored (types only) in apps/web/src/lib/questionTypes.ts.
  */
 
+import { GRID_LABEL_MAX, GRID_VALUE_MAX, SCALE_LABEL_MAX } from "./limits.js";
+
 export type GridOption = { value: string; label: string };
 export type GridConfig = {
   rows: GridOption[];
@@ -31,10 +33,10 @@ function parseOptionList(raw: unknown, max: number): GridOption[] | null {
   for (const item of raw) {
     if (typeof item !== "object" || item === null) return null;
     const { value, label } = item as Record<string, unknown>;
-    if (typeof value !== "string" || value.trim() === "" || value.length > 100) {
+    if (typeof value !== "string" || value.trim() === "" || value.length > GRID_VALUE_MAX) {
       return null;
     }
-    if (typeof label !== "string" || label.trim() === "" || label.length > 200) {
+    if (typeof label !== "string" || label.trim() === "" || label.length > GRID_LABEL_MAX) {
       return null;
     }
     if (seen.has(value)) return null;
@@ -83,8 +85,8 @@ export function validateQuestionSettings(
     }
     for (const key of ["minLabel", "maxLabel"]) {
       const v = settings?.[key];
-      if (v !== undefined && (typeof v !== "string" || v.length > 100)) {
-        return "Scale labels must be text up to 100 characters.";
+      if (v !== undefined && (typeof v !== "string" || v.length > SCALE_LABEL_MAX)) {
+        return `Scale labels must be text up to ${SCALE_LABEL_MAX} characters.`;
       }
     }
     return null;

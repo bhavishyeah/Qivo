@@ -146,6 +146,13 @@ describe("isWorkspacePaymentsAllowed", () => {
 });
 
 describe("updateFormSettings — payments allow-list", () => {
+  beforeEach(() => {
+    // updateFormSettings re-reads the form under a row lock inside a transaction.
+    prismaMock.$transaction.mockImplementation((cb: (tx: unknown) => unknown) =>
+      cb({ ...prismaMock, $queryRaw: vi.fn().mockResolvedValue([]) }),
+    );
+  });
+
   const base = {
     collectEmail: false,
     allowMultipleResponses: true,

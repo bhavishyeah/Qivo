@@ -279,7 +279,11 @@ describe("updateFormSettings enforcement", () => {
         service.updateFormSettings("form_1", "u1", { scheduledPublishAt: FUTURE } as never),
       ).resolves.toBeDefined();
     }
-    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+    // Only the form-row lock ran; no active-forms count query.
+    const countQueries = prismaMock.$queryRaw.mock.calls.filter(
+      (call: unknown[]) => !(call[0] as string[]).join("?").includes("FOR UPDATE"),
+    );
+    expect(countQueries).toHaveLength(0);
   });
 
   it("gates PENDING_REVIEW forms too (they count once scheduled)", async () => {

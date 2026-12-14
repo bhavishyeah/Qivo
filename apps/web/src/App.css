@@ -1866,17 +1866,22 @@ form {
   outline-offset: 1px;
 }
 
+/* Same box, typography and wrap width as .editor-form-header-desc-btn, so the height does not
+   jump when editing starts or ends. Height follows the content (useAutoGrow). */
 .editor-form-header-desc-input {
   display: block;
   width: 100%;
-  margin: 0 0 12px;
-  padding: 6px 8px;
+  margin: 0 0 12px -8px;
+  padding: 4px 8px;
   border: 1px solid var(--color-border-strong);
   border-radius: 8px;
   font: inherit;
   font-size: 0.95rem;
   line-height: 1.6;
-  resize: vertical;
+  color: var(--color-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
 }
 
 .editor-form-header-meta {
@@ -3880,4 +3885,128 @@ form {
 @media (max-width: 720px) {
   .editor-topnav-btn.hide-narrow { display: none; }
   .editor-topnav-state { display: none; }
+}
+
+/* ── Long text: preserved line breaks/indentation, auto-growing fields, limit counters ── */
+.rich-text-pre,
+.public-form-description,
+.question-description,
+.question-block-title,
+.question-block-text,
+.editor-form-header-desc-btn {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+textarea.editor-autogrow {
+  resize: none;
+  overflow-y: hidden;
+  max-height: 60vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+textarea.editor-question-title {
+  display: block;
+  font: inherit;
+  line-height: 1.35;
+  min-height: 0;
+}
+
+.limit-counter {
+  display: block;
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  color: var(--color-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.limit-counter.is-over {
+  color: var(--color-danger-text);
+  font-weight: 700;
+}
+
+.editor-option-row .limit-counter {
+  flex-basis: 100%;
+  margin-left: 28px;
+}
+
+.editor-option-row.is-over-limit .editor-option-input,
+textarea.is-over-limit,
+input.is-over-limit {
+  border-color: var(--color-danger-text) !important;
+  box-shadow: 0 0 0 2px var(--color-danger-tint);
+  border-radius: 6px;
+}
+
+.limit-save-failure {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  color: var(--color-danger-text);
+  background: var(--color-danger-tint);
+}
+
+.editor-save-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(420px, 60vw);
+  padding: 3px 4px 3px 10px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-danger-text);
+  background: var(--color-danger-tint);
+}
+
+.editor-save-failed-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-save-retry {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.editor-draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  max-width: 980px;
+  margin: 12px auto;
+  padding: 12px 16px;
+  border: 1px solid var(--color-warning-text, var(--color-border-strong));
+  border-radius: 10px;
+  background: var(--color-warning-tint, var(--color-surface-sunken));
+  color: var(--color-text);
+  font-size: 0.9rem;
+}
+
+.editor-draft-banner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview-unsaved-note {
+  max-width: 760px;
+  margin: 12px auto;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--color-warning-tint, #fff6db);
+  color: var(--color-warning-text, #6b4e00);
+  font-size: 0.88rem;
 }

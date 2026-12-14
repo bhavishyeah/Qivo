@@ -9,7 +9,8 @@
  * Mirrored in apps/web/src/lib/otherOption.ts. Keep both in sync.
  */
 export const OTHER_PREFIX = "__other__:";
-export const MAX_OTHER_LEN = 200;
+import { OTHER_TEXT_MAX } from "./limits.js";
+export const MAX_OTHER_LEN = OTHER_TEXT_MAX;
 
 export function isOtherAnswer(value: unknown): value is string {
   return typeof value === "string" && value.startsWith(OTHER_PREFIX);

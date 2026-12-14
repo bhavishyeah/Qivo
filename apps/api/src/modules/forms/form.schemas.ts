@@ -8,6 +8,19 @@ import {
 } from "./manualPayment.js";
 import { validateQuestionImageUrl } from "./questionImage.js";
 import { validateQuestionSettings } from "./questionTypes.js";
+import {
+  FORM_DESCRIPTION_MAX,
+  FORM_TITLE_MAX,
+  IMAGE_CAPTION_MAX,
+  OPTIONS_PER_QUESTION_MAX,
+  OPTION_LABEL_MAX,
+  OPTION_VALUE_MAX,
+  QUESTIONS_PER_FORM_MAX,
+  QUESTION_DESCRIPTION_MAX,
+  QUESTION_LABEL_MAX,
+  SECTION_TITLE_MAX,
+  TEXT_BLOCK_DESCRIPTION_MAX,
+} from "./limits.js";
 
 // Curated Google Fonts allow-list. This is the AUTHORITATIVE copy; it is
 // enforced server-side via z.enum below (the only injection surface, since
@@ -193,18 +206,18 @@ export type UpdateFormSettingsInput = z.infer<
 
 export const createFormSchema = z.object({
   workspaceId: z.string().min(1),
-  title: z.string().trim().min(2).max(200),
-  description: z.string().trim().max(2000).optional(),
+  title: z.string().trim().min(2).max(FORM_TITLE_MAX),
+  description: z.string().trim().max(FORM_DESCRIPTION_MAX).optional(),
 });
 
 export const updateFormSchema = z.object({
-  title: z.string().trim().min(2).max(200).optional(),
-  description: z.string().trim().max(2000).nullable().optional(),
+  title: z.string().trim().min(2).max(FORM_TITLE_MAX).optional(),
+  description: z.string().trim().max(FORM_DESCRIPTION_MAX).nullable().optional(),
 });
 
 export const saveAsTemplateSchema = z.object({
-  name: z.string().trim().min(2).max(200),
-  description: z.string().trim().max(2000).optional(),
+  name: z.string().trim().min(2).max(FORM_TITLE_MAX),
+  description: z.string().trim().max(FORM_DESCRIPTION_MAX).optional(),
   category: z.string().trim().max(100).optional(),
 });
 
@@ -244,37 +257,48 @@ const imageAlignSchema = z.enum(["LEFT", "CENTER", "RIGHT"]);
 const imageWidthSchema = z.number().int().min(10).max(100);
 
 const questionOptionSchema = z.object({
-  value: z.string().trim().min(1).max(100),
-  label: z.string().trim().min(1).max(200),
+  value: z.string().trim().min(1).max(OPTION_VALUE_MAX),
+  label: z.string().trim().min(1).max(OPTION_LABEL_MAX),
 });
 
 // Scale/rating bounds and grid rows/columns are checked whenever a question that
 // carries both a type and settings is written.
 function refineQuestionSettings(
-  q: { type?: string | undefined; settings?: Record<string, unknown> | undefined },
+  q: { type?: string | undefined; description?: string | null | undefined; settings?: Record<string, unknown> | undefined },
   ctx: z.RefinementCtx,
 ) {
+  // Text blocks may carry a long body; every other question keeps a shorter hint.
+  if (q.type && q.type !== "TEXT_BLOCK" && typeof q.description === "string" && q.description.length > QUESTION_DESCRIPTION_MAX) {
+    ctx.addIssue({
+      code: "too_big",
+      origin: "string",
+      maximum: QUESTION_DESCRIPTION_MAX,
+      inclusive: true,
+      input: q.description,
+      path: ["description"],
+    });
+  }
   if (!q.type || !q.settings) return;
   const problem = validateQuestionSettings(q.type, q.settings);
   if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["settings"] });
 }
 
 export const createQuestionSchema = z.object({
-  label: z.string().trim().min(1).max(500),
-  description: z.string().trim().max(1000).optional(),
+  label: z.string().trim().min(1).max(QUESTION_LABEL_MAX),
+  description: z.string().trim().max(TEXT_BLOCK_DESCRIPTION_MAX).optional(),
   type: questionTypeSchema,
   required: z.boolean().default(false),
-  options: z.array(questionOptionSchema).max(100).optional(),
+  options: z.array(questionOptionSchema).max(OPTIONS_PER_QUESTION_MAX).optional(),
   settings: z.record(z.string(), z.unknown()).optional(),
   sectionId: z.string().min(1).optional(),
   imageUrl: questionImageUrlSchema.optional(),
   imageAlign: imageAlignSchema.optional(),
   imageWidth: imageWidthSchema.optional(),
-  imageCaption: z.string().trim().max(300).optional(),
+  imageCaption: z.string().trim().max(IMAGE_CAPTION_MAX).optional(),
 }).superRefine(refineQuestionSettings);
 
 export const createSectionSchema = z.object({
-  title: z.string().trim().min(1).max(200).optional(),
+  title: z.string().trim().min(1).max(SECTION_TITLE_MAX).optional(),
   afterQuestionId: z.string().min(1).optional(),
 });
 
@@ -289,16 +313,16 @@ const jumpRuleSchema = z.object({
 });
 
 export const updateSectionSchema = z.object({
-  title: z.string().trim().min(1).max(200),
+  title: z.string().trim().min(1).max(SECTION_TITLE_MAX),
   jumpRules: z.array(jumpRuleSchema).max(20).optional(),
 });
 
 export const updateQuestionSchema = z.object({
-  label: z.string().trim().min(1).max(500).optional(),
-  description: z.string().trim().max(1000).nullable().optional(),
+  label: z.string().trim().min(1).max(QUESTION_LABEL_MAX).optional(),
+  description: z.string().trim().max(TEXT_BLOCK_DESCRIPTION_MAX).nullable().optional(),
   type: questionTypeSchema.optional(),
   required: z.boolean().optional(),
-  options: z.array(questionOptionSchema).max(100).nullable().optional(),
+  options: z.array(questionOptionSchema).max(OPTIONS_PER_QUESTION_MAX).nullable().optional(),
   settings: z.record(z.string(), z.unknown()).optional(),
   conditions: z.array(z.object({
     questionId: z.string().min(1),
@@ -308,11 +332,11 @@ export const updateQuestionSchema = z.object({
   imageUrl: questionImageUrlSchema.nullable().optional(),
   imageAlign: imageAlignSchema.optional(),
   imageWidth: imageWidthSchema.nullable().optional(),
-  imageCaption: z.string().trim().max(300).nullable().optional(),
+  imageCaption: z.string().trim().max(IMAGE_CAPTION_MAX).nullable().optional(),
 }).superRefine(refineQuestionSettings);
 
 export const reorderQuestionsSchema = z.object({
-  questionIds: z.array(z.string().min(1)).min(1).max(200),
+  questionIds: z.array(z.string().min(1)).min(1).max(QUESTIONS_PER_FORM_MAX),
 });
 export const submitResponseSchema = z.object({
   answers: z.record(z.string(), z.unknown()),

@@ -17,6 +17,9 @@ function seedForm(api: MockApi) {
   ])
 }
 
+const LEAVE_PROMPT =
+  'Some changes could not be saved. They are kept on this device and offered for restore next time. Leave anyway?'
+
 const toolbar = (page: import('@playwright/test').Page) => page.getByRole('toolbar', { name: 'Add to form' })
 const card = (page: import('@playwright/test').Page, text: string) =>
   page.locator('article.editor-question').filter({ hasText: text })
@@ -294,7 +297,7 @@ test('Home asks before leaving when the save fails', async ({ page, api }) => {
 
   await toolbar(page).getByRole('button', { name: 'Back to forms' }).click()
 
-  await expect.poll(() => dialogs).toEqual(['Leave without saving?'])
+  await expect.poll(() => dialogs).toEqual([LEAVE_PROMPT])
   await expect(page).toHaveURL(/\/edit$/)
   await expect(page.locator('.toast.toast-error')).toBeVisible()
 })
@@ -321,14 +324,14 @@ test('a failed description save is retried by Save now and still blocks Home', a
   await page.getByRole('button', { name: 'Add a description' }).click()
   await page.getByRole('textbox', { name: 'Form description' }).fill('Needs saving')
   await page.getByRole('textbox', { name: 'Form description' }).blur()
-  await expect(page.getByText('Error saving')).toBeVisible()
+  await expect(page.locator('.editor-save-failed')).toContainText('Not saved: The form description: Boom')
 
   await toolbar(page).getByRole('button', { name: 'Save now' }).click()
   await expect(page.locator('.toast.toast-error')).toBeVisible()
   await expect(page.locator('.toast', { hasText: /^Saved$/ })).toHaveCount(0)
 
   await toolbar(page).getByRole('button', { name: 'Back to forms' }).click()
-  await expect.poll(() => dialogs).toEqual(['Leave without saving?'])
+  await expect.poll(() => dialogs).toEqual([LEAVE_PROMPT])
   await expect(page).toHaveURL(/\/edit$/)
 
   failing = false

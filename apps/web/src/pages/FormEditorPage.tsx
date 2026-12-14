@@ -47,6 +47,27 @@ import { usePlanErrorHandler } from "../components/PlanLimitDialog";
 import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { useRichTextField } from "../lib/useRichTextField";
 import { stripRichText } from "../lib/richText";
+import { useAutoGrow } from "../lib/useAutoGrow";
+import LimitCounter from "../components/LimitCounter";
+import { FORM_DESCRIPTION_MAX, QUESTION_DESCRIPTION_MAX, QUESTION_LABEL_MAX, TEXT_BLOCK_DESCRIPTION_MAX } from "../lib/limits";
+import { flushBatch, type FailedSave } from "../lib/autosaveQueue";
+import { describeSaveError } from "../lib/friendlyErrors";
+import {
+  describeIssue,
+  validateHeader,
+  validateQuestion,
+  type FieldIssue,
+} from "../lib/editorValidation";
+import {
+  clearUnsaved,
+  draftKey,
+  findRestorable,
+  questionFingerprint,
+  readCheckpoints,
+  writeCheckpoint,
+  type Checkpoint,
+  type DraftLabel,
+} from "../lib/editorDraft";
 import RichText from "../components/RichText";
 import RichTextToolbar from "../components/RichTextToolbar";
 import {
@@ -157,7 +178,7 @@ function toDatetimeLocal(iso: string | null | undefined): string {
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-export default function FormEditorPage() {
+export default function FormEditorPage({ userId = "" }: { userId?: string } = {}) {
   const { formId } = useParams<{ formId: string }>();
   const navigate = useNavigate();
 
@@ -207,6 +228,22 @@ export default function FormEditorPage() {
   // the debounce window are all flushed (previously a single slot dropped all
   // but the last-edited question's changes).
   const pendingSaves = useRef<Map<string, Question>>(new Map());
+  // Questions the server (or the pre-send limit check) rejected. They are kept in local state,
+  // never re-sent automatically (that would loop), and shown with their reason until edited or retried.
+  const failedSaves = useRef<Map<string, FailedSave>>(new Map());
+  const [failedMessages, setFailedMessages] = useState<Map<string, string>>(new Map());
+  const [saveFailure, setSaveFailure] = useState("");
+  const saveFailureRef = useRef("");
+  function updateSaveFailure(message: string) {
+    saveFailureRef.current = message;
+    setSaveFailure(message);
+  }
+  // Newest in-memory state for callbacks that outlive a render (flushes, draft writes, unload guard).
+  const latest = useRef<{ form: FormRecord | null; questions: Question[]; sections: Array<{ id: string; title: string; jumpRules?: SectionJumpRule[] }> }>({ form: null, questions: [], sections: [] });
+  const loadedRef = useRef(false);
+  const draftStorageKey = draftKey(userId, formId ?? "");
+  // A local draft newer than the server copy (offered for restore after a reload).
+  const [restorable, setRestorable] = useState<Checkpoint | null>(null);
 
   // Undo history (local state only, not persisted). Lengths are mirrored into
   // state so the Undo/Redo buttons' disabled state re-renders correctly.
@@ -338,12 +375,17 @@ export default function FormEditorPage() {
   // the initial `loading` flag so it can be reused for in-place refreshes.
   async function reloadEditorData() {
     if (!formId) return;
+    // Local edits that have not reached the server are re-applied on top of the fresh copy,
+    // so a reload (e.g. after deleting a section) can never drop them.
+    const unsaved = new Map<string, Question>();
+    for (const q of pendingSaves.current.values()) unsaved.set(q.id, q);
+    for (const f of failedSaves.current.values()) unsaved.set(f.question.id, latest.current.questions.find((q) => q.id === f.question.id) ?? f.question);
     const [formData, questionsData] = await Promise.all([
       api.get<{ form: FormRecord }>(`/api/forms/${formId}`),
       api.get<{ questions: Question[] }>(`/api/forms/${formId}/questions`),
     ]);
     setForm(formData.form);
-    setQuestions(questionsData.questions);
+    setQuestions(questionsData.questions.map((q) => unsaved.get(q.id) ?? q));
     const schema = formData.form.schema;
     setSections(
       (schema.sections ?? []).map((s) => ({
@@ -411,13 +453,28 @@ export default function FormEditorPage() {
     setAccentColor(theme?.accentColor ?? "");
     setBackgroundColor(theme?.backgroundColor ?? "");
     setFontFamily(theme?.fontFamily ?? "");
+    return { form: formData.form, questions: questionsData.questions };
   }
+
+  useEffect(() => {
+    latest.current = { form, questions, sections };
+  });
 
   useEffect(() => {
     async function loadEditor() {
       if (!formId) { setError("A form ID is missing."); setLoading(false); return; }
       try {
-        await reloadEditorData();
+        const loaded = await reloadEditorData();
+        if (loaded) {
+          loadedRef.current = true;
+          const serverSections = (loaded.form.schema.sections ?? []).map((s) => ({ id: s.id, title: s.title, ...(s.jumpRules ? { jumpRules: s.jumpRules } : {}) }));
+          setRestorable(
+            findRestorable(readCheckpoints(draftStorageKey), {
+              updatedAt: loaded.form.updatedAt,
+              payload: { title: loaded.form.title, description: loaded.form.description ?? "", questions: loaded.questions, sections: serverSections },
+            }),
+          );
+        }
       } catch (err) {
         setError(err instanceof ApiRequestError ? err.message : "Unable to load editor.");
       } finally {
@@ -636,6 +693,15 @@ export default function FormEditorPage() {
   async function saveDescription(value: string): Promise<boolean> {
     if (!formId) return true;
     const trimmed = value.trim();
+    const tooLong = validateHeader({ description: trimmed })[0];
+    if (tooLong) {
+      // Never send what the API will reject; keep the text and the draft.
+      setSaveStatus("error");
+      updateSaveFailure(tooLong.message);
+      descDirty.current = true;
+      writeDraftCheckpoint("Unsaved changes");
+      return false;
+    }
     setSaveStatus("saving");
     try {
       const data = await api.patch<{ form: FormRecord }>(`/api/forms/${formId}`, {
@@ -646,10 +712,17 @@ export default function FormEditorPage() {
       setForm((current) => (current ? { ...current, updatedAt: data.form.updatedAt } : current));
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 3000);
+      if (failedSaves.current.size === 0) updateSaveFailure("");
+      writeDraftCheckpoint("Last saved");
+      if (!hasUnsaved()) clearUnsaved(draftStorageKey);
       return true;
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Unable to save description.");
-      setSaveStatus("error");
+      const message = describeSaveError(err, { subject: "The form description" });
+      setError(message);
+      updateSaveFailure(message);
+      setSaveStatus(err instanceof ApiRequestError ? "error" : "offline");
+      descDirty.current = true;
+      writeDraftCheckpoint("Unsaved changes");
       return false;
     }
   }
@@ -658,7 +731,10 @@ export default function FormEditorPage() {
     setForm((current) => (current ? { ...current, description: value } : current));
     descDirty.current = true;
     if (descTimer.current) clearTimeout(descTimer.current);
-    descTimer.current = setTimeout(() => void saveDescription(value), 800);
+    descTimer.current = setTimeout(() => {
+      descTimer.current = null;
+      void saveDescription(value);
+    }, 800);
   }
 
   function startEditingDescription() {
@@ -672,6 +748,7 @@ export default function FormEditorPage() {
     if (descTimer.current) { clearTimeout(descTimer.current); descTimer.current = null; }
     const value = form?.description ?? "";
     if (value !== descLastSaved.current) void saveDescription(value);
+    else descDirty.current = false;
     setEditingDesc(false);
   }
 
@@ -686,12 +763,18 @@ export default function FormEditorPage() {
   }
 
   const descRich = useRichTextField<HTMLTextAreaElement>(form?.description ?? "", changeDescription);
+  useAutoGrow(descRich.fieldProps.ref, form?.description ?? "");
 
   // ─── Question mutations ───────────────────────────────────────────────────
 
   function updateQuestionLocal(questionId: string, patch: Partial<Question>) {
     // Push current state to history before modifying
     pushHistory(questions);
+    // Editing a rejected question clears its error; the next flush validates it again.
+    if (failedSaves.current.delete(questionId)) {
+      setFailedMessages(new Map(Array.from(failedSaves.current, ([id, f]) => [id, f.message])));
+      if (failedSaves.current.size === 0) updateSaveFailure("");
+    }
     setQuestions((current) => {
       const updated = current.map((q) => (q.id === questionId ? { ...q, ...patch } : q));
       // Queue this question for autosave (keyed, so concurrent edits to
@@ -708,6 +791,7 @@ export default function FormEditorPage() {
   function scheduleAutosaveFlush() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
       void flushAutosaves();
     }, 1500);
   }
@@ -729,45 +813,99 @@ export default function FormEditorPage() {
     pendingSaves.current.clear();
 
     setSaveStatus("saving");
-    try {
-      // Save all queued questions; a failure re-queues them for the next flush.
-      for (const question of batch) {
-        try {
-          await api.patch(`/api/forms/${formId}/questions/${question.id}`, {
-            label: question.label,
-            type: question.type,
-            description: question.description,
-            required: question.required,
-            options: question.options,
-            settings: question.settings,
-            conditions: question.conditions,
-            // null deletes the stored key on the server (image removed).
-            imageUrl: question.imageUrl ?? null,
-            imageCaption: question.imageUrl ? (question.imageCaption || null) : null,
-            ...(question.imageUrl && question.imageAlign ? { imageAlign: question.imageAlign } : {}),
-            imageWidth: question.imageUrl ? (question.imageWidth ?? null) : null,
-          });
-        } catch (err) {
-          // Re-queue the failed question and everything not yet sent, keeping newer edits.
-          pendingSaves.current.set(question.id, question);
-          for (const rest of batch.slice(batch.indexOf(question) + 1)) {
-            if (!pendingSaves.current.has(rest.id)) pendingSaves.current.set(rest.id, rest);
-          }
-          throw err;
-        }
-      }
+    const result = await flushBatch(batch, {
+      validate: (question) => {
+        const issue = validateQuestion(question)[0];
+        return issue ? describeIssue(latest.current.questions, issue) : null;
+      },
+      describe: (err, question) => describeSaveError(err, { questions: latest.current.questions, questionId: question.id }),
+      save: async (question) => {
+        const data = await api.patch<{ form?: { updatedAt?: string } }>(`/api/forms/${formId}/questions/${question.id}`, {
+          label: question.label,
+          type: question.type,
+          description: question.description,
+          required: question.required,
+          options: question.options,
+          settings: question.settings,
+          conditions: question.conditions,
+          // null deletes the stored key on the server (image removed).
+          imageUrl: question.imageUrl ?? null,
+          imageCaption: question.imageUrl ? (question.imageCaption || null) : null,
+          ...(question.imageUrl && question.imageAlign ? { imageAlign: question.imageAlign } : {}),
+          imageWidth: question.imageUrl ? (question.imageWidth ?? null) : null,
+        });
+        const updatedAt = data?.form?.updatedAt;
+        if (updatedAt) setForm((cur) => (cur ? { ...cur, updatedAt } : cur));
+      },
+    });
+
+    // A question edited again while this flush ran is already back in pendingSaves with newer
+    // text: that newer copy wins, so only record failures for questions not re-queued.
+    const nextFailures = new Map(failedSaves.current);
+    for (const id of result.saved) nextFailures.delete(id);
+    for (const [id, f] of result.failed) {
+      if (pendingSaves.current.has(id)) continue;
+      nextFailures.set(id, f);
+    }
+    failedSaves.current = nextFailures;
+    setFailedMessages(new Map(Array.from(nextFailures, ([id, f]) => [id, f.message])));
+
+    // Network failure: keep these queued; they are sent when the connection returns.
+    for (const q of result.requeue) if (!pendingSaves.current.has(q.id)) pendingSaves.current.set(q.id, q);
+
+    if (result.requeue.length > 0) {
+      setSaveStatus("offline");
+      writeDraftCheckpoint("Unsaved changes");
+    } else if (nextFailures.size > 0) {
+      setSaveStatus("error");
+      updateSaveFailure(Array.from(nextFailures.values())[0]!.message);
+      writeDraftCheckpoint("Unsaved changes");
+    } else {
+      updateSaveFailure("");
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus((s) => s === "saved" ? "idle" : s), 3000);
-    } catch (err) {
-      if (err instanceof ApiRequestError) {
-        setSaveStatus("error");
-        setError(err.message);
-      } else {
-        setSaveStatus("offline");
-      }
+      writeDraftCheckpoint("Last saved");
+      if (!hasUnsaved()) clearUnsaved(draftStorageKey);
     }
   }
 
+  // Nothing unsaved: no queued edits, no rejected edits, no pending description save.
+  function hasUnsaved(): boolean {
+    return (
+      pendingSaves.current.size > 0 ||
+      failedSaves.current.size > 0 ||
+      saveTimer.current !== null ||
+      descTimer.current !== null ||
+      descDirty.current
+    );
+  }
+
+  // Writes the whole in-memory form to localStorage (debounced by callers; size-guarded in the lib).
+  function writeDraftCheckpoint(label: DraftLabel) {
+    if (!formId || !loadedRef.current) return;
+    const cur = latest.current;
+    writeCheckpoint(draftStorageKey, {
+      label,
+      savedAt: Date.now(),
+      serverUpdatedAt: cur.form?.updatedAt ?? null,
+      payload: { title: cur.form?.title ?? "", description: cur.form?.description ?? "", questions: cur.questions, sections: cur.sections },
+    });
+  }
+
+  // Manual retry of everything that was rejected or is still queued.
+  function retrySave() {
+    void saveNow();
+  }
+
+  // Puts rejected questions back in the queue (newest local copy), so a manual save retries them.
+  function requeueFailed() {
+    for (const f of failedSaves.current.values()) {
+      if (!pendingSaves.current.has(f.question.id)) {
+        pendingSaves.current.set(f.question.id, latest.current.questions.find((q) => q.id === f.question.id) ?? f.question);
+      }
+    }
+    failedSaves.current = new Map();
+  }
   // Offline/online toasts. Failed autosaves are re-queued, so reconnecting retries them.
   const online = useOnlineStatus(() => {
     if (pendingSaves.current.size > 0) void flushAutosaves();
@@ -780,6 +918,7 @@ export default function FormEditorPage() {
   async function saveNow(opts: { silent?: boolean } = {}): Promise<boolean> {
     if (!formId) return true;
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+    requeueFailed();
     setSavingNow(true);
     let ok = true;
     try {
@@ -793,7 +932,7 @@ export default function FormEditorPage() {
         else descDirty.current = false;
       }
       await flushAutosaves();
-      ok = ok && pendingSaves.current.size === 0 && !descDirty.current;
+      ok = ok && pendingSaves.current.size === 0 && failedSaves.current.size === 0 && !descDirty.current;
     } catch {
       ok = false;
     } finally {
@@ -803,21 +942,120 @@ export default function FormEditorPage() {
       if (!opts.silent) toast.show("Saved");
       setError("");
     } else {
-      toast.show("Could not save your changes. Check your connection and try again.", "error");
+      toast.show(
+        saveFailureRef.current
+          ? `Not saved: ${saveFailureRef.current}`
+          : "Could not save your changes. They are kept on this device. Check your connection and try again.",
+        "error",
+      );
+      const firstFailed = Array.from(failedSaves.current.values())[0];
+      if (firstFailed) revealIssue(firstFailed.question.id, validateQuestion(firstFailed.question)[0]);
     }
     return ok;
   }
 
   // Home: save first when anything is pending, then leave. A failed save asks before leaving.
   async function goHome() {
-    const pending =
-      pendingSaves.current.size > 0 || saveTimer.current !== null || descTimer.current !== null || descDirty.current || saveStatus === "saving";
+    const pending = hasUnsaved() || saveStatus === "saving";
     if (pending) {
       const ok = await saveNow({ silent: true });
-      if (!ok && !confirm("Leave without saving?")) return;
+      if (!ok && !confirm("Some changes could not be saved. They are kept on this device and offered for restore next time. Leave anyway?")) return;
     }
     navigate("/dashboard");
   }
+
+  // Scrolls to and highlights the offending question (and field), so the user sees what to fix.
+  function revealIssue(questionId: string, issue?: FieldIssue) {
+    setActiveQuestionId(questionId);
+    setPendingScrollId(questionId);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = issue ? document.getElementById(issue.elementId) : null;
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "auto" });
+        el.focus({ preventScroll: true });
+      }
+    }));
+  }
+
+  // Re-applies the saved local draft through the normal save path: nothing on the server is
+  // deleted first, and any rejection surfaces again with the friendly message.
+  function restoreDraft() {
+    const draft = restorable;
+    if (!draft) return;
+    setRestorable(null);
+    const current = latest.current;
+    const draftById = new Map(draft.payload.questions.map((q) => [q.id, q]));
+    const serverIds = new Set(current.questions.map((q) => q.id));
+    const skipped = draft.payload.questions.filter((q) => !serverIds.has(q.id)).length;
+    pushHistory(current.questions);
+    const merged = current.questions.map((q) => {
+      const d = draftById.get(q.id);
+      if (!d || questionFingerprint(d) === questionFingerprint(q)) return q;
+      const next: Question = { ...d, ...(q.sectionId ? { sectionId: q.sectionId } : {}) };
+      pendingSaves.current.set(q.id, next);
+      return next;
+    });
+    setQuestions(merged);
+    if (draft.payload.title && draft.payload.title !== current.form?.title) void saveTitle(draft.payload.title);
+    if (draft.payload.description.trim() !== (current.form?.description ?? "").trim()) changeDescription(draft.payload.description);
+    toast.show(
+      skipped > 0
+        ? `Restored your unsaved changes. ${skipped} question${skipped === 1 ? "" : "s"} no longer on the form ${skipped === 1 ? "was" : "were"} skipped.`
+        : "Restored your unsaved changes. Saving…",
+    );
+    scheduleAutosaveFlush();
+  }
+
+  function discardDraft() {
+    clearUnsaved(draftStorageKey);
+    setRestorable(null);
+  }
+
+  // Warn on tab close / reload while anything is unsaved, and save-then-navigate for in-app links.
+  const leaveRef = useRef<(path: string) => void>(() => undefined);
+  useEffect(() => {
+    leaveRef.current = (path: string) => {
+      void (async () => {
+        const ok = await saveNow({ silent: true });
+        if (ok || confirm("Some changes could not be saved. They are kept on this device and offered for restore next time. Leave anyway?")) navigate(path);
+      })();
+    };
+  });
+  useEffect(() => {
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (!hasUnsaved()) return;
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    function onClick(e: MouseEvent) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const anchor = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+      if (!hasUnsaved()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      leaveRef.current(`${url.pathname}${url.search}${url.hash}`);
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onClick, true);
+    };
+    // hasUnsaved only reads refs, so the first closure stays correct.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Local checkpoint of unsaved work, debounced. Skipped while everything is saved.
+  useEffect(() => {
+    if (!loadedRef.current || !hasUnsaved()) return;
+    const timer = setTimeout(() => writeDraftCheckpoint("Unsaved changes"), 600);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questions, sections, form?.title, form?.description]);
 
   async function saveTitle(newTitle: string) {
     if (!formId || !newTitle.trim()) return;
@@ -828,8 +1066,11 @@ export default function FormEditorPage() {
       setSaveStatus("saved");
       setTimeout(() => setSaveStatus((s) => s === "saved" ? "idle" : s), 3000);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "Unable to save title.");
+      const message = describeSaveError(err, { subject: "The form title" });
+      setError(message);
+      updateSaveFailure(message);
       setSaveStatus("error");
+      writeDraftCheckpoint("Unsaved changes");
     }
     setEditingTitle(false);
   }
@@ -1529,7 +1770,7 @@ export default function FormEditorPage() {
                 {form.title}
               </button>
             )}
-            <SaveStatusBadge status={saveStatus} />
+            <SaveStatusBadge status={saveStatus} reason={saveFailure} onRetry={retrySave} />
             {!online || saveStatus === "offline" ? <span className="editor-offline-dot" role="img" aria-label="Offline" title="Offline" /> : null}
           </div>
 
@@ -1660,6 +1901,17 @@ export default function FormEditorPage() {
         </Modal>
       ) : null}
       {error ? <p className="submit-error" role="alert">{error}</p> : null}
+      {restorable ? (
+        <div className="editor-draft-banner" role="status" data-testid="draft-banner">
+          <span>
+            You have unsaved changes from {new Date(restorable.savedAt).toLocaleString()} that never reached the server.
+          </span>
+          <span className="editor-draft-banner-actions">
+            <button type="button" className="primary-button compact" onClick={restoreDraft}>Restore my unsaved changes</button>
+            <button type="button" className="secondary-button compact" onClick={discardDraft}>Discard</button>
+          </span>
+        </div>
+      ) : null}
       {planLimitDialog}
 
       {/* ── Workspace Tabs ── */}
@@ -1805,11 +2057,11 @@ export default function FormEditorPage() {
           <h2 className="editor-form-header-title">{form.title}</h2>
           {editingDesc ? (
             <textarea
-              className="editor-form-header-desc-input"
+              className={`editor-form-header-desc-input editor-autogrow${(form.description ?? "").length > FORM_DESCRIPTION_MAX ? " is-over-limit" : ""}`}
               aria-label="Form description"
+              aria-invalid={(form.description ?? "").length > FORM_DESCRIPTION_MAX ? true : undefined}
               placeholder="Add a description"
               rows={2}
-              maxLength={2000}
               value={form.description ?? ""}
               onChange={(e) => changeDescription(e.target.value)}
               {...descRich.fieldProps}
@@ -1834,9 +2086,10 @@ export default function FormEditorPage() {
               title="Click to edit description"
               aria-label={form.description ? "Edit form description" : "Add a description"}
             >
-              {form.description ? <RichText text={form.description} /> : "No description"}
+              {form.description ? <span className="rich-text-pre"><RichText text={form.description} /></span> : "No description"}
             </div>
           )}
+          {editingDesc ? <LimitCounter noun="Description" length={(form.description ?? "").length} limit={FORM_DESCRIPTION_MAX} /> : null}
           {editingDesc ? <RichTextToolbar field={descRich.toolbar} value={form.description ?? ""} /> : null}
           <div className="editor-form-header-meta">
             <span className={`status-pill status-${form.status.toLowerCase()}`}>
@@ -1977,6 +2230,7 @@ export default function FormEditorPage() {
                           onAddImage={() => pickImageFor(question.id)}
                           imageUploadPercent={imageUpload?.id === question.id ? imageUpload.percent : null}
                           imageError={imageError?.id === question.id ? imageError.message : ""}
+                          saveFailure={failedMessages.get(question.id) ?? ""}
                         />
                       ))}
 
@@ -2412,6 +2666,7 @@ function QuestionCard({
   onAddImage,
   imageUploadPercent = null,
   imageError = "",
+  saveFailure = "",
 }: {
   question: Question;
   index: number;
@@ -2446,6 +2701,8 @@ function QuestionCard({
   /** Upload progress (0-100) while this card's image uploads, else null. */
   imageUploadPercent?: number | null;
   imageError?: string;
+  /** Why the last save of this question failed ("" when it did not). */
+  saveFailure?: string;
 }) {
   const isChoice = CHOICE_TYPES.has(question.type);
   const isRating = RATING_TYPES.has(question.type);
@@ -2453,9 +2710,16 @@ function QuestionCard({
   const hasTokens = question.label.match(PIPING_TOKEN_RE) !== null;
   // Rich text (bold/italic/underline/link) for titles and descriptions; image blocks have none.
   const richLabel = question.type !== "IMAGE_BLOCK";
-  const labelField = useRichTextField<HTMLInputElement>(question.label, (label) => onChange(question.id, { label }));
-  const descField = useRichTextField<HTMLInputElement>(question.description ?? "", (v) => onChange(question.id, { description: v || null }));
+  const labelField = useRichTextField<HTMLTextAreaElement>(question.label, (label) => onChange(question.id, { label }));
+  const descField = useRichTextField<HTMLTextAreaElement>(question.description ?? "", (v) => onChange(question.id, { description: v || null }));
   const blockField = useRichTextField<HTMLTextAreaElement>(question.description ?? "", (v) => onChange(question.id, { description: v || null }));
+  // Grow with the text (no inner scrolling until ~60vh), so editing and the rendered view match.
+  useAutoGrow(labelField.fieldProps.ref, question.label, { minRows: 1 });
+  useAutoGrow(descField.fieldProps.ref, question.description ?? "", { minRows: 1 });
+  useAutoGrow(blockField.fieldProps.ref, question.description ?? "");
+  const issues = validateQuestion(question);
+  const issueFor = (field: FieldIssue["field"], index?: number) =>
+    issues.find((i) => i.field === field && i.index === index && i.kind === "too_long");
 
   // Rows that stay hidden until asked for (or already in use).
   const [showDesc, setShowDesc] = useState(Boolean(question.description));
@@ -2637,17 +2901,24 @@ function QuestionCard({
           <>
             {/* Title row: title + image + type */}
             <div className="editor-question-top">
-              <input
+              <textarea
                 id={`editor-label-${question.id}`}
-                className="editor-question-title"
-                type="text"
+                className={`editor-question-title editor-autogrow${issueFor("label") ? " is-over-limit" : ""}`}
+                rows={1}
                 aria-label={answerable ? "Question title" : "Title"}
+                aria-invalid={issueFor("label") ? true : undefined}
+                aria-describedby={issueFor("label") ? `editor-label-count-${question.id}` : undefined}
                 placeholder={answerable ? "Untitled Question" : question.type === "IMAGE_BLOCK" ? "Image" : "Untitled title"}
                 value={question.label}
-                onChange={(e) => onChange(question.id, { label: e.target.value })}
+                // A title is one line: Enter does not add a line break and pasted breaks become spaces.
+                onChange={(e) => onChange(question.id, { label: e.target.value.replace(/\r?\n/g, " ") })}
                 onClick={(e) => e.stopPropagation()}
                 autoFocus
-                {...(richLabel ? labelField.fieldProps : {})}
+                {...(richLabel ? labelField.fieldProps : { ref: labelField.fieldProps.ref })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.preventDefault();
+                  if (richLabel) labelField.fieldProps.onKeyDown(e);
+                }}
               />
               {onAddImage && answerable ? (
                 <button
@@ -2672,13 +2943,19 @@ function QuestionCard({
               )}
             </div>
 
+            <LimitCounter id={`editor-label-count-${question.id}`} noun={answerable ? "Question text" : "Title"} length={question.label.length} limit={QUESTION_LABEL_MAX} />
+            {saveFailure ? (
+              <p className="limit-save-failure" role="alert" data-testid="question-save-failure">Not saved: {saveFailure}</p>
+            ) : null}
             {richLabel ? <RichTextToolbar field={labelField.toolbar} value={question.label} /> : null}
             {/* Title-and-description block: body text */}
             {question.type === "TEXT_BLOCK" ? (
               <textarea
-                className="editor-question-desc"
+                id={`editor-description-${question.id}`}
+                className={`editor-question-desc editor-autogrow${issueFor("description") ? " is-over-limit" : ""}`}
                 aria-label="Description"
-                rows={3}
+                aria-invalid={issueFor("description") ? true : undefined}
+                rows={2}
                 {...blockField.fieldProps}
                 placeholder="Description (optional)"
                 value={question.description ?? ""}
@@ -2687,15 +2964,17 @@ function QuestionCard({
               />
             ) : null}
 
+            {question.type === "TEXT_BLOCK" ? <LimitCounter noun="Description" length={(question.description ?? "").length} limit={TEXT_BLOCK_DESCRIPTION_MAX} /> : null}
             {question.type === "TEXT_BLOCK" ? <RichTextToolbar field={blockField.toolbar} value={question.description ?? ""} /> : null}
             {/* Description */}
             {answerable && showDesc ? (
-              <input
-                id={`editor-desc-${question.id}`}
+              <textarea
+                id={`editor-description-${question.id}`}
                 {...descField.fieldProps}
-                className="editor-question-desc"
-                type="text"
+                className={`editor-question-desc editor-autogrow${issueFor("description") ? " is-over-limit" : ""}`}
+                rows={1}
                 aria-label="Description"
+                aria-invalid={issueFor("description") ? true : undefined}
                 value={question.description ?? ""}
                 onChange={(e) => onChange(question.id, { description: e.target.value || null })}
                 placeholder="Description (optional)"
@@ -2703,6 +2982,7 @@ function QuestionCard({
               />
             ) : null}
 
+            {answerable && showDesc ? <LimitCounter noun="Description" length={(question.description ?? "").length} limit={QUESTION_DESCRIPTION_MAX} /> : null}
             {answerable && showDesc ? <RichTextToolbar field={descField.toolbar} value={question.description ?? ""} /> : null}
             {/* Inline image (questions) or the image itself (image blocks) */}
             {question.type !== "TEXT_BLOCK" && onAddImage ? (
@@ -2774,6 +3054,7 @@ function QuestionCard({
               <ChoiceOptionsEditor
                 type={question.type}
                 options={question.options ?? []}
+                questionId={question.id}
                 allowsOther={allowsOther}
                 otherOn={otherOn}
                 shuffleOn={shuffleOn}
@@ -3341,8 +3622,16 @@ function SettingsGroup({
 
 // ─── Save Status Badge ────────────────────────────────────────────────────────
 
-function SaveStatusBadge({ status }: { status: string }) {
+function SaveStatusBadge({ status, reason = "", onRetry }: { status: string; reason?: string; onRetry?: () => void }) {
   if (status === "idle" || status === "offline") return null;
+  if (status === "error") {
+    return (
+      <span className="editor-save-failed" role="alert">
+        <span className="editor-save-failed-text">{reason ? `Not saved: ${reason}` : "Not saved"}</span>
+        {onRetry ? <button type="button" className="editor-save-retry" onClick={onRetry}>Retry</button> : null}
+      </span>
+    );
+  }
 
   const config: Record<string, { text: string; color: string; bg: string }> = {
     saving: { text: "Saving…", color: "var(--color-text-subtle)", bg: "var(--color-surface-sunken)" },

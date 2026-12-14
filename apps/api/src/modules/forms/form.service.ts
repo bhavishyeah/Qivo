@@ -602,6 +602,18 @@ async function getMembership(
   });
 }
 
+/**
+ * Locks the form row (SELECT ... FOR UPDATE) inside a transaction and returns the fresh row,
+ * so concurrent read-modify-write edits of the schema JSON serialize instead of losing updates.
+ * Callers check edit access first (getEditableForm); this only re-reads under the lock.
+ */
+async function lockFormRow(tx: Prisma.TransactionClient, formId: string) {
+  await tx.$queryRaw`SELECT id FROM "Form" WHERE id = ${formId} FOR UPDATE`;
+  const row = await tx.form.findFirst({ where: { id: formId, deletedAt: null } });
+  if (!row) throw formNotFoundError("Form not found or not editable.");
+  return row;
+}
+
 export async function getEditableForm(
   formId: string,
   userId: string,
@@ -1096,13 +1108,17 @@ export async function updateFormSettings(
     !schema.settings.scheduledPublishAt;
 
   if (!schedulesNow) {
-    return prisma.form.update({
-      where: {
-        id: formId,
-      },
-      data: {
-        schema: toPrismaJson(buildUpdatedSchema(schema)),
-      },
+    // Rebuild from a locked, fresh read so a question edit saved meanwhile is not overwritten.
+    return prisma.$transaction(async (tx) => {
+      const fresh = await lockFormRow(tx, formId);
+      return tx.form.update({
+        where: {
+          id: formId,
+        },
+        data: {
+          schema: toPrismaJson(buildUpdatedSchema(getFormSchema(fresh.schema))),
+        },
+      });
     });
   }
 
@@ -1229,10 +1245,9 @@ export async function createQuestion(
     imageCaption?: string | undefined;
   },
 ) {
-  const form = await getEditableForm(
-    formId,
-    userId,
-  );
+  await getEditableForm(formId, userId);
+  return prisma.$transaction(async (tx) => {
+  const form = await lockFormRow(tx, formId);
 
   const schema = getFormSchema(form.schema);
 
@@ -1285,7 +1300,7 @@ export async function createQuestion(
 
   targetSection.questions.push(question);
 
-  const updatedForm = await prisma.form.update({
+  const updatedForm = await tx.form.update({
     where: {
       id: formId,
     },
@@ -1298,6 +1313,7 @@ export async function createQuestion(
     form: updatedForm,
     question,
   };
+  });
 }
 
 export async function createSection(
@@ -1305,7 +1321,9 @@ export async function createSection(
   userId: string,
   input: { title?: string | undefined; afterQuestionId?: string | undefined },
 ) {
-  const form = await getEditableForm(formId, userId);
+  await getEditableForm(formId, userId);
+  return prisma.$transaction(async (tx) => {
+  const form = await lockFormRow(tx, formId);
   const schema = getFormSchema(form.schema);
 
   const section = {
@@ -1332,12 +1350,13 @@ export async function createSection(
     schema.sections.push(section);
   }
 
-  const updatedForm = await prisma.form.update({
+  const updatedForm = await tx.form.update({
     where: { id: formId },
     data: { schema: toPrismaJson(schema) },
   });
 
   return { form: updatedForm, section };
+  });
 }
 
 export async function updateSection(
@@ -1346,7 +1365,9 @@ export async function updateSection(
   userId: string,
   input: { title: string; jumpRules?: SectionJumpRule[] },
 ) {
-  const form = await getEditableForm(formId, userId);
+  await getEditableForm(formId, userId);
+  return prisma.$transaction(async (tx) => {
+  const form = await lockFormRow(tx, formId);
   const schema = getFormSchema(form.schema);
 
   const section = schema.sections.find((s) => s.id === sectionId);
@@ -1367,9 +1388,10 @@ export async function updateSection(
     }
   }
 
-  return prisma.form.update({
+  return tx.form.update({
     where: { id: formId },
     data: { schema: toPrismaJson(schema) },
+  });
   });
 }
 
@@ -1378,7 +1400,9 @@ export async function deleteSection(
   sectionId: string,
   userId: string,
 ) {
-  const form = await getEditableForm(formId, userId);
+  await getEditableForm(formId, userId);
+  return prisma.$transaction(async (tx) => {
+  const form = await lockFormRow(tx, formId);
   const schema = getFormSchema(form.schema);
 
   if (schema.sections.length <= 1) {
@@ -1402,9 +1426,10 @@ export async function deleteSection(
     fallback.questions.push(...removed.questions);
   }
 
-  return prisma.form.update({
+  return tx.form.update({
     where: { id: formId },
     data: { schema: toPrismaJson(schema) },
+  });
   });
 }
 
@@ -1483,10 +1508,9 @@ export async function updateQuestion(
     imageCaption?: string | null | undefined;
   },
 ) {
-  const form = await getEditableForm(
-    formId,
-    userId,
-  );
+  await getEditableForm(formId, userId);
+  return prisma.$transaction(async (tx) => {
+  const form = await lockFormRow(tx, formId);
 
   const schema = getFormSchema(form.schema);
 
@@ -1553,7 +1577,7 @@ export async function updateQuestion(
     throw questionNotFoundError();
   }
 
-  const updatedForm = await prisma.form.update({
+  const updatedForm = await tx.form.update({
     where: {
       id: formId,
     },
@@ -1572,6 +1596,7 @@ export async function updateQuestion(
     form: updatedForm,
     question: updatedQuestion,
   };
+  });
 }
 
 export async function deleteQuestion(
@@ -1579,10 +1604,9 @@ export async function deleteQuestion(
   questionId: string,
   userId: string,
 ) {
-  const form = await getEditableForm(
-    formId,
-    userId,
-  );
+  await getEditableForm(formId, userId);
+  return prisma.$transaction(async (tx) => {
+  const form = await lockFormRow(tx, formId);
 
   const schema = getFormSchema(form.schema);
 
@@ -1608,13 +1632,14 @@ export async function deleteQuestion(
     throw questionNotFoundError();
   }
 
-  return prisma.form.update({
+  return tx.form.update({
     where: {
       id: formId,
     },
     data: {
       schema: toPrismaJson(schema),
     },
+  });
   });
 }
 
@@ -1623,10 +1648,9 @@ export async function reorderQuestions(
   userId: string,
   questionIds: string[],
 ) {
-  const form = await getEditableForm(
-    formId,
-    userId,
-  );
+  await getEditableForm(formId, userId);
+  return prisma.$transaction(async (tx) => {
+  const form = await lockFormRow(tx, formId);
 
   const schema = getFormSchema(form.schema);
 
@@ -1662,13 +1686,14 @@ export async function reorderQuestions(
     );
   }
 
-  return prisma.form.update({
+  return tx.form.update({
     where: {
       id: formId,
     },
     data: {
       schema: toPrismaJson(schema),
     },
+  });
   });
 }
 

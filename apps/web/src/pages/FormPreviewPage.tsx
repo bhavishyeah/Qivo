@@ -32,16 +32,19 @@ import { answerableQuestions } from "../lib/questionKinds";
 import ManualUpiPayment from "../components/ManualUpiPayment";
 import { toPublicManualUpi } from "../lib/manualUpi";
 import type { AnswerValue, FormRecord, Question } from "../types";
+import { draftKey, hasNewerUnsavedDraft } from "../lib/editorDraft";
 
 /**
  * Preview page — shows exactly what the respondent will see,
  * without actually submitting any data.
  */
-export default function FormPreviewPage() {
+export default function FormPreviewPage({ userId = "" }: { userId?: string } = {}) {
   useForceLightScheme();
   const { formId } = useParams<{ formId: string }>();
 
   const [form, setForm] = useState<FormRecord | null>(null);
+  // The preview renders the server copy (last saved). Local edits that never reached it are only noted.
+  const unsavedLocally = form && formId ? hasNewerUnsavedDraft(draftKey(userId, formId), form.updatedAt) : false;
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -282,6 +285,11 @@ export default function FormPreviewPage() {
           </div>
         ) : null}
 
+        {unsavedLocally ? (
+          <p className="preview-unsaved-note" role="status" data-testid="preview-unsaved-note">
+            Preview shows your last saved version. You have unsaved changes.
+          </p>
+        ) : null}
         {/* Header */}
         <header className="public-form-header">
           <h1 className="public-form-title">{form.title}</h1>

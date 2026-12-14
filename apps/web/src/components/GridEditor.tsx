@@ -1,4 +1,5 @@
 import type { Question, QuestionOption } from "../types";
+import { GRID_LABEL_MAX } from "../lib/limits";
 
 function nextValue(prefix: string, list: QuestionOption[]): string {
   let n = list.length + 1;
@@ -30,7 +31,7 @@ function OptionList({
             className="editor-option-input"
             aria-label={`${noun} ${idx + 1}`}
             value={item.label}
-            maxLength={200}
+            maxLength={GRID_LABEL_MAX}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) =>
               onChange(items.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
