@@ -1,9 +1,22 @@
 import { useRef } from "react";
 import { Link } from "react-router-dom";
+import LandingFooter from "../components/LandingFooter";
 import Logo from "../components/Logo";
+import CoinPlayground from "./landing/CoinPlayground";
 import HeroStage from "./landing/HeroStage";
 import LandingDemo from "./landing/LandingDemo";
-import { useHeroIntro, useHeroScroll, useMagnetic, useMarquee, useScrollReveals, useScrollScenery } from "./landing/motion";
+import {
+  useCardPops,
+  useFooterReveal,
+  useHeroIntro,
+  useHeroScroll,
+  useMagnetic,
+  useMarquee,
+  usePopWords,
+  useScrollReveals,
+  useScrollScenery,
+} from "./landing/motion";
+import RippleGrid from "./landing/RippleGrid";
 import StorySection from "./landing/StorySection";
 import ThemeToggle from "./landing/ThemeToggle";
 import "../styles/landing.css";
@@ -70,6 +83,9 @@ export default function LandingPage() {
   useScrollReveals(rootRef);
   useMarquee(rootRef);
   useScrollScenery(rootRef);
+  useCardPops(rootRef);
+  usePopWords(rootRef);
+  useFooterReveal(rootRef);
   useHeroIntro(heroRef);
   useMagnetic(rootRef);
 
@@ -79,6 +95,7 @@ export default function LandingPage() {
         Skip to content
       </a>
 
+      <div className="l-page">
       <header className="l-hero" ref={heroRef}>
         <div className="l-wrap">
           <nav className="l-nav" aria-label="Primary">
@@ -192,11 +209,14 @@ export default function LandingPage() {
                 Everything on the form, and <span className="l-script">what happens after.</span>
               </h2>
             </div>
-            <ul className="l-list">
-              {FEATURES.map(([term, line]) => (
-                <li key={term} className="l-list-item reveal">
-                  <p className="l-list-term">{term}</p>
-                  <p className="l-list-line">{line}</p>
+            <ul className="l-cards">
+              {FEATURES.map(([term, line], i) => (
+                <li key={term} className={`l-card l-card-${i % 6}`}>
+                  <div className="l-card-inner">
+                    <span className="l-card-num">{String(i + 1).padStart(2, "0")}</span>
+                    <p className="l-card-term">{term}</p>
+                    <p className="l-card-line">{line}</p>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -205,18 +225,24 @@ export default function LandingPage() {
 
         <section className="l-india" id="india" aria-labelledby="india-h">
           <div className="l-wrap l-india-grid">
-            <p className="l-rupee" aria-hidden="true">
-              {"\u20B9"}
-            </p>
+            <div className="l-india-aside">
+              <p className="l-rupee" aria-hidden="true">
+                {"\u20B9"}
+              </p>
+              <CoinPlayground />
+            </div>
             <div className="l-india-body">
               <h2 id="india-h" className="l-h2 reveal">
                 Made for how Indian colleges <span className="l-script">run events.</span>
               </h2>
-              <ul className="l-list l-list-on-dark">
-                {INDIA.map(([term, line]) => (
-                  <li key={term} className="l-list-item reveal">
-                    <p className="l-list-term">{term}</p>
-                    <p className="l-list-line">{line}</p>
+              <ul className="l-cards l-cards-dark">
+                {INDIA.map(([term, line], i) => (
+                  <li key={term} className={`l-card l-card-d${i % 4}`}>
+                    <div className="l-card-inner">
+                      <span className="l-card-num">{String(i + 1).padStart(2, "0")}</span>
+                      <p className="l-card-term">{term}</p>
+                      <p className="l-card-line">{line}</p>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -226,54 +252,35 @@ export default function LandingPage() {
         </section>
 
         <section className="l-close" aria-labelledby="close-h">
-          <div className="l-wrap">
-            <h2 id="close-h" className="l-h2 l-close-h reveal">
-              Build your first form <span className="l-script">today.</span>
-            </h2>
-            <p className="l-lede reveal">
-              Set up a registration form, share the link, and watch the responses come in.
-            </p>
-            <div className="l-actions reveal">
-              <Link to="/signup" className="l-btn l-btn-inverse l-btn-lg" data-magnetic>
-                Get started
-              </Link>
-              <Link to="/login" className="l-btn l-btn-outline-inverse l-btn-lg" data-magnetic>
-                Log in
-              </Link>
+          <div className="l-wrap l-close-grid">
+            <div className="l-close-copy">
+              <h2 id="close-h" className="l-h2 l-close-h">
+                <span className="l-pop">Build</span> <span className="l-pop">your</span>{" "}
+                <span className="l-pop">first</span> <span className="l-pop">form</span>{" "}
+                <span className="l-pop l-script">today.</span>
+              </h2>
+              <p className="l-lede l-pop">
+                Set up a registration form, share the link, and watch the responses come in.
+              </p>
+              <div className="l-actions l-pop">
+                <Link to="/signup" className="l-btn l-btn-inverse l-btn-lg" data-magnetic>
+                  Get started
+                </Link>
+                <Link to="/login" className="l-btn l-btn-outline-inverse l-btn-lg" data-magnetic>
+                  Log in
+                </Link>
+              </div>
+            </div>
+            <div className="l-close-art">
+              <RippleGrid />
             </div>
           </div>
           <Strip className="l-strip-lg" />
         </section>
       </main>
+      </div>
 
-      <footer className="l-footer">
-        <div className="l-wrap l-footer-row">
-          <Logo to="/" size="sm" />
-          <p className="l-mono-note">Forms for colleges, clubs and events in India.</p>
-          <ul className="l-footer-links">
-            <li>
-              <Link to="/login">Log in</Link>
-            </li>
-            <li>
-              <Link to="/signup">Get started</Link>
-            </li>
-            <li>
-              <Link to="/forgot-password">Reset password</Link>
-            </li>
-            <li>
-              <Link to="/privacy">Privacy</Link>
-            </li>
-            <li>
-              <Link to="/terms">Terms</Link>
-            </li>
-            <li>
-              <Link to="/plans">Plans</Link>
-            </li>
-          </ul>
-          <p className="l-mono-note">&copy; {new Date().getFullYear()} Qivo</p>
-        </div>
-      </footer>
+      <LandingFooter />
     </div>
   );
 }
-

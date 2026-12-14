@@ -1,0 +1,91 @@
+/* Landing-style buttons. Shared by the landing, plans and footer. */
+
+.l-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 1.6rem;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  font: 600 1rem/1 var(--lp-font-sans);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.l-btn-lg {
+  min-height: 56px;
+  padding: 0 2.1rem;
+  font-size: 1.0625rem;
+}
+
+.l-btn-sm {
+  min-height: 40px;
+  padding: 0 1.2rem;
+  font-size: 0.9375rem;
+}
+
+.l-btn-solid {
+  background: var(--lp-ink);
+  color: var(--lp-bg);
+}
+
+.l-btn-solid:hover,
+.l-btn-accent:hover {
+  background: var(--lp-wine);
+  color: var(--lp-milk);
+}
+
+.l-btn-accent {
+  background: var(--lp-cherry);
+  color: var(--lp-milk);
+}
+
+.l-btn-outline {
+  border-color: var(--lp-ink);
+  color: var(--lp-ink);
+}
+
+.l-btn-outline:hover {
+  background: var(--lp-ink);
+  color: var(--lp-bg);
+}
+
+.l-btn-inverse {
+  background: var(--lp-milk);
+  color: var(--lp-cherry);
+}
+
+.l-btn-inverse:hover {
+  background: var(--lp-leaf);
+  color: var(--lp-forest);
+}
+
+.l-btn-outline-inverse {
+  border-color: var(--lp-milk);
+  color: var(--lp-milk);
+}
+
+.l-btn-outline-inverse:hover {
+  background: var(--lp-milk);
+  color: var(--lp-cherry);
+}
+
+
+
+.l-btn-leaf {
+  background: #e0ffc2;
+  color: #064734;
+}
+
+.l-btn-leaf:hover {
+  background: #fff3e6;
+  color: #381932;
+}
+
+

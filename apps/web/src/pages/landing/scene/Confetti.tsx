@@ -1,9 +1,9 @@
 import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { Color, Object3D, type InstancedMesh } from "three";
-import { PALETTE as C } from "./palette";
+import { PALETTE as C, SOFT } from "./palette";
 
-const COLORS = [C.cherry, C.forest, C.leaf, C.midnight, C.wine, C.sand, C.plum];
+const COLORS = [SOFT.cherry, SOFT.forest, C.leaf, SOFT.midnight, SOFT.wine, C.sand, SOFT.plum];
 
 function mulberry32(seed: number): () => number {
   let a = seed;
@@ -77,4 +77,5 @@ export default function Confetti({ count, burst, onlyOnBurst = false, reduced }:
     </instancedMesh>
   );
 }
+
 

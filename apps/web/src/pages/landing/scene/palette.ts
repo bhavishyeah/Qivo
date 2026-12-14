@@ -11,3 +11,12 @@ export const PALETTE = {
   wine: "#7F011F",
   sand: "#F5EBD0",
 } as const;
+
+/** Lighter versions of the dark brand colours, used for the 3D objects so the scene reads bright. */
+export const SOFT = {
+  forest: "#3f9e7c",
+  plum: "#9a6a92",
+  cherry: "#d2447f",
+  midnight: "#6f7bc4",
+  wine: "#d9566f",
+} as const;

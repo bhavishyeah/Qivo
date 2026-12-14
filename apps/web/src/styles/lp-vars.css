@@ -2,7 +2,8 @@
    Pairs: Plum/Milk, Forest/Leaf, Cherry/Alabaster, Midnight Indigo/Vanilla, Wine Red/Light Sand. */
 
 .l-root,
-.auth-layout {
+.auth-layout,
+.plans-root {
   --lp-plum: #381932;
   --lp-milk: #fff3e6;
   --lp-forest: #064734;
@@ -31,7 +32,8 @@
 }
 
 [data-color-scheme="dark"] .l-root,
-[data-color-scheme="dark"] .auth-layout {
+[data-color-scheme="dark"] .auth-layout,
+[data-color-scheme="dark"] .plans-root {
   --lp-bg: #2a1226;
   --lp-bg-alt: #1f2038;
   --lp-bg-soft: #381932;
@@ -42,3 +44,4 @@
   --lp-disc: var(--lp-forest);
   --lp-focus: var(--lp-leaf);
 }
+

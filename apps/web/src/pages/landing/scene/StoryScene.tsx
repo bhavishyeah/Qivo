@@ -82,12 +82,13 @@ export default function StoryScene({ progress }: { progress: RefObject<number> }
         camera={{ position: [0, 0, 6.8], fov: 35 }}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
       >
-        <ambientLight intensity={1.15} />
-        <directionalLight position={[3, 4, 5]} intensity={2.2} />
+        <ambientLight intensity={1.5} />
+        <directionalLight position={[3, 4, 5]} intensity={2.4} />
         <directionalLight position={[-4, -2, 2]} intensity={0.6} />
         <StoryRig progress={progress} reduced={reduced} compact={compact} />
       </Canvas>
     </div>
   );
 }
+
 

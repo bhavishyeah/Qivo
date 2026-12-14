@@ -5,6 +5,7 @@ import "./App.css";
 import "./styles/shell.css";
 import "./styles/editor.css";
 import "./styles/lp-vars.css";
+import "./styles/lp-buttons.css";
 import "./styles/auth.css";
 import "./styles/pages.css";
 import "./styles/select.css";
@@ -147,4 +148,5 @@ function App() {
 }
 
 export default App;
+
 

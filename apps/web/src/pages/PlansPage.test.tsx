@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
 // ── Mocks (hoisted so they're available before module imports) ──
 const entitlementsMock = vi.hoisted(() => vi.fn());
@@ -54,7 +55,11 @@ const passEntitlements = {
 };
 
 function renderPage() {
-  render(<PlansPage />);
+  render(
+    <MemoryRouter>
+      <PlansPage />
+    </MemoryRouter>,
+  );
 }
 
 afterEach(cleanup);
@@ -137,3 +142,4 @@ describe("PlansPage", () => {
     });
   });
 });
+

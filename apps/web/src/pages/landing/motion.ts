@@ -183,3 +183,130 @@ export function useScrollScenery(rootRef: RefObject<HTMLElement | null>): void {
     return () => ctx.revert();
   }, [rootRef]);
 }
+
+/**
+ * Cards fly in one by one, scrubbed with the scroll: they tumble up from below with a tilt and settle with a
+ * wobble (back-out ease). Hovering a card makes it wiggle (anime.js on the inner element, so it does not fight gsap).
+ */
+export function useCardPops(rootRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || prefersReducedMotion()) return;
+    const ctx = gsap.context(() => {
+      gsap.utils.toArray<HTMLElement>(".l-card").forEach((card, i) => {
+        const dir = i % 2 === 0 ? -1 : 1;
+        gsap.fromTo(
+          card,
+          {
+            opacity: 0,
+            y: 110,
+            rotateX: -45,
+            rotateY: dir * 18,
+            rotateZ: dir * 6,
+            scale: 0.85,
+            transformPerspective: 900,
+            transformOrigin: "50% 100%",
+          },
+          {
+            opacity: 1,
+            y: 0,
+            rotateX: 0,
+            rotateY: 0,
+            rotateZ: 0,
+            scale: 1,
+            ease: "back.out(1.7)",
+            scrollTrigger: { trigger: card, start: "top 100%", end: "top 78%", scrub: 0.6 },
+          },
+        );
+      });
+    }, root);
+
+    const inners = Array.from(root.querySelectorAll<HTMLElement>(".l-card-inner"));
+    const cleanups = inners.map((inner) => {
+      const onEnter = (event: PointerEvent) => {
+        if (event.pointerType !== "mouse") return;
+        animate(inner, {
+          rotate: [0, -3, 2.5, -1.5, 0],
+          scale: [1, 1.05, 1.03, 1.045, 1.03],
+          duration: 700,
+          ease: "outQuad",
+        });
+      };
+      const onLeave = () => {
+        animate(inner, { rotate: 0, scale: 1, duration: 500, ease: "outElastic(1, .6)" });
+      };
+      inner.addEventListener("pointerenter", onEnter);
+      inner.addEventListener("pointerleave", onLeave);
+      return () => {
+        inner.removeEventListener("pointerenter", onEnter);
+        inner.removeEventListener("pointerleave", onLeave);
+      };
+    });
+    return () => {
+      cleanups.forEach((fn) => fn());
+      ctx.revert();
+    };
+  }, [rootRef]);
+}
+
+/** The closing heading, text and buttons pop in one by one with an elastic bounce. */
+export function usePopWords(rootRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || prefersReducedMotion()) return;
+    const ctx = gsap.context(() => {
+      const items = gsap.utils.toArray<HTMLElement>(".l-pop");
+      if (items.length === 0) return;
+      gsap.fromTo(
+        items,
+        { y: 90, rotate: (i: number) => (i % 2 === 0 ? -9 : 9), scale: 0.6, opacity: 0, transformOrigin: "50% 100%" },
+        {
+          y: 0,
+          rotate: 0,
+          scale: 1,
+          opacity: 1,
+          duration: 1.2,
+          ease: "elastic.out(1, 0.55)",
+          stagger: 0.11,
+          scrollTrigger: { trigger: ".l-close", start: "top 55%", once: true },
+        },
+      );
+    }, root);
+    return () => ctx.revert();
+  }, [rootRef]);
+}
+
+/**
+ * Footer curtain: the footer is pinned behind the page (CSS) and is uncovered as the last section scrolls away.
+ * The giant wordmark rises letter by letter out of a blur.
+ */
+export function useFooterReveal(rootRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const root = rootRef.current;
+    const footer = root?.querySelector<HTMLElement>(".l-footer");
+    if (!root || !footer) return;
+    root.dataset.footerFx = "on";
+    ScrollTrigger.refresh();
+    const ctx = gsap.context(() => {
+      if (prefersReducedMotion()) return;
+      gsap.fromTo(
+        ".l-footer-letter",
+        { yPercent: 115, opacity: 0, filter: "blur(16px)" },
+        {
+          yPercent: 0,
+          opacity: 1,
+          filter: "blur(0px)",
+          duration: 1.3,
+          ease: "power4.out",
+          stagger: 0.1,
+          scrollTrigger: { trigger: ".l-close", start: "bottom 60%", toggleActions: "play none none reverse" },
+        },
+      );
+    }, root);
+    return () => {
+      ctx.revert();
+      delete root.dataset.footerFx;
+    };
+  }, [rootRef]);
+}
+

@@ -1,4 +1,4 @@
-import { PALETTE as C } from "./palette";
+import { PALETTE as C, SOFT } from "./palette";
 
 export type CardKind = "name" | "year" | "upi" | "rating" | "seats";
 
@@ -13,3 +13,13 @@ export const CARD_ACCENT: Record<CardKind, string> = {
   rating: C.wine,
   seats: C.plum,
 };
+
+/** Lighter edge colour of each 3D card body (CARD_ACCENT stays dark for the printed text). */
+export const CARD_EDGE: Record<CardKind, string> = {
+  name: SOFT.cherry,
+  year: SOFT.midnight,
+  upi: SOFT.forest,
+  rating: SOFT.wine,
+  seats: SOFT.plum,
+};
+
