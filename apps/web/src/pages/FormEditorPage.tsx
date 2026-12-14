@@ -49,6 +49,7 @@ import { useRichTextField } from "../lib/useRichTextField";
 import { stripRichText } from "../lib/richText";
 import { useAutoGrow } from "../lib/useAutoGrow";
 import LimitCounter from "../components/LimitCounter";
+import LuckyDrawDialog from "../components/LuckyDrawDialog";
 import { FORM_DESCRIPTION_MAX, QUESTION_DESCRIPTION_MAX, QUESTION_LABEL_MAX, TEXT_BLOCK_DESCRIPTION_MAX } from "../lib/limits";
 import { flushBatch, type FailedSave } from "../lib/autosaveQueue";
 import { describeSaveError } from "../lib/friendlyErrors";
@@ -3439,7 +3440,18 @@ function QuestionImageEditor({
 
 // ─── Responses Tab Panel ──────────────────────────────────────────────────────
 
-function ResponsesTabPanel({ formId, hasManualUpi }: { formId: string; formTitle: string; questions: Question[]; hasManualUpi: boolean }) {
+function ResponsesTabPanel({ formId, formTitle, questions, hasManualUpi }: { formId: string; formTitle: string; questions: Question[]; hasManualUpi: boolean }) {
+  // Lucky draw: shown to owners and editors (the draws API answers 403 for viewers).
+  const [canDraw, setCanDraw] = useState(false);
+  const [showDraw, setShowDraw] = useState(false);
+  const [winnerIds, setWinnerIds] = useState<Set<string>>(new Set());
+  const loadDraws = useCallback(() => {
+    api
+      .get<{ draws: Array<{ winnerResponseIds: string[] }> }>(`/api/forms/${formId}/draws`)
+      .then((d) => { setCanDraw(true); setWinnerIds(new Set(d.draws.flatMap((x) => x.winnerResponseIds))); })
+      .catch(() => setCanDraw(false));
+  }, [formId]);
+  useEffect(() => { loadDraws(); }, [loadDraws]);
   const [responses, setResponses] = useState<Array<{ id: string; answers: Record<string, unknown>; metadata?: Record<string, unknown> | null; submittedAt: string }>>([]);
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -3516,6 +3528,12 @@ function ResponsesTabPanel({ formId, hasManualUpi }: { formId: string; formTitle
           <Link to={`/forms/${formId}/reports`} className="secondary-link" style={{ fontSize: "0.88rem" }}>
             📊 View Reports →
           </Link>
+          {canDraw ? (
+            <button type="button" className="secondary-button compact" style={{ marginTop: 8 }} disabled={(totalCount ?? 0) === 0} onClick={() => setShowDraw(true)}>Lucky draw</button>
+          ) : null}
+          {showDraw ? (
+            <LuckyDrawDialog formId={formId} formTitle={formTitle} questions={questions} onClose={() => setShowDraw(false)} onWinnersChanged={loadDraws} />
+          ) : null}
         </div>
       </div>
 
@@ -3568,6 +3586,7 @@ function ResponsesTabPanel({ formId, hasManualUpi }: { formId: string; formTitle
                   />
                 ) : null}
                 <span className="muted" style={{ fontSize: "0.72rem" }}>{resp.id.slice(0, 8)}…</span>
+                {winnerIds.has(resp.id) ? <span className="winner-badge" title="Won a lucky draw">{"\u2605"} Winner</span> : null}
               </div>
               );
             })}

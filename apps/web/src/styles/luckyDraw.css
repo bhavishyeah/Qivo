@@ -1,0 +1,290 @@
+/* Lucky draw dialog (Responses). Design tokens only, so light and dark both work. */
+.lucky-draw {
+  display: grid;
+  gap: 16px;
+  color: var(--color-text);
+}
+
+.lucky-setup {
+  display: grid;
+  gap: 14px;
+}
+
+.lucky-field label,
+.lucky-filters legend,
+.lucky-past h3 {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+  font-weight: 750;
+}
+
+.lucky-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--color-input-bg, var(--color-surface));
+}
+
+.lucky-stepper input {
+  width: 88px;
+  border: 0;
+  border-inline: 1px solid var(--color-border);
+  text-align: center;
+  font: inherit;
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: inherit;
+  -moz-appearance: textfield;
+}
+
+.lucky-stepper input::-webkit-outer-spin-button,
+.lucky-stepper input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.lucky-step {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.lucky-step:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.lucky-step:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.lucky-filters {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.lucky-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 0.92rem;
+}
+
+.lucky-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font-size: 0.88rem;
+}
+
+.lucky-dates label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lucky-dates input {
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-input-bg, var(--color-surface));
+  color: inherit;
+  font: inherit;
+}
+
+.lucky-eligible {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.lucky-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--color-warning-tint);
+  color: var(--color-warning-text);
+  font-size: 0.88rem;
+}
+
+.lucky-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lucky-past ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lucky-past li {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.lucky-past-open {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lucky-past-open:hover {
+  background: var(--color-hover);
+}
+
+.lucky-past-delete {
+  min-width: 40px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-danger-text);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.lucky-drawing {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 32px 0;
+}
+
+.lucky-ticker {
+  font-size: clamp(2.4rem, 10vw, 3.6rem);
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-primary);
+}
+
+.lucky-reveal-meta {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+}
+
+.lucky-winners {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(55vh, 520px);
+  overflow-y: auto;
+}
+
+.lucky-winner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface-raised, var(--color-surface));
+}
+
+.lucky-winner-pos {
+  flex: none;
+  min-width: 44px;
+  font-weight: 800;
+  color: var(--color-warning-text);
+}
+
+.lucky-winner-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.lucky-winner-body strong {
+  overflow-wrap: anywhere;
+}
+
+.lucky-winner-body small {
+  color: var(--color-text-muted);
+}
+
+.lucky-winner-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lucky-winners.is-animated .lucky-winner {
+  animation: lucky-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 120ms);
+}
+
+@keyframes lucky-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lucky-winners.is-animated .lucky-winner {
+    animation: none;
+  }
+}
+
+/* Winners badge and toolbar control in the responses list. */
+.winner-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-warning-tint);
+  color: var(--color-warning-text);
+  font-size: 0.75rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .lucky-winner {
+    flex-wrap: wrap;
+  }
+
+  .lucky-winner-body {
+    flex-basis: calc(100% - 60px);
+  }
+
+  .lucky-actions > button {
+    flex: 1 1 calc(50% - 8px);
+  }
+}

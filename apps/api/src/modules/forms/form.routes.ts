@@ -35,6 +35,7 @@ import {
 } from "./form.schemas.js";
 
 import { TEMPLATES } from "./templates.js";
+import drawRouter from "./draw.routes.js";
 
 import {
   createWebhookSchema,
@@ -106,6 +107,9 @@ import {
 import { sendResumeLinkEmail } from "../../services/email.js";
 
 const formRouter: ExpressRouter = Router();
+
+// Lucky draw (random winners): /api/forms/:formId/draws
+formRouter.use("/:formId/draws", drawRouter);
 
 // List available templates for a workspace: built-ins + the workspace's custom
 // templates. Requires auth + a workspaceId. Kept FIRST (before GET /:formId) so
@@ -1059,6 +1063,7 @@ formRouter.get(
           ...(input.manualStatus !== undefined
             ? { manualStatus: input.manualStatus }
             : {}),
+          ...(input.winnersOnly !== undefined ? { winnersOnly: true } : {}),
         },
       );
 

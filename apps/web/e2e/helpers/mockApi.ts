@@ -148,6 +148,8 @@ export class MockApi {
   forms: MockForm[] = []
   questions = new Map<string, MockQuestion[]>()
   responses = new Map<string, Json[]>()
+  /** Saved lucky draws per form (newest first). Winners are the first N eligible responses (deterministic). */
+  draws = new Map<string, Json[]>()
   reports: Json[] = []
   /** GET /api/me/entitlements payload; tests override per scenario. */
   entitlements: Json = freeEntitlements()
@@ -472,8 +474,70 @@ export class MockApi {
     if (m && method === 'GET') return ok({ count: (this.responses.get(m[1]!) ?? []).length })
     m = path.match(/^\/api\/forms\/([^/]+)\/responses$/)
     if (m && method === 'GET') {
-      const list = this.responses.get(m[1]!) ?? []
+      let list = this.responses.get(m[1]!) ?? []
+      if (url.searchParams.get('winnersOnly')) {
+        const won = new Set((this.draws.get(m[1]!) ?? []).flatMap((d) => d.winnerResponseIds as string[]))
+        list = list.filter((r) => won.has(r.id as string))
+      }
       return ok({ responses: list, total: list.length })
+    }
+    // ---- lucky draw ----------------------------------------------------------
+    m = path.match(/^\/api\/forms\/([^/]+)\/draws(?:\/([^/]+))?(?:\/(replace))?$/)
+    if (m) {
+      const formId = m[1]!
+      const form = this.form(formId)
+      const caps = { collectsEmail: form.settings.collectEmail === true, collectsPayment: false }
+      const drawList = this.draws.get(formId) ?? []
+      const responses = this.responses.get(formId) ?? []
+      const eligibleFor = (filters: Json) => {
+        const won = new Set(drawList.flatMap((d) => d.winnerResponseIds as string[]))
+        return filters.excludePreviousWinners ? responses.filter((r) => !won.has(r.id as string)) : responses
+      }
+      const detailsOf = (draw: Json) => ({
+        draw,
+        winners: (draw.winnerResponseIds as string[]).map((id, i) => {
+          const r = responses.find((x) => x.id === id)
+          return r
+            ? { position: i + 1, responseId: id, deleted: false, responseNumber: responses.indexOf(r) + 1, submittedAt: r.submittedAt, name: null, email: (r.metadata as Json | null)?.email ?? null, answers: r.answers }
+            : { position: i + 1, responseId: id, deleted: true }
+        }),
+      })
+      const [, , drawId, action] = m
+      if (!drawId && method === 'GET') return ok({ draws: drawList, ...caps })
+      if (drawId === 'eligible' && method === 'GET') {
+        const filters = Object.fromEntries([...url.searchParams.keys()].map((k) => [k, true]))
+        return ok({ eligibleCount: eligibleFor(filters).length, ...caps })
+      }
+      if (!drawId && method === 'POST') {
+        const filters = (body?.filters as Json) ?? {}
+        const pool = eligibleFor(filters)
+        const n = Number(body?.winnerCount ?? 1)
+        if (n > pool.length) return fail(400, 'DRAW_NOT_ENOUGH_ELIGIBLE', `Only ${pool.length} responses can win.`)
+        const draw = {
+          id: this.nextId('draw'),
+          winnerCount: n,
+          eligibleCount: pool.length,
+          filters,
+          winnerResponseIds: pool.slice(0, n).map((r) => r.id),
+          createdAt: new Date().toISOString(),
+          drawnBy: TEST_USER.name,
+        }
+        this.draws.set(formId, [draw, ...drawList])
+        return ok(detailsOf(draw), 201)
+      }
+      const draw = drawList.find((d) => d.id === drawId)
+      if (!draw) return fail(404, 'DRAW_NOT_FOUND', 'Draw not found.')
+      if (method === 'GET' && !action) return ok(detailsOf(draw))
+      if (method === 'DELETE') {
+        this.draws.set(formId, drawList.filter((d) => d !== draw))
+        return ok({ deleted: true })
+      }
+      if (method === 'POST' && action === 'replace') {
+        const ids = draw.winnerResponseIds as string[]
+        const next = responses.find((r) => !ids.includes(r.id as string))
+        if (next) ids[ids.indexOf(String(body?.responseId))] = next.id as string
+        return ok(detailsOf(draw))
+      }
     }
     m = path.match(/^\/api\/forms\/([^/]+)\/versions$/)
     if (m && method === 'GET') return ok({ versions: [] })

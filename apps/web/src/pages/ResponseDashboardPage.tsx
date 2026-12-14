@@ -16,6 +16,8 @@ import { answerableQuestions } from "../lib/questionKinds";
 import { formatOtherAnswer, isOtherAnswer } from "../lib/otherOption";
 import { formatGridAnswer, isGridType } from "../lib/questionTypes";
 import { formatResponseValue } from "../lib/responseFormat";
+import LuckyDrawDialog from "../components/LuckyDrawDialog";
+import "../styles/luckyDraw.css";
 import type {
   FormRecord,
   ManualPaymentStatus,
@@ -178,6 +180,22 @@ export default function ResponseDashboardPage() {
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [manualFilter, setManualFilter] = useState<"" | ManualPaymentStatus>("");
+  // Lucky draw: null until known; false for viewers (the draws API answers 403).
+  const [canDraw, setCanDraw] = useState<boolean | null>(null);
+  const [winnerSet, setWinnerSet] = useState<Set<string>>(new Set());
+  const [winnersOnly, setWinnersOnly] = useState(false);
+  const [showDraw, setShowDraw] = useState(false);
+
+  async function loadWinners() {
+    if (!formId) return;
+    try {
+      const data = await api.get<{ draws: Array<{ winnerResponseIds: string[] }> }>(`/api/forms/${formId}/draws`);
+      setWinnerSet(new Set(data.draws.flatMap((d) => d.winnerResponseIds)));
+      setCanDraw(true);
+    } catch (err) {
+      if (err instanceof ApiRequestError && (err.code === "FORBIDDEN" || err.code === "FORM_NOT_FOUND")) setCanDraw(false);
+    }
+  }
 
   // Derive questions from form state (fixed — was using form before declaration)
   const questions =
@@ -187,7 +205,7 @@ export default function ResponseDashboardPage() {
 
   async function loadResponses(
     cursor?: string,
-    opts?: { quiet?: boolean; filter?: "" | ManualPaymentStatus },
+    opts?: { quiet?: boolean; filter?: "" | ManualPaymentStatus; winnersOnly?: boolean },
   ) {
     if (!formId) {
       setError("A form ID is missing.");
@@ -206,6 +224,7 @@ export default function ResponseDashboardPage() {
       if (cursor) query.set("cursor", cursor);
       const activeFilter = opts?.filter ?? manualFilter;
       if (activeFilter) query.set("manualStatus", activeFilter);
+      if (opts?.winnersOnly ?? winnersOnly) query.set("winnersOnly", "1");
 
       const [formData, responsesData] = await Promise.all([
         form
@@ -238,6 +257,7 @@ export default function ResponseDashboardPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- data fetch on mount/dependency change; setState happens after await
     void loadResponses();
+    void loadWinners();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formId]);
 
@@ -435,6 +455,25 @@ export default function ResponseDashboardPage() {
           >
             {exporting ? "Exporting..." : "Excel"}
           </button>
+          {canDraw ? (
+            <button className="secondary-button" type="button" disabled={(totalCount ?? responses.length) === 0} onClick={() => setShowDraw(true)}>
+              Lucky draw
+            </button>
+          ) : null}
+          {winnerSet.size > 0 || winnersOnly ? (
+            <label className="secondary-button" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={winnersOnly}
+                onChange={(e) => {
+                  setWinnersOnly(e.target.checked);
+                  setCursorHistory([]);
+                  void loadResponses(undefined, { quiet: true, winnersOnly: e.target.checked });
+                }}
+              />
+              Winners only
+            </label>
+          ) : null}
           <Link className="secondary-link" to={`/forms/${formId}/reports`}>
             Reports
           </Link>
@@ -536,6 +575,9 @@ export default function ResponseDashboardPage() {
                     </strong>
                     <small>{response.id}</small>
                   </span>
+                  {winnerSet.has(response.id) ? (
+                    <span className="winner-badge" title="Won a lucky draw">{"\u2605"} Winner</span>
+                  ) : null}
                   <span className="response-arrow">View →</span>
                 </button>
                 <button
@@ -607,6 +649,15 @@ export default function ResponseDashboardPage() {
         />
       ) : null}
 
+      {showDraw && formId ? (
+        <LuckyDrawDialog
+          formId={formId}
+          formTitle={form?.title ?? "form"}
+          questions={form?.schema?.sections?.flatMap((s) => s.questions) ?? []}
+          onClose={() => setShowDraw(false)}
+          onWinnersChanged={() => void loadWinners()}
+        />
+      ) : null}
       {confirmIds ? (
         <Modal
           title={confirmIds.length === 1 ? "Delete this response?" : `Delete ${confirmIds.length} responses?`}

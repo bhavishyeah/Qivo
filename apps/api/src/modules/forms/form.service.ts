@@ -69,6 +69,7 @@ import {
   type ManualPaymentStatus,
 } from "./manualPayment.js";
 import { TEMPLATES } from "./templates.js";
+import { winnerIds as drawWinnerIds } from "./draw.service.js";
 import { CLOUDINARY_DELIVERY_HOSTS } from "./questionImage.js";
 import { answerableQuestions, isAnswerableQuestion } from "./questionKinds.js";
 import {
@@ -4315,6 +4316,7 @@ export async function listFormResponses(
     limit: number;
     cursor?: string;
     manualStatus?: ManualPaymentStatus;
+    winnersOnly?: boolean;
   },
 ) {
   const form = await getFormForResponseAccess(
@@ -4323,11 +4325,13 @@ export async function listFormResponses(
   );
 
   const pageSize = input.limit + 1;
+  const winnerFilter = input.winnersOnly ? await drawWinnerIds(form.id) : null;
 
   const responses =
     await prisma.formResponse.findMany({
       where: {
         formId: form.id,
+        ...(winnerFilter ? { id: { in: winnerFilter } } : {}),
         ...(input.manualStatus !== undefined
           ? {
               metadata: {

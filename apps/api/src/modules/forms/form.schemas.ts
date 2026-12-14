@@ -389,6 +389,8 @@ export const responseListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().min(1).optional(),
   manualStatus: z.enum(["pending", "verified", "rejected"]).optional(),
+  // Only responses that won a saved lucky draw.
+  winnersOnly: z.enum(["1", "true"]).optional(),
 });
 
 // Public "track" endpoint (POST /public/:slug/track) accepts ONLY a start

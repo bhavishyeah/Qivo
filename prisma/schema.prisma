@@ -107,6 +107,7 @@ model User {
   formReportsReviewed FormReport[]    @relation("FormReportReviewer")
   organisationsApplied  Organisation[] @relation("OrganisationApplicant")
   organisationsApproved Organisation[] @relation("OrganisationApprover")
+  formDraws             FormDraw[]     @relation("FormDrawCreator")
 }
 
 model Session {
@@ -245,6 +246,7 @@ model Form {
   payments  Payment[]
   drafts    FormDraft[]
   reports   FormReport[]
+  draws     FormDraw[]
 
   @@index([workspaceId])
   @@index([folderId])
@@ -530,4 +532,22 @@ model FormReport {
 
   @@index([formId])
   @@index([status])
+}
+// Lucky draw: random winners picked server-side (crypto.randomInt) among a
+// form's responses. Filters, eligible count and drawer are kept for audit.
+model FormDraw {
+  id                String   @id @default(cuid())
+  formId            String
+  createdById       String?
+  winnerCount       Int
+  eligibleCount     Int
+  filters           Json
+  // Response ids in draw order.
+  winnerResponseIds Json
+  createdAt         DateTime @default(now())
+
+  form      Form  @relation(fields: [formId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("FormDrawCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([formId])
 }
