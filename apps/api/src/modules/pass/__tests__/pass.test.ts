@@ -121,4 +121,23 @@ describe("Pass purchase endpoint", () => {
     process.env.RAZORPAY_KEY_ID = savedKeyId;
     expect(res.status).toBe(503);
   });
+  it("POST /api/pass/purchase works without RAZORPAY_PASS_AMOUNT (keys only)", async () => {
+    const saved = process.env.RAZORPAY_PASS_AMOUNT;
+    delete process.env.RAZORPAY_PASS_AMOUNT;
+    // A different user, so the 3-per-15-minutes purchase limiter does not apply.
+    mockSessionFindUnique.mockResolvedValue({ ...FAKE_SESSION, user: { ...FAKE_SESSION.user, id: "user_pass_default_amount" } });
+    const res = await request(app).post(PASS_PATH).set("Authorization", `Bearer ${FAKE_TOKEN}`).send({});
+    process.env.RAZORPAY_PASS_AMOUNT = saved;
+    expect(res.status).toBe(200);
+    expect(res.body.data.orderId).toBe("order_X");
+  });
+
+  it("GET /api/public/plans reports passAvailable from the Razorpay keys", async () => {
+    expect((await request(app).get("/api/public/plans")).body.data.passAvailable).toBe(true);
+    const saved = process.env.RAZORPAY_KEY_SECRET;
+    delete process.env.RAZORPAY_KEY_SECRET;
+    const res = await request(app).get("/api/public/plans");
+    process.env.RAZORPAY_KEY_SECRET = saved;
+    expect(res.body.data.passAvailable).toBe(false);
+  });
 });

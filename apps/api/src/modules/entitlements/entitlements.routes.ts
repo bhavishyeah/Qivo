@@ -9,6 +9,7 @@ import {
   PASS_PRICE_INR,
   PLAN_NAMES,
 } from "./entitlements.constants.js";
+import { isRazorpayConfigured } from "../../services/razorpay.js";
 import { getEntitlements } from "./entitlements.service.js";
 
 const querySchema = z.object({ workspaceId: z.string().min(1).max(64).optional() });
@@ -52,6 +53,8 @@ publicPlansRouter.get("/plans", (_req, res) => {
     success: true,
     data: {
       billingNote: "Billing opens soon. Nothing is charged yet.",
+      // True when the Razorpay key id and secret are both set; the Pass button needs nothing else.
+      passAvailable: isRazorpayConfigured(),
       plans: [
         {
           id: "FREE",

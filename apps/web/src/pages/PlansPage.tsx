@@ -2,7 +2,7 @@
  * Public plans page at /plans.
  * Shows the three plan tiers with an honest comparison table.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "../styles/plans.css";
 import { useEntitlements, invalidateEntitlementCache } from "../lib/entitlements";
 import { api, ApiRequestError } from "../lib/api";
@@ -45,6 +45,20 @@ export default function PlansPage() {
   const [subLoading, setSubLoading] = useState(false);
   const [passLoading, setPassLoading] = useState(false);
   const [passError, setPassError] = useState<string | null>(null);
+  // null until /api/public/plans answers; only an explicit false hides the button.
+  const [passAvailable, setPassAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await api.get<{ passAvailable?: boolean }>("/api/public/plans");
+        if (!cancelled && typeof data?.passAvailable === "boolean") setPassAvailable(data.passAvailable);
+      } catch {
+        /* keep the optimistic default; the purchase call reports real errors */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   async function handleSubscribe() {
     if (!ent?.organisation?.id) return;
@@ -153,6 +167,8 @@ export default function PlansPage() {
           <div className="plan-card-cta">
             {hasPass ? (
               <span className="billing-soon-badge">Pass activated</span>
+            ) : showPassButton && passAvailable === false ? (
+              <span className="billing-soon-badge">Pass payments are unavailable right now</span>
             ) : showPassButton ? (
               <>
                 {passError && (

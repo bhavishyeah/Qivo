@@ -213,6 +213,25 @@ export async function createRazorpaySubscription(args: {
   return { id: sub.id, short_url: sub.short_url };
 }
 
+/** Default Qivo Pass price in paise (Rs 99). RAZORPAY_PASS_AMOUNT is optional. */
+export const DEFAULT_PASS_AMOUNT_PAISE = 9900;
+
+/**
+ * Pass price in paise: RAZORPAY_PASS_AMOUNT when set (integer >= MIN_PAISE), else the default.
+ * An invalid value throws rather than silently charging a different price.
+ */
+export function getPassAmountPaise(): number {
+  const raw = process.env.RAZORPAY_PASS_AMOUNT?.trim();
+  if (!raw) return DEFAULT_PASS_AMOUNT_PAISE;
+  const amount = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount < MIN_PAISE) {
+    const error = new Error("RAZORPAY_PASS_AMOUNT must be an integer number of paise, at least 100.");
+    error.name = "PASS_AMOUNT_INVALID";
+    throw error;
+  }
+  return amount;
+}
+
 // ── Impure: create a Pass order via the Razorpay REST API ──
 export async function createPassOrder(args: {
   userId: string;
@@ -221,7 +240,7 @@ export async function createPassOrder(args: {
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keyId || !keySecret) throw paymentsNotConfigured();
 
-  const amount = parseInt(process.env.RAZORPAY_PASS_AMOUNT ?? "9900", 10);
+  const amount = getPassAmountPaise();
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
   const res = await fetch("https://api.razorpay.com/v1/orders", {
     method: "POST",

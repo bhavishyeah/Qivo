@@ -44,9 +44,6 @@ passRouter.post(
         throw new HttpError(503, "PAYMENTS_NOT_CONFIGURED", "Payments are not configured.");
       }
 
-      if (!process.env.RAZORPAY_PASS_AMOUNT) {
-        throw new HttpError(503, "PAYMENTS_NOT_CONFIGURED", "Pass payments are not configured.");
-      }
 
       const order = await createPassOrder({ userId: req.user.id });
 
