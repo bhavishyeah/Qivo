@@ -16,6 +16,7 @@ import { stripRichText } from "../lib/richText";
 import RichText from "../components/RichText";
 import { DEFAULT_ACCENT, ensureFontLoaded, resolveTheme } from "../lib/theme";
 import { publicFormVars } from "../lib/publicFormTheme";
+import PublicDropdown from "../components/PublicDropdown";
 import SignaturePad from "../components/SignaturePad";
 import { QuestionImage } from "../components/QuestionImage";
 import ChoiceOther from "../components/ChoiceOther";
@@ -377,7 +378,7 @@ export default function FormPreviewPage({ userId = "" }: { userId?: string } = {
                 Next →
               </button>
             ) : (
-              <button type="button" className="submit-button" style={{ maxWidth: 240, opacity: 0.7, background: previewAccent }} disabled>Submit (preview only)</button>
+              <button type="button" className="submit-button is-preview-only" style={{ maxWidth: 240, background: previewAccent }} aria-disabled="true" onClick={(e) => e.preventDefault()}>Submit (preview only)</button>
             )}
           </div>
         </div>
@@ -424,9 +425,11 @@ function PreviewQuestion({
     </p>
   ) : null;
 
+  // An empty label (draft in progress): the preview shows a muted placeholder, respondents see nothing.
+  const hasLabel = stripRichText(question.label).trim() !== "";
   const label = (
     <span className="question-label">
-      <RichText text={question.label} transform={labelTransform} />
+      {hasLabel ? <RichText text={question.label} transform={labelTransform} /> : <em className="question-label-empty">Untitled question</em>}
       {question.required ? (
         <>
           <span className="required-mark" aria-hidden="true"> *</span>
@@ -439,7 +442,7 @@ function PreviewQuestion({
   if (question.type === "TEXT_BLOCK") {
     return (
       <div className="question-field question-block">
-        <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3>
+        {hasLabel ? <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3> : null}
         {question.description ? (
           <p className="muted question-block-text" style={{ whiteSpace: "pre-wrap" }}>
             <RichText text={question.description} />
@@ -535,27 +538,24 @@ function PreviewQuestion({
   if (question.type === "DROPDOWN") {
     return (
       <div className="question-field">
-        <label htmlFor={previewId}>{label}</label>
+        <label id={`${previewId}-label`} htmlFor={previewId}>{label}</label>
         {desc}
-        <select
+        <PublicDropdown
           id={previewId}
-          className="question-select"
+          labelId={`${previewId}-label`}
+          name={question.id}
           value={typeof value === "string" ? value : ""}
-          onChange={(e) => onChange(question.id, e.target.value)}
+          options={displayOptions(question, shuffleSeed)}
+          onChange={(next) => onChange(question.id, next)}
           onBlur={onBlur}
-          aria-required={question.required ? true : undefined}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={
+          required={question.required}
+          invalid={Boolean(error)}
+          describedBy={
             [question.description ? descriptionId : null, error ? errorId : null]
               .filter(Boolean)
               .join(" ") || undefined
           }
-        >
-          <option value="">Choose</option>
-          {displayOptions(question, shuffleSeed).map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
+        />
         {errorElement}
       </div>
     );

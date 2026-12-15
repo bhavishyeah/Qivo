@@ -566,6 +566,12 @@ form {
   cursor: not-allowed;
 }
 
+.popover-menu-hint {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--qivo-text-muted);
+  font-size: 0.78rem;
+}
 .popover-menu-icon {
   display: inline-flex;
 }
@@ -3325,10 +3331,19 @@ form {
 /* Options */
 .editor-options { display: grid; gap: 2px; margin-top: 4px; }
 
-.editor-option-row { display: flex; align-items: center; gap: 12px; }
+/* Three fixed columns: glyph | text | remove. The glyph and remove button line up with the first text line. */
+.editor-option-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 36px;
+  column-gap: 10px;
+  align-items: start;
+}
+.editor-option-row.is-grid { grid-template-columns: 24px minmax(0, 1fr) 36px; }
+.editor-option-row.is-grid .grid-editor-index { padding-top: 9px; min-width: 0; }
 
 .editor-option-marker {
   flex: none;
+  margin-top: 11px;
   width: 16px;
   height: 16px;
   border: 2px solid var(--qivo-text-muted);
@@ -3339,9 +3354,13 @@ form {
 .editor-option-marker.is-ghost { opacity: 0.5; }
 
 .editor-option-input {
-  flex: 1;
+  display: block;
+  width: 100%;
   min-width: 0;
   padding: 8px 4px;
+  font-family: inherit;
+  line-height: 1.4;
+  resize: none;
   border: none;
   border-bottom: 1px solid transparent;
   border-radius: 0;
@@ -3358,8 +3377,15 @@ form {
   border-bottom: 2px solid var(--editor-accent, var(--qivo-primary));
 }
 
+.editor-option-remove-slot { display: block; width: 36px; }
+.editor-option-add-cell { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .editor-option-remove {
-  padding: 2px 8px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-radius: 6px;
   background: none;
@@ -3375,7 +3401,13 @@ form {
 .editor-option-remove:focus-visible { opacity: 1; }
 
 @media (pointer: coarse) {
-  .editor-option-remove { opacity: 1; }
+  .editor-option-remove { opacity: 1; width: 40px; height: 40px; margin-top: -2px; margin-right: -2px; }
+  .editor-option-remove-slot { width: 36px; }
+}
+.editor-option-remove:hover,
+.editor-option-remove:focus-visible {
+  background: var(--color-danger-tint, rgba(220, 38, 38, 0.1));
+  color: var(--color-danger-text, #b91c1c);
 }
 
 .editor-add-option {
@@ -3392,7 +3424,7 @@ form {
 
 /* "Other" option row and the shuffle toggle row inside the active card. */
 .editor-option-other {
-  flex: 1;
+  min-width: 0;
   padding: 8px 4px;
   color: var(--qivo-text-muted);
   font-size: 0.92rem;
@@ -3568,15 +3600,18 @@ form {
 
 .editor-question-summary-options {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   padding-left: 32px;
   color: var(--qivo-text-secondary);
   font-size: 0.85rem;
 }
 
-.editor-summary-option { display: inline-flex; align-items: center; gap: 8px; }
-.editor-summary-option .editor-option-marker { width: 12px; height: 12px; border-width: 1.5px; }
+.editor-summary-option { display: flex; align-items: flex-start; gap: 8px; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.editor-summary-option .editor-option-marker { flex: none; width: 12px; height: 12px; margin-top: 4px; border-width: 1.5px; }
+.editor-question-summary-options.is-compact { gap: 2px; }
+.editor-question-summary-options.is-compact .editor-summary-option { line-height: 1.25; }
 
 .editor-question-summary-type {
   display: inline-flex;
@@ -3928,14 +3963,9 @@ textarea.editor-question-title {
 }
 
 /* The counter wraps onto its own line under the option, so the input keeps its width. */
-.editor-option-row:has(.limit-counter) {
-  flex-wrap: wrap;
-}
-
 .editor-option-row .limit-counter {
-  flex: 0 0 100%;
-  order: 10;
-  margin: 0 0 0 32px;
+  grid-column: 2 / 4;
+  margin: 0;
 }
 
 .editor-option-row.is-over-limit .editor-option-input,
@@ -4015,4 +4045,32 @@ input.is-over-limit {
   background: var(--color-warning-tint, #fff6db);
   color: var(--color-warning-text, #6b4e00);
   font-size: 0.88rem;
+}
+.editor-question-summary-title.is-untitled { color: var(--qivo-text-muted); font-style: italic; font-weight: 500; }
+.editor-desc-row { display: flex; align-items: flex-start; gap: 6px; }
+.editor-desc-row .editor-question-desc { flex: 1; min-width: 0; }
+.editor-desc-remove {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-danger-text);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.editor-desc-remove:hover,
+.editor-desc-remove:focus-visible { background: var(--color-danger-tint, rgba(220, 38, 38, 0.1)); }
+@media (pointer: coarse) { .editor-desc-remove { width: 40px; height: 40px; } }
+
+/* Phones: the on-screen keyboard hides the add bar; the spacer lets the last question scroll above it. */
+.editor-keyboard-spacer { height: 0; flex: none; }
+.editor-floating-toolbar.is-keyboard-open { display: none !important; }
+@media (max-width: 768px) {
+  .editor-question { scroll-margin-top: var(--editor-sticky-top, 120px); }
 }

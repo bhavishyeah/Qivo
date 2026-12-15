@@ -13,7 +13,7 @@ import {
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiRequestError } from "../lib/api";
 import { PIPING_TOKEN_RE } from "../lib/piping";
-import { buildEditorThemeVars } from "../lib/editorTheme";
+import { buildEditorThemeVars, readableTextOn } from "../lib/editorTheme";
 import { computeToolbarTop, createLeaveDelay, insertAfterId, moveItem, shouldCollapseOnPointerDown } from "../lib/editorSelection";
 import { uploadEditorImage, validateImageFile } from "../lib/upload";
 import WebhooksTabPanel from "../components/WebhooksTabPanel";
@@ -48,6 +48,7 @@ import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { useRichTextField } from "../lib/useRichTextField";
 import { stripRichText } from "../lib/richText";
 import { useAutoGrow } from "../lib/useAutoGrow";
+import { useKeyboardSafeEditor } from "../lib/useKeyboardSafeEditor";
 import LimitCounter from "../components/LimitCounter";
 import LuckyDrawDialog from "../components/LuckyDrawDialog";
 import { FORM_DESCRIPTION_MAX, QUESTION_DESCRIPTION_MAX, QUESTION_LABEL_MAX, SECTIONS_PER_FORM_MAX, TEXT_BLOCK_DESCRIPTION_MAX } from "../lib/limits";
@@ -136,7 +137,7 @@ const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   EMAIL: "Email",
   NUMBER: "Number",
   DATE: "Date",
-  SINGLE_CHOICE: "Multiple choice",
+  SINGLE_CHOICE: "Single choice",
   MULTIPLE_CHOICE: "Checkboxes",
   DROPDOWN: "Dropdown",
   RATING: "Rating",
@@ -154,6 +155,8 @@ const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   IMAGE_BLOCK: "Image",
 };
 
+/** Questions created this session: their optional Description row starts open. */
+const freshQuestionIds = new Set<string>();
 const LOGIC_OPERATOR_OPTIONS = [
   { value: "equals", label: "equals" },
   { value: "not_equals", label: "not equals" },
@@ -665,20 +668,8 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     };
   }, [activeQuestionId, hoveredQuestionId, questions.length, sections.length, loading, activeTab]);
 
-  // Narrow screens: the add toolbar is a fixed bottom bar, so lift the open card's footer above it.
-  useEffect(() => {
-    if (!activeQuestionId || typeof window.matchMedia !== "function" || !window.matchMedia("(max-width: 768px)").matches) return;
-    const frame = requestAnimationFrame(() => {
-      const card = canvasRef.current?.querySelector<HTMLElement>(`[data-question-id="${CSS.escape(activeQuestionId)}"]`);
-      const bar = toolbarRef.current;
-      if (!card || !bar) return;
-      const cardRect = card.getBoundingClientRect();
-      const overlap = cardRect.bottom - bar.getBoundingClientRect().top + 8;
-      const room = Math.max(0, cardRect.top - 60);
-      if (overlap > 0 && room > 0) window.scrollBy({ top: Math.min(overlap, room), behavior: "auto" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [activeQuestionId]);
+  // Phones: open card just below the sticky header; focused field stays above the keyboard.
+  const keyboardHeight = useKeyboardSafeEditor(activeQuestionId, canvasRef);
 
   // Scroll a freshly inserted question/section into view.
   useEffect(() => {
@@ -687,8 +678,10 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     const selector = pendingScrollId ? `[data-question-id="${CSS.escape(id)}"]` : `[data-section-id="${CSS.escape(id)}"]`;
     const el = canvasRef.current?.querySelector<HTMLElement>(selector);
     if (!el) return;
+    // Phones: the active-card effect (useKeyboardSafeEditor) positions new questions below the header.
+    const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 768px)").matches;
     const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    if (!(narrow && pendingScrollId)) el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
     // Brief highlight ring (CSS handles prefers-reduced-motion) so the new block is easy to spot.
     el.classList.add("just-added");
     window.setTimeout(() => el.classList.remove("just-added"), 1200);
@@ -1022,7 +1015,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
       const sectionId = d.sectionId ? sectionMap.get(d.sectionId) : undefined;
       try {
         const data = await api.post<{ question: Question }>(`/api/forms/${formId}/questions`, {
-          label: "Untitled question",
+          label: "",
           type: "SHORT_TEXT",
           required: false,
           ...(sectionId ? { sectionId } : {}),
@@ -1221,6 +1214,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
         },
       );
       const created: Question = anchorSectionId ? { ...data.question, sectionId: anchorSectionId } : data.question;
+      freshQuestionIds.add(created.id);
       const reordered = insertAfterId(questions, created, anchor ? anchor.id : null);
       // The question now exists on the server (at the end). Always show it locally; only
       // place it after the anchor when the reorder succeeds so local state matches the server.
@@ -1260,7 +1254,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     const active = questions.find((q) => q.id === activeQuestionId);
     const activeSectionId = active ? (active.sectionId ?? sections[0]?.id) : undefined;
     if (!sectionId || (active && activeSectionId === sectionId)) {
-      await createAfterSelected({ label: "Untitled question", type: "SHORT_TEXT", required: false });
+      await createAfterSelected({ label: "", type: "SHORT_TEXT", required: false });
       return;
     }
     await addQuestionToSection(sectionId);
@@ -1269,7 +1263,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   // Toolbar actions: each inserts right after the selected item.
   async function addToolbarQuestion() {
     await createAfterSelected({
-      label: "Untitled question",
+      label: "",
       type: "SINGLE_CHOICE",
       required: false,
       options: [{ value: "option_1", label: "Option 1" }],
@@ -1278,7 +1272,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
 
   async function addTextBlock() {
     await createAfterSelected(
-      { label: "Untitled title", type: "TEXT_BLOCK", required: false },
+      { label: "", type: "TEXT_BLOCK", required: false },
       { done: "Title and description added.", misplaced: "Title and description added, but could not be placed after the selected item. Drag it to reorder." },
     );
   }
@@ -1400,8 +1394,9 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     try {
       const data = await api.post<{ question: Question }>(
         `/api/forms/${formId}/questions`,
-        { label: "Untitled question", type: "SHORT_TEXT", required: false, sectionId },
+        { label: "", type: "SHORT_TEXT", required: false, sectionId },
       );
+      freshQuestionIds.add(data.question.id);
       setQuestions((current) => [...current, { ...data.question, sectionId }]);
       setActiveQuestionId(data.question.id);
       setPendingScrollId(data.question.id);
@@ -1714,6 +1709,10 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
         : {}),
     };
 
+    if (scheduledPublishAt && blockUntitledQuestions()) {
+      setSavingSettings(false);
+      return;
+    }
     try {
       const data = await api.patch<{ form: FormRecord }>(
         `/api/forms/${formId}/settings`,
@@ -1745,11 +1744,24 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     } finally { setSavingSettings(false); }
   }
 
+  // Drafts may keep an empty question title; going live (publish or schedule) may not.
+  function blockUntitledQuestions(): boolean {
+    const answerableList = answerableQuestions(questions);
+    const at = answerableList.findIndex((q) => !stripRichText(q.label).trim());
+    if (at < 0) return false;
+    const missing = answerableList.filter((q) => !stripRichText(q.label).trim()).length;
+    setMessage("");
+    setError(missing > 1 ? `Question ${at + 1} has no title (and ${missing - 1} more). Add titles before publishing.` : `Question ${at + 1} has no title. Add a title before publishing.`);
+    const id = answerableList[at]!.id;
+    revealIssue(id, { elementId: `editor-label-${id}` } as FieldIssue);
+    return true;
+  }
   // Publishes a draft/approved form, or reopens a closed one (same endpoint, same
   // validation, and a fresh version snapshot).
   async function publishEditorForm() {
     if (!formId) return;
     const reopening = form?.status === "CLOSED";
+    if (blockUntitledQuestions()) return;
     setSaving(true); setMessage(""); setError("");
     try {
       // Flush pending autosaves first so the published version has the latest edits.
@@ -2323,7 +2335,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
             </div>
 
             {/* Floating creation toolbar */}
-            <div className="editor-floating-toolbar" role="toolbar" aria-orientation="vertical" aria-label="Add to form" ref={toolbarRef} style={{ ["--toolbar-top" as string]: `${toolbarTop}px` }}>
+            <div className={`editor-floating-toolbar${keyboardHeight > 0 ? " is-keyboard-open" : ""}`} role="toolbar" aria-orientation="vertical" aria-label="Add to form" ref={toolbarRef} style={{ ["--toolbar-top" as string]: `${toolbarTop}px` }}>
               {([
                 { id: "home", label: "Back to forms", icon: <HomeIcon size={22} />, run: goHome },
                 {
@@ -2356,6 +2368,8 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
                 </Fragment>
               ))}
             </div>
+            {/* Phones: room for the on-screen keyboard so the last question can scroll above it. */}
+            <div className="editor-keyboard-spacer" aria-hidden="true" style={{ height: keyboardHeight }} />
           </div>
         )}
       </section>
@@ -2694,7 +2708,7 @@ function AppearancePreview({
           <label><span className="question-label">Sample question</span></label>
           <input type="text" placeholder="Your answer..." disabled style={{ width: "100%", border: "1px solid var(--color-border-strong)", borderRadius: 10, padding: "10px 12px" }} />
         </div>
-        <button type="button" className="submit-button" style={{ background: previewAccent, maxWidth: 200 }} disabled>
+        <button type="button" className="submit-button is-preview-only" style={{ background: previewAccent, color: readableTextOn(previewAccent), maxWidth: 200 }} aria-disabled="true" tabIndex={-1} onClick={(e) => e.preventDefault()}>
           Submit response
         </button>
       </div>
@@ -2804,7 +2818,7 @@ function QuestionCard({
     issues.find((i) => i.field === field && i.index === index && i.kind === "too_long");
 
   // Rows that stay hidden until asked for (or already in use).
-  const [showDesc, setShowDesc] = useState(Boolean(question.description));
+  const [showDesc, setShowDesc] = useState(Boolean(question.description) || freshQuestionIds.has(question.id));
   const [showRef, setShowRef] = useState(hasTokens);
   const [conditionSignal, setConditionSignal] = useState(0);
 
@@ -2891,8 +2905,7 @@ function QuestionCard({
   ];
 
   const titleText = previewLabelWithPlaceholders(question.label, allQuestions) || "Untitled question";
-  const optionPreview = (question.options ?? []).slice(0, 3);
-  const extraOptions = (question.options ?? []).length - optionPreview.length;
+  const untitled = !stripRichText(question.label).trim() && question.type !== "IMAGE_BLOCK";
 
   return (
     <article
@@ -2946,7 +2959,7 @@ function QuestionCard({
               ) : null}
             </span>
             <span className="editor-question-summary-head">
-              <span className="editor-question-summary-title">
+              <span className={`editor-question-summary-title${untitled ? " is-untitled" : ""}`}>
                 {answerable ? titleText : stripRichText(question.label) || (question.type === "IMAGE_BLOCK" ? "Image" : "Untitled title")}
                 {question.required ? <span className="editor-required-mark" aria-label="required"> *</span> : null}
               </span>
@@ -2960,14 +2973,13 @@ function QuestionCard({
               <img className="editor-summary-thumb" src={question.imageUrl} alt="" loading="lazy" />
             ) : null}
             {isChoice ? (
-              <span className="editor-question-summary-options">
-                {optionPreview.map((o) => (
+              <span className={`editor-question-summary-options${(question.options ?? []).length > 12 ? " is-compact" : ""}`}>
+                {(question.options ?? []).map((o) => (
                   <span key={o.value} className="editor-summary-option">
                     <span className={`editor-option-marker ${question.type === "MULTIPLE_CHOICE" ? "is-square" : ""}`} aria-hidden="true" />
                     {o.label}
                   </span>
                 ))}
-                {extraOptions > 0 ? <span className="editor-summary-option muted">+{extraOptions} more</span> : null}
               </span>
             ) : (
               <span className="editor-question-summary-type">
@@ -2990,7 +3002,7 @@ function QuestionCard({
                 aria-label={answerable ? "Question title" : "Title"}
                 aria-invalid={issueFor("label") ? true : undefined}
                 aria-describedby={issueFor("label") ? `editor-label-count-${question.id}` : undefined}
-                placeholder={answerable ? "Untitled Question" : question.type === "IMAGE_BLOCK" ? "Image" : "Untitled title"}
+                placeholder={answerable ? "Untitled question" : question.type === "IMAGE_BLOCK" ? "Image" : "Untitled title"}
                 value={question.label}
                 // A title is one line: Enter does not add a line break and pasted breaks become spaces.
                 onChange={(e) => onChange(question.id, { label: e.target.value.replace(/\r?\n/g, " ") })}
@@ -3050,6 +3062,7 @@ function QuestionCard({
             {question.type === "TEXT_BLOCK" ? <RichTextToolbar field={blockField.toolbar} value={question.description ?? ""} /> : null}
             {/* Description */}
             {answerable && showDesc ? (
+              <div className="editor-desc-row">
               <textarea
                 id={`editor-description-${question.id}`}
                 {...descField.fieldProps}
@@ -3062,6 +3075,16 @@ function QuestionCard({
                 placeholder="Description (optional)"
                 onClick={(e) => e.stopPropagation()}
               />
+              <button
+                type="button"
+                className="editor-desc-remove"
+                aria-label="Remove description"
+                title="Remove description"
+                onClick={(e) => { e.stopPropagation(); onChange(question.id, { description: null }); setShowDesc(false); }}
+              >
+                {"\u2715"}
+              </button>
+              </div>
             ) : null}
 
             {answerable && showDesc ? <LimitCounter noun="Description" length={(question.description ?? "").length} limit={QUESTION_DESCRIPTION_MAX} /> : null}

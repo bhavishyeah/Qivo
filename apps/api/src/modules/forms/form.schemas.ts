@@ -284,7 +284,8 @@ function refineQuestionSettings(
 }
 
 export const createQuestionSchema = z.object({
-  label: z.string().trim().min(1).max(QUESTION_LABEL_MAX),
+  // May be empty while drafting (the editor shows a ghost placeholder); publishing requires a title.
+  label: z.string().trim().min(0).max(QUESTION_LABEL_MAX),
   description: z.string().trim().max(TEXT_BLOCK_DESCRIPTION_MAX).optional(),
   type: questionTypeSchema,
   required: z.boolean().default(false),
@@ -313,12 +314,12 @@ const jumpRuleSchema = z.object({
 });
 
 export const updateSectionSchema = z.object({
-  title: z.string().trim().min(1).max(SECTION_TITLE_MAX),
+  title: z.string().trim().min(0).max(SECTION_TITLE_MAX),
   jumpRules: z.array(jumpRuleSchema).max(20).optional(),
 });
 
 export const updateQuestionSchema = z.object({
-  label: z.string().trim().min(1).max(QUESTION_LABEL_MAX).optional(),
+  label: z.string().trim().min(0).max(QUESTION_LABEL_MAX).optional(),
   description: z.string().trim().max(TEXT_BLOCK_DESCRIPTION_MAX).nullable().optional(),
   type: questionTypeSchema.optional(),
   required: z.boolean().optional(),

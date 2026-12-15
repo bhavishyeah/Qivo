@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ChoiceOptionsEditor from "./ChoiceOptionsEditor";
 import type { QuestionOption } from "../types";
@@ -68,6 +68,50 @@ describe("ChoiceOptionsEditor", () => {
     expect(second.value).toBe("Option 1");
   });
 
+  it("keeps the same textarea focused when Add option is pressed (mobile keyboard stays open)", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={THREE} />);
+    const first = screen.getByLabelText("Option 1") as HTMLTextAreaElement;
+    await user.click(first);
+    const add = screen.getByRole("button", { name: "Add option" });
+    // pointerdown must not move focus off the current input.
+    const down = fireEvent.pointerDown(add);
+    expect(down).toBe(false);
+    expect(document.activeElement).toBe(first);
+    fireEvent.click(add);
+    const fourth = screen.getByLabelText("Option 4");
+    expect(document.activeElement).toBe(fourth);
+  });
+  it("Enter inserts a new option directly below and focuses it", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={THREE} />);
+    const first = screen.getByLabelText("Option 1") as HTMLTextAreaElement;
+    await user.click(first);
+    await user.keyboard("{Enter}");
+    const labels = screen.getAllByRole("textbox").map((el) => (el as HTMLTextAreaElement).value);
+    expect(labels).toEqual(["Option 1", "Option 4", "Option 2", "Option 3"]);
+    expect(document.activeElement).toBe(screen.getByLabelText("Option 2"));
+    expect(first.value).not.toContain("\n");
+    expect(first.getAttribute("enterkeyhint")).toBe("next");
+  });
+  it("Backspace on an empty option removes it and focuses the previous one", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[{ value: "a", label: "A" }, { value: "b", label: "" }, { value: "c", label: "C" }]} />);
+    const second = screen.getByLabelText("Option 2");
+    await user.click(second);
+    await user.keyboard("{Backspace}");
+    expect(screen.getAllByRole("textbox")).toHaveLength(2);
+    expect(document.activeElement).toBe(screen.getByLabelText("Option 1"));
+  });
+  it("splits pasted lines into several options", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={[{ value: "a", label: "" }]} />);
+    const first = screen.getByLabelText("Option 1");
+    await user.click(first);
+    await user.paste("Red\nGreen\n\nBlue");
+    const labels = screen.getAllByRole("textbox").map((el) => (el as HTMLTextAreaElement).value);
+    expect(labels).toEqual(["Red", "Green", "Blue"]);
+  });
   it("keeps surviving rows mounted after add and remove, and focus while typing in the new row", async () => {
     const user = userEvent.setup();
     render(<Harness initial={THREE} other />);
@@ -82,7 +126,7 @@ describe("ChoiceOptionsEditor", () => {
     expect(document.activeElement).toBe(fourth);
     expect(fourth.value).toBe("Fresh");
 
-    await user.click(screen.getAllByRole("button", { name: "Remove option" })[1]!);
+    await user.click(screen.getByRole("button", { name: "Remove option 2" }));
     expect(screen.getByLabelText("Option 1")).toBe(first);
     // The old third row is now the second; it is the same node.
     expect(screen.getByLabelText("Option 2")).toBe(third);

@@ -11,6 +11,8 @@ const nextKey = () => `row-${++counter}`;
 export function useStableKeys(length: number): {
   keys: string[];
   addKey: () => void;
+  /** Insert `count` new keys so the first lands at `index`. */
+  insertKeys: (index: number, count?: number) => void;
   removeKey: (index: number) => void;
 } {
   const [stored, setStored] = useState<string[]>(() => Array.from({ length }, nextKey));
@@ -25,6 +27,8 @@ export function useStableKeys(length: number): {
   return {
     keys,
     addKey: () => setStored([...keys, nextKey()]),
+    insertKeys: (index, count = 1) =>
+      setStored([...keys.slice(0, index), ...Array.from({ length: count }, nextKey), ...keys.slice(index)]),
     removeKey: (index) => setStored(keys.filter((_, i) => i !== index)),
   };
 }

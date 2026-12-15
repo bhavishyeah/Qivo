@@ -1,3 +1,4 @@
+import Select from "./Select";
 type Props = {
   sections: { id: string; title?: string | null }[];
   currentIndex: number;
@@ -15,17 +16,14 @@ export default function ReviewBanner({ sections, currentIndex, onJump }: Props) 
       {total > 1 ? (
         <span className="public-edit-jump">
           <label htmlFor="edit-jump-section">Jump to section </label>
-          <select
+          <Select
             id="edit-jump-section"
-            value={currentIndex}
-            onChange={(e) => onJump(Number(e.target.value))}
-          >
-            {sections.map((s, i) => (
-              <option key={s.id} value={i}>
-                {i + 1}. {s.title || `Section ${i + 1}`}
-              </option>
-            ))}
-          </select>
+            inheritTheme
+            fullWidth={false}
+            value={String(currentIndex)}
+            onChange={(v) => onJump(Number(v))}
+            options={sections.map((s, i) => ({ value: String(i), label: `${i + 1}. ${s.title || `Section ${i + 1}`}` }))}
+          />
           {!isLast ? (
             <button type="button" className="secondary-button" onClick={() => onJump(total - 1)}>
               Skip to last section

@@ -25,7 +25,7 @@ import {
   isOtherAnswer,
 } from "../modules/forms/otherOption.js";
 import { parseGridConfig } from "../modules/forms/questionTypes.js";
-import { stripRichText } from "../utils/stripRichText.js";
+import { plainQuestionLabel } from "../utils/stripRichText.js";
 
 // ── Constants (module-level; no new env vars) ────────────────────────────────
 
@@ -192,7 +192,7 @@ export function buildResponseCreatedPayload(args: {
   const optionLabels: Record<string, Record<string, string>> = {};
   const byId = new Map<string, PayloadQuestion>();
   for (const q of args.questions) {
-    questions[q.id] = stripRichText(q.label);
+    questions[q.id] = plainQuestionLabel(q.label);
     questionsRaw[q.id] = q.label;
     byId.set(q.id, q);
     if (q.options && q.options.length > 0) {

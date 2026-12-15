@@ -62,3 +62,19 @@ describe("publicFormVars", () => {
     expect(v["--pf-accent-ink"]).toBe("#ffffff");
   });
 });
+
+describe("exact accent", () => {
+  const accents = ["#60003d", "#ffffff", "#ffeb3b", "#ff0000", "#00c853", "#111111", "#2563eb"];
+  for (const accent of accents) {
+    it(`publicFormVars keeps ${accent} untouched and picks ink by contrast`, () => {
+      const vars = publicFormVars({ accent });
+      expect(vars["--pf-accent"]).toBe(accent);
+      const ink = vars["--pf-accent-ink"]!;
+      expect(contrastRatio(ink, accent)).toBeGreaterThanOrEqual(contrastRatio(ink === "#ffffff" ? "#0f172a" : "#ffffff", accent));
+    });
+  }
+  it("uses white ink on the dark plum and dark ink on pale yellow", () => {
+    expect(publicFormVars({ accent: "#60003d" })["--pf-accent-ink"]).toBe("#ffffff");
+    expect(publicFormVars({ accent: "#ffeb3b" })["--pf-accent-ink"]).not.toBe("#ffffff");
+  });
+});

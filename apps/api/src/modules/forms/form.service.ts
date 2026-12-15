@@ -55,7 +55,8 @@ import {
 } from "../../services/webhookDelivery.js";
 import { QUESTION_DESCRIPTION_MAX, SECTIONS_PER_FORM_MAX } from "./limits.js";
 import { stripPipingTokens } from "../../utils/pipingTokens.js";
-import { stripRichText } from "../../utils/stripRichText.js";
+import { plainQuestionLabel } from "../../utils/stripRichText.js";
+import { assertQuestionsTitled, labelForStatus } from "./questionTitles.js";
 import {
   buildManualPaymentRecord,
   getActiveManualUpi,
@@ -1104,6 +1105,9 @@ export async function updateFormSettings(
   // Setting a schedule on a not-yet-live form makes it count as an active form,
   // so that one transition runs under the active-forms lock and builds the new
   // schema from a fresh in-transaction read. Everything else is a plain update.
+  if (typeof input.scheduledPublishAt === "string" && input.scheduledPublishAt !== "") {
+    assertQuestionsTitled(answerableQuestions(schema.sections.flatMap((section) => section.questions)));
+  }
   const COUNTED_BEFORE_LIVE = ["DRAFT", "APPROVED", "CHANGES_REQUESTED", "PENDING_REVIEW"];
   const schedulesNow =
     typeof input.scheduledPublishAt === "string" &&
@@ -1279,7 +1283,7 @@ export async function createQuestion(
 
   const question: FormQuestion = {
     id: createQuestionId(),
-    label: input.label.trim(),
+    label: labelForStatus(input.label, form.status),
     description:
       input.description?.trim() ?? null,
     type: input.type,
@@ -1550,7 +1554,7 @@ export async function updateQuestion(
     }
 
     if (input.label !== undefined) {
-      question.label = input.label.trim();
+      question.label = labelForStatus(input.label, form.status);
     }
 
     if (input.description !== undefined) {
@@ -1776,10 +1780,11 @@ export async function publishForm(
     error.name = "FORM_NOT_READY";
     throw error;
   }
+  assertQuestionsTitled(questions);
   for (const question of questions) {
     const problem = validateQuestionSettings(question.type, question.settings);
     if (problem) {
-      const error = new Error(`Question "${stripRichText(question.label)}": ${problem}`);
+      const error = new Error(`Question "${plainQuestionLabel(question.label)}": ${problem}`);
       error.name = "FORM_NOT_READY";
       throw error;
     }
@@ -2878,7 +2883,7 @@ export function validateSubmission(
 
   if (missingRequiredQuestion) {
     const error = new Error(
-      `Answer required for question: ${stripRichText(missingRequiredQuestion.label)}`,
+      `Answer required for question: ${plainQuestionLabel(missingRequiredQuestion.label)}`,
     );
     error.name = "INVALID_RESPONSE";
     throw error;
@@ -2890,7 +2895,7 @@ export function validateSubmission(
     const problem = validateAnswerAgainstQuestion(question, value);
     if (problem) {
       const error = new Error(
-        `Invalid answer for "${stripRichText(question.label)}": ${problem}`,
+        `Invalid answer for "${plainQuestionLabel(question.label)}": ${problem}`,
       );
       error.name = "INVALID_RESPONSE";
       throw error;
@@ -2984,7 +2989,7 @@ export function buildConfirmationAnswerList(
   // Map of question id -> raw label, so piping tokens in one label can resolve
   // to the referenced question's label (display-only; stored labels untouched).
   const labelsById = new Map<string, string>();
-  for (const q of questions) labelsById.set(q.id, stripRichText(q.label));
+  for (const q of questions) labelsById.set(q.id, plainQuestionLabel(q.label));
 
   for (const question of questions) {
     const raw = answers[question.id];
@@ -3021,7 +3026,7 @@ export function buildConfirmationAnswerList(
     if (rendered === null || rendered.trim() === "") continue;
 
     list.push({
-      label: escapeHtml(stripPipingTokens(stripRichText(question.label), labelsById)),
+      label: escapeHtml(stripPipingTokens(plainQuestionLabel(question.label), labelsById)),
       value: escapeHtml(rendered),
     });
   }

@@ -40,7 +40,12 @@ export type SelectProps = {
   required?: boolean;
   /** Accessible name from another element (e.g. a heading or visible text). */
   "aria-labelledby"?: string;
+  /** Respondent form: the panel (portaled to <body>) copies the --pf-* theme variables and font from the trigger, light scheme only. */
+  inheritTheme?: boolean;
+  /** Called whenever the list closes (after a choice or on dismiss). */
+  onClose?: () => void;
 };
+const THEME_VARS = ["--pf-accent", "--pf-accent-ink", "--pf-accent-text", "--pf-accent-c", "--pf-ink-c", "--pf-link-c", "--pf-tint", "--pf-tint-soft", "--pf-ring", "--pf-text", "--pf-muted", "--pf-line"];
 
 const SHEET_QUERY = "(max-width: 520px)";
 
@@ -119,10 +124,13 @@ export default function Select({
   "aria-describedby": ariaDescribedBy,
   required,
   "aria-labelledby": ariaLabelledBy,
+  inheritTheme = false,
+  onClose,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; minWidth: number } | null>(null);
+  const [themeVars, setThemeVars] = useState<CSSProperties | undefined>(undefined);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: "", timer: 0 });
@@ -134,7 +142,8 @@ export default function Select({
     setOpen(false);
     setPos(null);
     if (returnFocus) triggerRef.current?.focus();
-  }, []);
+    onClose?.();
+  }, [onClose]);
 
   const reposition = useCallback(() => {
     const trigger = triggerRef.current;
@@ -199,6 +208,15 @@ export default function Select({
   function openList() {
     if (disabled) return;
     setSheet(typeof window.matchMedia === "function" && window.matchMedia(SHEET_QUERY).matches);
+    if (inheritTheme && triggerRef.current) {
+      const cs = window.getComputedStyle(triggerRef.current);
+      const vars: Record<string, string> = { colorScheme: "light", fontFamily: cs.fontFamily };
+      for (const name of THEME_VARS) {
+        const v = cs.getPropertyValue(name).trim();
+        if (v) vars[name] = v;
+      }
+      setThemeVars(vars as CSSProperties);
+    }
     setOpen(true);
   }
 
@@ -276,6 +294,7 @@ export default function Select({
     size === "sm" ? "is-sm" : "",
     fullWidth ? "is-full" : "",
     ariaInvalid ? "is-invalid" : "",
+    inheritTheme ? "pf-select" : "",
     className ?? "",
   ].filter(Boolean).join(" ");
 
@@ -312,7 +331,7 @@ export default function Select({
 
       {open
         ? createPortal(
-            <div className="app-root">
+            <div className={`app-root${inheritTheme ? " pf-select-root" : ""}`} style={themeVars}>
               {sheet ? <div className="select-backdrop" aria-hidden="true" /> : null}
               <div
                 ref={listRef}

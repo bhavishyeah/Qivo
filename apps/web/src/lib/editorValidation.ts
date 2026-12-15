@@ -79,9 +79,7 @@ export function validateQuestion(q: Question): FieldIssue[] {
   const issues: FieldIssue[] = [];
   const label = q.label ?? "";
   if (label.length > QUESTION_LABEL_MAX) issues.push(tooLong(q, "label", "The question text", label.length, QUESTION_LABEL_MAX));
-  else if (q.type !== "IMAGE_BLOCK" && label.trim() === "") {
-    issues.push({ questionId: q.id, field: "label", length: 0, limit: QUESTION_LABEL_MAX, kind: "empty", message: "The question text is empty", elementId: fieldInputId(q.id, "label") });
-  }
+  // An empty label is allowed while drafting (ghost placeholder); publishing checks it separately.
   const desc = q.description ?? "";
   const descMax = descriptionLimit(q.type);
   if (desc.length > descMax) issues.push(tooLong(q, "description", "The description", desc.length, descMax));

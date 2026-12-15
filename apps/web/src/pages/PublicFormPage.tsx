@@ -65,6 +65,7 @@ import {
 import { formatInr, normalizeUtr, validateManualPayment } from "../lib/manualUpi";
 import { ensureFontLoaded, resolveTheme } from "../lib/theme";
 import { publicFormVars } from "../lib/publicFormTheme";
+import PublicDropdown from "../components/PublicDropdown";
 import type { AnswerValue, PublicForm, Question, Section } from "../types";
 import { QuestionImage } from "../components/QuestionImage";
 import { GridQuestion } from "../components/GridQuestion";
@@ -1701,7 +1702,9 @@ export function QuestionField({
   const resolvedLabel = plainPipedLabel(question.label, allQuestions, answers);
   const labelTransform = (s: string) => resolvePipedLabel(s, allQuestions, answers);
 
-  const label = (
+  // An empty label (draft in progress) renders nothing for respondents.
+  const hasLabel = stripRichText(question.label).trim() !== "";
+  const label = !hasLabel ? null : (
     <span className="question-label">
       <RichText text={question.label} transform={labelTransform} />
       {question.required ? (
@@ -1716,7 +1719,7 @@ export function QuestionField({
   if (question.type === "TEXT_BLOCK") {
     return (
       <div className="question-field question-block">
-        <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3>
+        {hasLabel ? <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3> : null}
         {description ? (
           <p className="muted question-block-text" style={{ whiteSpace: "pre-wrap" }}>
             <RichText text={description} />
@@ -1823,29 +1826,24 @@ export function QuestionField({
   if (question.type === "DROPDOWN") {
     return (
       <div className="question-field">
-        <label htmlFor={inputId}>{label}</label>
+        {hasLabel ? <label id={`${inputId}-label`} htmlFor={inputId}>{label}</label> : null}
         {descriptionElement}
-        <select
+        <PublicDropdown
           id={inputId}
-          className="question-select"
+          labelId={hasLabel ? `${inputId}-label` : undefined}
+          name={question.id}
           value={typeof value === "string" ? value : ""}
-          onChange={(event) => onChange(question.id, event.target.value)}
+          options={displayOptions(question, shuffleSeed)}
+          onChange={(next) => onChange(question.id, next)}
           onBlur={onBlur}
-          aria-required={question.required ? true : undefined}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={
+          required={question.required}
+          invalid={Boolean(error)}
+          describedBy={
             [description ? descriptionId : null, error ? errorId : null]
               .filter(Boolean)
               .join(" ") || undefined
           }
-        >
-          <option value="">Choose</option>
-          {displayOptions(question, shuffleSeed).map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        />
         {errorElement}
       </div>
     );

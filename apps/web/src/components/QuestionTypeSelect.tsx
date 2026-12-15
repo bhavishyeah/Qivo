@@ -11,7 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { computeMenuPosition, nextMenuIndex, type MenuKey } from "../lib/menuNav";
 import type { QuestionType } from "../types";
-import { groupQuestionTypes } from "../lib/questionTypes";
+import { groupQuestionTypes, QUESTION_TYPE_HINTS } from "../lib/questionTypes";
 import { CaretIcon, QuestionTypeIcon } from "./questionIcons";
 
 type QuestionTypeSelectProps = {
@@ -162,6 +162,7 @@ export default function QuestionTypeSelect({ value, types, labels, onChange }: Q
                 >
                   <span className="popover-menu-icon" aria-hidden="true"><QuestionTypeIcon type={type} /></span>
                   <span>{labels[type]}</span>
+                  {QUESTION_TYPE_HINTS[type] ? <span className="popover-menu-hint">{QUESTION_TYPE_HINTS[type]}</span> : null}
                 </div>
                   ))}
                 </Fragment>

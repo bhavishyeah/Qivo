@@ -1,5 +1,8 @@
 import type { Question, QuestionOption } from "../types";
+import { flushSync } from "react-dom";
 import { GRID_LABEL_MAX } from "../lib/limits";
+import OptionTextarea from "./OptionTextarea";
+import { focusField } from "../lib/focusField";
 
 function nextValue(prefix: string, list: QuestionOption[]): string {
   let n = list.length + 1;
@@ -8,34 +11,49 @@ function nextValue(prefix: string, list: QuestionOption[]): string {
 }
 
 function OptionList({
+  questionId,
   title,
   prefix,
   noun,
   items,
   onChange,
 }: {
+  questionId: string;
   title: string;
   prefix: string;
   noun: string;
   items: QuestionOption[];
   onChange: (items: QuestionOption[]) => void;
 }) {
+  const fieldId = (i: number) => `grid-${questionId}-${prefix}-${i}`;
+  function insertAt(at: number) {
+    flushSync(() =>
+      onChange([
+        ...items.slice(0, at),
+        { value: nextValue(prefix, items), label: `${noun} ${items.length + 1}` },
+        ...items.slice(at),
+      ]),
+    );
+    focusField(fieldId(at), true);
+  }
   return (
     <div className="grid-editor-list">
       <strong className="grid-editor-title">{title}</strong>
       {items.map((item, idx) => (
-        <div className="editor-option-row" key={item.value}>
+        <div className="editor-option-row is-grid" key={item.value}>
           <span className="grid-editor-index" aria-hidden="true">{idx + 1}.</span>
-          <input
-            type="text"
-            className="editor-option-input"
-            aria-label={`${noun} ${idx + 1}`}
+          <OptionTextarea
+            id={fieldId(idx)}
+            ariaLabel={`${noun} ${idx + 1}`}
             value={item.label}
             maxLength={GRID_LABEL_MAX}
-            onClick={(e) => e.stopPropagation()}
-            onChange={(e) =>
-              onChange(items.map((it, i) => (i === idx ? { ...it, label: e.target.value } : it)))
-            }
+            onValueChange={(v) => onChange(items.map((it, i) => (i === idx ? { ...it, label: v } : it)))}
+            onEnter={() => insertAt(idx + 1)}
+            onBackspaceEmpty={() => {
+              if (items.length <= 1) return;
+              flushSync(() => onChange(items.filter((_, i) => i !== idx)));
+              focusField(fieldId(Math.max(0, idx - 1)));
+            }}
           />
           {items.length > 1 ? (
             <button
@@ -49,15 +67,17 @@ function OptionList({
             >
               {"\u00d7"}
             </button>
-          ) : null}
+          ) : <span className="editor-option-remove-slot" aria-hidden="true" />}
         </div>
       ))}
       <button
         type="button"
         className="editor-add-option"
+        onPointerDown={(e) => e.preventDefault()}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
-          onChange([...items, { value: nextValue(prefix, items), label: `${noun} ${items.length + 1}` }]);
+          insertAt(items.length);
         }}
       >
         Add {noun.toLowerCase()}
@@ -65,7 +85,6 @@ function OptionList({
     </div>
   );
 }
-
 /** Editor body for multiple-choice and checkbox grids: rows, columns and the per-row requirement. */
 export function GridEditor({
   question,
@@ -81,8 +100,8 @@ export function GridEditor({
   return (
     <div className="grid-editor" onClick={(e) => e.stopPropagation()}>
       <div className="grid-editor-lists">
-        <OptionList title="Rows" prefix="row" noun="Row" items={rows} onChange={(rows) => patch({ rows })} />
-        <OptionList title="Columns" prefix="col" noun="Column" items={columns} onChange={(columns) => patch({ columns })} />
+        <OptionList questionId={question.id} title="Rows" prefix="row" noun="Row" items={rows} onChange={(rows) => patch({ rows })} />
+        <OptionList questionId={question.id} title="Columns" prefix="col" noun="Column" items={columns} onChange={(columns) => patch({ columns })} />
       </div>
       <label className="grid-editor-require">
         <input

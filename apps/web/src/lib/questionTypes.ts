@@ -132,3 +132,9 @@ export function starValues(min: number, max: number): number[] {
 export function isValidTime(value: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
+
+/** Muted hints in the type picker that tell the choice types apart. */
+export const QUESTION_TYPE_HINTS: Partial<Record<QuestionType, string>> = {
+  SINGLE_CHOICE: "Pick one",
+  MULTIPLE_CHOICE: "Pick many",
+};

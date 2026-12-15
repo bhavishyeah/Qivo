@@ -760,3 +760,74 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Buttons use the EXACT form accent. Ink is picked by contrast (--pf-accent-ink). The preview-only button keeps
+   the accent at full strength: the global button:disabled opacity washed dark accents out to a light mauve. */
+.public-form-shell .submit-button {
+  color: var(--pf-ink-c);
+}
+.public-form-shell .submit-button.is-preview-only:disabled,
+.public-form-shell .submit-button.is-preview-only[aria-disabled="true"] {
+  opacity: 1;
+}
+.public-form-shell .submit-button.is-preview-only {
+  cursor: default;
+  pointer-events: none;
+}
+.appearance-preview .submit-button:disabled,
+.appearance-preview .submit-button[aria-disabled="true"] {
+  opacity: 1;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* Respondent dropdown: the custom Select themed with the form variables (light only, text wraps). */
+.public-form-shell .select-trigger.pf-select {
+  height: auto;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid var(--qivo-input-border, #94a3b8);
+  border-radius: var(--qivo-radius-control, 12px);
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  line-height: 1.4;
+}
+.public-form-shell .select-trigger.pf-select:hover:not(:disabled) { border-color: var(--pf-accent-c); }
+.public-form-shell .select-trigger.pf-select:focus-visible,
+.public-form-shell .select-trigger.pf-select[aria-expanded="true"] {
+  border-color: var(--pf-accent-c);
+  box-shadow: 0 0 0 3px var(--pf-ring);
+}
+.public-form-shell .select-trigger.pf-select.is-invalid { border-color: #dc2626; }
+.public-form-shell .select-trigger.pf-select .select-trigger-text {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.public-form-shell .select-trigger.pf-select .select-trigger-text.is-placeholder { color: #64748b; }
+.public-form-shell .select-trigger.pf-select > svg { color: #5b6b80; }
+.pf-select-root .popover-menu.select-panel {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--qivo-radius-control, 12px);
+  color-scheme: light;
+  font-family: inherit;
+}
+.pf-select-root .popover-menu.select-panel.is-sheet { border-radius: 16px 16px 0 0; }
+.pf-select-root .select-option {
+  min-height: 44px;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: #0f172a;
+}
+.pf-select-root .select-option-label { font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
+.pf-select-root .select-option:hover:not(.is-disabled),
+.pf-select-root .select-option:focus { background: var(--pf-tint, #eff6ff); }
+.pf-select-root .select-option:focus-visible { box-shadow: inset 0 0 0 2px var(--pf-accent-c, #2563eb); }
+.pf-select-root .select-option.is-selected { background: var(--pf-tint, #eff6ff); color: var(--pf-link-c, #1d4ed8); }
+.pf-select-root .select-option.is-selected .select-option-label { font-weight: 700; }
+.pf-select-root .select-option-check { color: var(--pf-link-c, #1d4ed8); }
+.public-form-shell .question-label-empty { color: #64748b; font-style: italic; font-weight: 400; }

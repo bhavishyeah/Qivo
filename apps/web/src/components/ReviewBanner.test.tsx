@@ -17,7 +17,7 @@ describe("ReviewBanner", () => {
     render(<ReviewBanner sections={[sections[0]!]} currentIndex={0} onJump={() => {}} />);
     expect(screen.getByText("Review and update")).toBeTruthy();
     expect(screen.queryByText("Skip to last section")).toBeNull();
-    expect(screen.queryByLabelText(/Jump to section/)).toBeNull();
+    expect(screen.queryByText(/Jump to section/)).toBeNull();
   });
 
   it("skips to the last section", async () => {
@@ -28,10 +28,13 @@ describe("ReviewBanner", () => {
   });
 
   it("jumps to a chosen section and labels untitled ones", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
     const onJump = vi.fn();
     render(<ReviewBanner sections={sections} currentIndex={0} onJump={onJump} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /Jump to section/ }));
     expect(screen.getByRole("option", { name: "2. Section 2" })).toBeTruthy();
-    await userEvent.setup().selectOptions(screen.getByLabelText(/Jump to section/), "1");
+    await user.click(screen.getByRole("option", { name: "2. Section 2" }));
     expect(onJump).toHaveBeenCalledWith(1);
   });
 

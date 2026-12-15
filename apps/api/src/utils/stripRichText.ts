@@ -259,3 +259,8 @@ export function escapeRichText(text: string): string {
 export function hasRichMarkup(text: string): boolean {
   return parseRichText(text).some((t) => t.type !== "text");
 }
+
+/** Plain question label for emails, webhooks and errors: an empty (draft) label reads "Untitled question". */
+export function plainQuestionLabel(label: string | null | undefined): string {
+  return stripRichText(label ?? '').trim() || 'Untitled question';
+}

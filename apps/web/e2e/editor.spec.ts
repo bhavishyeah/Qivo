@@ -30,7 +30,8 @@ test('adds a question from the toolbar and shows it open for editing', async ({ 
 
   await toolbar(page).getByRole('button', { name: 'Add question', exact: true }).click()
 
-  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveValue('Untitled question')
+  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveAttribute('placeholder', 'Untitled question')
   expect(api.callsTo('POST', /\/questions$/)).toHaveLength(1)
   await expect.poll(() => api.questionsOf(form.id).length).toBe(2)
 })
@@ -84,7 +85,7 @@ test('inserts a new question right after the selected one', async ({ page, api }
   await expect(page.locator('article.editor-question')).toHaveCount(4)
   await expect
     .poll(() => api.questionsOf(form.id).map((q) => q.label))
-    .toEqual(['First question', 'Untitled question', 'Second question', 'Third question'])
+    .toEqual(['First question', '', 'Second question', 'Third question'])
 })
 
 test('clicking outside the open question collapses it', async ({ page, api }) => {
@@ -231,7 +232,7 @@ test('the + in a section row inserts after the selected question of that section
 
   await expect
     .poll(() => api.questionsOf(form.id).map((q) => q.label))
-    .toEqual(['First question', 'Untitled question', 'Second question', 'Third question'])
+    .toEqual(['First question', '', 'Second question', 'Third question'])
 })
 
 test('the floating toolbar starts with Home and Save now', async ({ page, api }) => {
