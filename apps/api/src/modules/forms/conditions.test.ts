@@ -174,6 +174,10 @@ describe("updateQuestionSchema condition group", () => {
     expect(parse({ conditionGroup: { match: "any", rules: [{ questionId: "q1", operator: "in", value: ["a"] }] }, conditions: null }).success).toBe(true);
     expect(parse({ conditionGroup: null }).success).toBe(true);
   });
+  it("accepts an empty option set as a draft (publish blocks it)", () => {
+    expect(parse({ conditionGroup: { match: "any", rules: [{ questionId: "q1", operator: "in", value: [] }] } }).success).toBe(true);
+    expect(parse({ conditionGroup: { match: "any", rules: [{ questionId: "q1", operator: "not_in", value: [] }] } }).success).toBe(true);
+  });
   it("rejects bad shapes", () => {
     expect(parse({ conditionGroup: { match: "some", rules: [{ questionId: "q1", operator: "equals", value: "a" }] } }).success).toBe(false);
     expect(parse({ conditionGroup: { match: "any", rules: [] } }).success).toBe(false);

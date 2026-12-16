@@ -322,7 +322,7 @@ const conditionRuleV2Schema = z
   .object({
     questionId: z.string().min(1),
     operator: z.enum(["equals", "not_equals", "contains", "not_empty", "in", "not_in"]),
-    value: z.union([z.string().max(10_000), z.array(z.string().min(1).max(500)).min(1).max(50)]).optional(),
+    value: z.union([z.string().max(10_000), z.array(z.string().min(1).max(500)).max(50)]).optional(),
   })
   .superRefine((rule, ctx) => {
     const isSet = rule.operator === "in" || rule.operator === "not_in";
