@@ -2,6 +2,12 @@
 // Family names of the self-hosted form fonts in apps/web/public/fonts/form/.
 
 export const SELF_HOSTED_FONT_FAMILIES = [
+  "Broadsheet",
   "Fraunces",
   "IBM Plex Mono",
+  "Oddfellow",
+  "Riot",
+  "Signal",
+  "Slipstream",
+  "Thickery",
 ] as const;

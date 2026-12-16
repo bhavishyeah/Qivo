@@ -15,11 +15,23 @@ export type SelfHostedFont = {
 };
 
 export const SELF_HOSTED_FONTS: readonly SelfHostedFont[] = [
+  { name: "Broadsheet", slug: "broadsheet", fileBase: "Broadsheet", cssFamily: "Broadsheet (self-hosted)", category: "sans-serif", weights: [400], italics: [] },
   { name: "Fraunces", slug: "fraunces", fileBase: "Fraunces", cssFamily: "Fraunces (self-hosted)", category: "serif", weights: [400, 700], italics: [] },
   { name: "IBM Plex Mono", slug: "ibm-plex-mono", fileBase: "IBM-Plex-Mono", cssFamily: "IBM Plex Mono (self-hosted)", category: "monospace", weights: [400, 500], italics: [] },
+  { name: "Oddfellow", slug: "oddfellow", fileBase: "Oddfellow", cssFamily: "Oddfellow (self-hosted)", category: "sans-serif", weights: [400], italics: [] },
+  { name: "Riot", slug: "riot", fileBase: "Riot", cssFamily: "Riot (self-hosted)", category: "sans-serif", weights: [400], italics: [] },
+  { name: "Signal", slug: "signal", fileBase: "Signal", cssFamily: "Signal (self-hosted)", category: "sans-serif", weights: [400], italics: [] },
+  { name: "Slipstream", slug: "slipstream", fileBase: "Slipstream", cssFamily: "Slipstream (self-hosted)", category: "sans-serif", weights: [400], italics: [] },
+  { name: "Thickery", slug: "thickery", fileBase: "Thickery", cssFamily: "Thickery (self-hosted)", category: "sans-serif", weights: [400], italics: [] },
 ];
 
 export const SELF_HOSTED_FONT_NAMES = [
+  "Broadsheet",
   "Fraunces",
   "IBM Plex Mono",
+  "Oddfellow",
+  "Riot",
+  "Signal",
+  "Slipstream",
+  "Thickery",
 ] as const;
