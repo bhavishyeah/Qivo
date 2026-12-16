@@ -1112,3 +1112,18 @@ form.invite-form {
   flex: 1;
   min-width: 0;
 }
+
+/* Title-and-description block: gallery editor */
+.block-gallery-editor { display: grid; gap: 8px; margin: 10px 0 4px; }
+.block-gallery-strip { list-style: none; margin: 0; padding: 2px 0; display: flex; gap: 8px; overflow-x: auto; }
+.block-gallery-strip li { flex: 0 0 auto; border-radius: 10px; }
+.block-gallery-strip li.is-drop { outline: 2px dashed var(--editor-accent, var(--qivo-primary)); outline-offset: 2px; }
+.block-gallery-thumb { width: 72px; height: 54px; padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: #f4f4f5; cursor: pointer; }
+.block-gallery-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.block-gallery-thumb.is-selected { border-color: var(--editor-accent, var(--qivo-primary)); }
+.block-gallery-detail { display: grid; gap: 6px; }
+.block-gallery-actions { display: flex; align-items: center; gap: 4px; }
+.block-gallery-pos { margin-right: auto; font-size: 0.85rem; }
+.block-gallery-actions .editor-icon-btn { min-width: 44px; min-height: 44px; }
+.block-gallery-actions .editor-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.block-gallery-add { display: grid; justify-items: start; gap: 4px; }

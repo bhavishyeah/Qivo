@@ -19,6 +19,8 @@ import { publicFormVars } from "../lib/publicFormTheme";
 import PublicDropdown from "../components/PublicDropdown";
 import SignaturePad from "../components/SignaturePad";
 import { QuestionImage } from "../components/QuestionImage";
+import { ImageGallery } from "../components/ImageGallery";
+import { getBlockImages } from "../lib/blockImages";
 import ChoiceOther from "../components/ChoiceOther";
 import {
   isOtherAnswer,
@@ -448,6 +450,7 @@ function PreviewQuestion({
             <RichText text={question.description} block />
           </div>
         ) : null}
+        <ImageGallery images={getBlockImages(question)} label={stripRichText(question.label)} />
       </div>
     );
   }

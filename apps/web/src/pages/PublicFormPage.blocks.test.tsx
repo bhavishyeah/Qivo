@@ -48,6 +48,30 @@ describe("PublicFormPage blocks and images", () => {
     expect(html).not.toContain("required-mark");
   });
 
+  it("renders a TEXT_BLOCK gallery from settings.images and from a legacy imageUrl", () => {
+    const gallery = render({
+      id: "t2", label: "Venue", type: "TEXT_BLOCK", required: false,
+      settings: { images: [{ url: IMG, caption: "One" }, { url: IMG.replace("a.png", "b.png"), caption: "Two" }] },
+    });
+    expect(gallery).toContain("block-gallery");
+    expect(gallery).toContain("Next image");
+    expect(gallery).toContain("Image 1 of 2");
+    const legacy = render({ id: "t3", label: "Venue", type: "TEXT_BLOCK", required: false, imageUrl: IMG });
+    expect(legacy).toContain("block-gallery-single");
+    expect(legacy).not.toContain("Next image");
+    const none = render({ id: "t4", label: "Venue", type: "TEXT_BLOCK", required: false });
+    expect(none).not.toContain("block-gallery");
+  });
+
+  it("leaves the standalone IMAGE_BLOCK on QuestionImage, never the gallery", () => {
+    const html = render({
+      id: "i2", label: "Image", type: "IMAGE_BLOCK", required: false, imageUrl: IMG,
+      settings: { images: [{ url: IMG }, { url: IMG }] },
+    });
+    expect(html).toContain("question-image");
+    expect(html).not.toContain("block-gallery");
+  });
+
   it("renders an IMAGE_BLOCK image with its caption", () => {
     const html = render({
       id: "i1",

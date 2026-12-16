@@ -41,6 +41,8 @@ import Logo from "../components/Logo";
 import QuestionTypeSelect from "../components/QuestionTypeSelect";
 import { GridEditor } from "../components/GridEditor";
 import { IMAGE_SIZES } from "../components/QuestionImage";
+import { BlockGalleryEditor } from "../components/BlockGalleryEditor";
+import { getBlockImages, type BlockImage } from "../lib/blockImages";
 import Modal from "../components/Modal";
 import Select from "../components/Select";
 import ColorPicker from "../components/ColorPicker";
@@ -2466,6 +2468,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
                           onDelete={() => void deleteEditorQuestion(question.id)}
                           onDuplicate={() => void duplicateQuestion(question)}
                           onAddImage={() => pickImageFor(question.id)}
+                          uploadBlockImage={formId ? (file, onProgress) => uploadEditorImage(formId, file, onProgress) : undefined}
                           imageUploadPercent={imageUpload?.id === question.id ? imageUpload.percent : null}
                           imageError={imageError?.id === question.id ? imageError.message : ""}
                           saveFailure={failedMessages.get(question.id) ?? ""}
@@ -2907,6 +2910,7 @@ function QuestionCard({
   onMove,
   onEditSectionLogic,
   onAddImage,
+  uploadBlockImage,
   imageUploadPercent = null,
   imageError = "",
   saveFailure = "",
@@ -2943,6 +2947,8 @@ function QuestionCard({
   onEditSectionLogic: () => void;
   /** Opens the image file picker for this card (add or change). */
   onAddImage?: () => void;
+  /** Uploads one gallery image of a title-and-description block. */
+  uploadBlockImage?: (file: File, onProgress: (percent: number) => void) => Promise<string>;
   /** Upload progress (0-100) while this card's image uploads, else null. */
   imageUploadPercent?: number | null;
   imageError?: string;
@@ -3195,7 +3201,7 @@ function QuestionCard({
                   labels={QUESTION_TYPE_LABELS}
                   onChange={changeType}
                 />
-              ) : (
+              ) : question.type === "TEXT_BLOCK" ? null : (
                 <span className="editor-badge">{QUESTION_TYPE_LABELS[question.type]}</span>
               )}
               {richLabel ? <div ref={setToolbarSlot} className="editor-question-toolbar-slot" /> : null}
@@ -3220,6 +3226,18 @@ function QuestionCard({
             ) : null}
 
             {question.type === "TEXT_BLOCK" ? <LimitCounter noun="Description" length={(question.description ?? "").length} limit={TEXT_BLOCK_DESCRIPTION_MAX} /> : null}
+            {question.type === "TEXT_BLOCK" && uploadBlockImage ? (
+              <BlockGalleryEditor
+                images={getBlockImages(question)}
+                upload={uploadBlockImage}
+                onChange={(images: BlockImage[]) =>
+                  onChange(question.id, {
+                    settings: { ...question.settings, images },
+                    // A legacy single image is now part of the gallery.
+                    ...(question.imageUrl ? { imageUrl: null, imageAlign: undefined, imageWidth: undefined, imageCaption: null } : {}),
+                  })}
+              />
+            ) : null}
             {/* Description */}
             {answerable && showDesc ? (
               <div className="editor-desc-row">

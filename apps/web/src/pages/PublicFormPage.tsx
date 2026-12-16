@@ -68,6 +68,8 @@ import { publicFormVars } from "../lib/publicFormTheme";
 import PublicDropdown from "../components/PublicDropdown";
 import type { AnswerValue, PublicForm, Question, Section } from "../types";
 import { QuestionImage } from "../components/QuestionImage";
+import { ImageGallery } from "../components/ImageGallery";
+import { getBlockImages } from "../lib/blockImages";
 import { GridQuestion } from "../components/GridQuestion";
 import { StarRating } from "../components/StarRating";
 import { isAnswerMissing } from "../lib/questionTypes";
@@ -1727,6 +1729,7 @@ export function QuestionField({
             <RichText text={description} block />
           </div>
         ) : null}
+        <ImageGallery images={getBlockImages(question)} label={stripRichText(question.label)} />
       </div>
     );
   }

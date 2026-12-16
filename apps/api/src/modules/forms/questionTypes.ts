@@ -6,7 +6,8 @@
  * Mirrored (types only) in apps/web/src/lib/questionTypes.ts.
  */
 
-import { GRID_LABEL_MAX, GRID_VALUE_MAX, SCALE_LABEL_MAX } from "./limits.js";
+import { GRID_LABEL_MAX, GRID_VALUE_MAX, IMAGES_PER_BLOCK_MAX, IMAGE_CAPTION_MAX, SCALE_LABEL_MAX } from "./limits.js";
+import { validateQuestionImageUrl } from "./questionImage.js";
 
 export type GridOption = { value: string; label: string };
 export type GridConfig = {
@@ -68,6 +69,32 @@ export function scaleBounds(
 }
 
 /**
+ * Gallery of a title-and-description block: `settings.images`, up to
+ * IMAGES_PER_BLOCK_MAX items of `{ url, alt?, caption? }` whose urls pass the
+ * same Cloudinary allow-list as question images.
+ */
+export function validateBlockImages(images: unknown): string | null {
+  if (images === undefined) return null;
+  if (!Array.isArray(images)) return "images must be a list.";
+  if (images.length > IMAGES_PER_BLOCK_MAX) {
+    return `A block can have at most ${IMAGES_PER_BLOCK_MAX} images.`;
+  }
+  for (const item of images) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) return "Each image needs a url.";
+    const { url, alt, caption } = item as Record<string, unknown>;
+    if (typeof url !== "string" || url.length > 2000 || validateQuestionImageUrl(url) !== null) {
+      return "Each image must be uploaded through the form editor.";
+    }
+    for (const text of [alt, caption]) {
+      if (text !== undefined && (typeof text !== "string" || text.length > IMAGE_CAPTION_MAX)) {
+        return `Image captions must be text up to ${IMAGE_CAPTION_MAX} characters.`;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Check the settings a question of `type` needs. Returns a message, or null
  * when valid (or when the type has no structured settings).
  */
@@ -75,6 +102,7 @@ export function validateQuestionSettings(
   type: string,
   settings: Record<string, unknown> | undefined,
 ): string | null {
+  if (type === "TEXT_BLOCK") return validateBlockImages(settings?.["images"]);
   if (type === "LINEAR_SCALE") {
     const { min, max } = scaleBounds(type, settings);
     if (!Number.isInteger(min) || (min !== 0 && min !== 1)) {

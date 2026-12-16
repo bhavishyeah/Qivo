@@ -39,5 +39,7 @@ export const QUESTIONS_PER_FORM_MAX = 500;
 export const SECTIONS_PER_FORM_MAX = 100;
 /** Image caption. */
 export const IMAGE_CAPTION_MAX = 300;
+/** Images in a title-and-description block gallery. */
+export const IMAGES_PER_BLOCK_MAX = 10;
 /** Linear-scale min/max label. */
 export const SCALE_LABEL_MAX = 100;

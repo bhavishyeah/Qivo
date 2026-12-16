@@ -45,6 +45,8 @@ export type QuestionSettings = {
   allowOther?: boolean;
   // Choice questions: show options in a random order per respondent.
   shuffleOptions?: boolean;
+  // Title-and-description blocks: gallery shown under the text (up to 10).
+  images?: Array<{ url: string; alt?: string; caption?: string }>;
 };
 
 export type ConditionRule = {
