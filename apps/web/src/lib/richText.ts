@@ -74,11 +74,11 @@ export function allowedUrl(raw: string): string | null {
 }
 
 /** Try to read `[text](url)` at `start` (src[start] === "["). */
-function readLink(src: string, start: number): { end: number; text: string; href: string } | null {
+function readLink(src: string, start: number, v2 = false): { end: number; text: string; href: string } | null {
   let j = start + 1;
   for (; j < src.length; j++) {
     const c = src[j]!;
-    if (c === "\\" && ESCAPABLE.includes(src[j + 1] ?? "")) {
+    if (c === "\\" && (ESCAPABLE.includes(src[j + 1] ?? "") || (v2 && (src[j + 1] === "\\" || src[j + 1] === "^")))) {
       j++;
       continue;
     }
@@ -104,7 +104,7 @@ function readLink(src: string, start: number): { end: number; text: string; href
   return href ? { end: k, text, href } : null;
 }
 
-function scan(src: string, allowLinks: boolean): Item[] {
+function scan(src: string, allowLinks: boolean, v2 = false): Item[] {
   const items: Item[] = [];
   let buf = "";
   const flush = () => {
@@ -116,6 +116,16 @@ function scan(src: string, allowLinks: boolean): Item[] {
   let i = 0;
   while (i < src.length) {
     const c = src[i]!;
+    if (v2 && c === "\\" && src[i + 1] === "\\") {
+      buf += "\\";
+      i += 2;
+      continue;
+    }
+    if (v2 && c === "\\" && src[i + 1] === "^") {
+      // Invisible mark-boundary separator (counts as punctuation for delimiter flanking).
+      i += 2;
+      continue;
+    }
     if (c === "\\" && ESCAPABLE.includes(src[i + 1] ?? "")) {
       buf += src[i + 1];
       i += 2;
@@ -140,12 +150,12 @@ function scan(src: string, allowLinks: boolean): Item[] {
       continue;
     }
     if (c === "[" && allowLinks) {
-      const link = readLink(src, i);
+      const link = readLink(src, i, v2);
       if (link) {
         flush();
         items.push({
           k: "token",
-          token: { type: "link", href: link.href, children: parseInner(link.text) },
+          token: { type: "link", href: link.href, children: parseInner(link.text, v2) },
         });
         i = link.end;
         continue;
@@ -229,25 +239,84 @@ function resolve(items: Item[]): RichToken[] {
   return stack[0]!.children;
 }
 
-function parseInner(text: string): RichToken[] {
-  return resolve(scan(text, false));
+function parseInner(text: string, v2 = false): RichToken[] {
+  return resolve(scan(text, false, v2));
 }
 
 function needsParse(text: string): boolean {
   return /[*_[\\]/.test(text);
 }
 
-/** Parse stored text into tokens. Text without any marker character is a single text token. */
-export function parseRichText(text: string): RichToken[] {
+/**
+ * Parse stored inline text into tokens. Text without any marker character is a single text token.
+ * `v2` turns on the v2 inline additions (`\\` literal backslash, `\^` invisible separator); the
+ * caller passes the body of a v2 string (header and line syntax already removed).
+ */
+export function parseRichText(text: string, v2 = false): RichToken[] {
   if (!text) return [];
   if (!needsParse(text)) return [{ type: "text", text }];
-  return resolve(scan(text, true));
+  return resolve(scan(text, true, v2));
+}
+
+/** First line of a v2 string. Everything without it is legacy and parsed exactly as before. */
+export const V2_HEADER = "::rt2\n";
+
+export function isV2(text: string): boolean {
+  return text.startsWith(V2_HEADER);
+}
+
+export type Align = "left" | "center" | "right";
+export type V2Line = { kind: "p" | "ul" | "ol"; align: Align; text: string };
+
+/** Classify one line of a v2 string body (see design-richtext.md, line grammar). */
+export function classifyV2Line(line: string): V2Line {
+  const aligned = /^::(center|right)(?: (.*))?$/.exec(line);
+  if (aligned) return { kind: "p", align: aligned[1] as Align, text: aligned[2] ?? "" };
+  if (/^\\[-0-9:]/.test(line)) return { kind: "p", align: "left", text: line.slice(1) };
+  const bullet = /^-(?: (.*))?$/.exec(line);
+  if (bullet) return { kind: "ul", align: "left", text: bullet[1] ?? "" };
+  const ordered = /^\d{1,9}\.(?: (.*))?$/.exec(line);
+  if (ordered) return { kind: "ol", align: "left", text: ordered[1] ?? "" };
+  return { kind: "p", align: "left", text: line };
+}
+
+/** The lines of a v2 string (header dropped), one block line each. */
+export function readV2Lines(text: string): V2Line[] {
+  const body = isV2(text) ? text.slice(V2_HEADER.length) : text;
+  return body.split("\n").map(classifyV2Line);
+}
+
+function stripLegacy(text: string): string {
+  if (!text || !needsParse(text)) return text;
+  return plainOf(resolve(scan(text, true)));
+}
+
+/**
+ * Plain text of a rich string with block structure: list items become "• item" / "1. item"
+ * (renumbered), alignment directives vanish, one newline per block. Legacy strings are
+ * returned exactly as stripRichText(legacy) does.
+ */
+export function stripRichBlocks(text: string): string {
+  if (!text || !isV2(text)) return stripLegacy(text);
+  const out: string[] = [];
+  let n = 0;
+  let prev: V2Line["kind"] | null = null;
+  for (const line of readV2Lines(text)) {
+    const plain = plainOf(parseRichText(line.text, true));
+    if (line.kind === "ol") {
+      n = prev === "ol" ? n + 1 : 1;
+      out.push(`${n}. ${plain}`);
+    } else if (line.kind === "ul") out.push(`\u2022 ${plain}`);
+    else out.push(plain);
+    prev = line.kind;
+  }
+  return out.join("\n");
 }
 
 /** Plain text of a rich string: markers removed, escapes undone, links reduced to their text. */
 export function stripRichText(text: string): string {
-  if (!text || !needsParse(text)) return text;
-  return plainOf(resolve(scan(text, true)));
+  if (!text) return text;
+  return isV2(text) ? stripRichBlocks(text) : stripLegacy(text);
 }
 
 /** Escape characters that would otherwise read as markup. */
@@ -258,4 +327,21 @@ export function escapeRichText(text: string): string {
 /** True when the text contains any formatting or link markup. */
 export function hasRichMarkup(text: string): boolean {
   return parseRichText(text).some((t) => t.type !== "text");
+}
+
+/**
+ * (Web only.) "example.com" gets https://, "a@b.co" gets mailto:. Null when the result is not an
+ * allowed link or would not read back as one link (for example unbalanced parentheses).
+ */
+export function normalizeLinkUrl(input: string): string | null {
+  const raw = input.trim();
+  if (!raw) return null;
+  let url = raw;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+    url = /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(raw) ? `mailto:${raw}` : `https://${raw.replace(/^\/+/, "")}`;
+  }
+  const allowed = allowedUrl(url);
+  if (!allowed) return null;
+  const probe = parseRichText(`[x](${allowed})`);
+  return probe.length === 1 && probe[0]!.type === "link" ? allowed : null;
 }

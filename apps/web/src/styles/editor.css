@@ -94,8 +94,7 @@
 }
 
 /* Inputs inside the builder get the Orchid halo behind the focus underline */
-.editor-question-title:focus,
-.editor-form-header-desc-input:focus {
+.editor-question-title:focus {
   box-shadow: 0 0 0 3px var(--color-focus-halo);
 }
 
@@ -882,26 +881,37 @@ form.invite-form {
     padding: 6px 10px;
   }
 }
-/* Rich text toolbar beneath a focused label/description field. */
+/* Flat formatting toolbar directly under a focused rich text field: icons only, no border or pill. */
 .rt-wrap {
   margin: var(--space-1) 0 var(--space-2);
 }
 
-.rt-toolbar {
-  display: inline-flex;
+.rt-bar {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
+  max-width: 460px;
+}
+
+.rt-wrap.has-block-tools .rt-bar {
+  max-width: 560px;
+}
+
+.rt-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--color-border);
 }
 
 .rt-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
+  flex: 1 1 0;
+  min-width: 36px;
   height: 36px;
   padding: 0;
   border: 0;
@@ -909,6 +919,31 @@ form.invite-form {
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+  .rt-btn {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
+/* Phones: a grid of 5 columns, so 10 buttons make two even rows and the 5-button title bar one. */
+@media (max-width: 480px) {
+  .rt-bar {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    max-width: none;
+  }
+
+  .rt-sep {
+    display: none;
+  }
+
+  .rt-btn {
+    min-width: 0;
+  }
 }
 
 .rt-btn:hover {
@@ -919,6 +954,12 @@ form.invite-form {
 .rt-btn[aria-pressed="true"] {
   background: var(--color-selected);
   color: var(--color-text);
+}
+
+.rt-btn[aria-disabled="true"] {
+  color: var(--color-text-subtle);
+  opacity: 0.45;
+  cursor: default;
 }
 
 .rt-btn:focus-visible {
@@ -937,7 +978,7 @@ form.invite-form {
 .rt-link-input {
   flex: 1;
   min-width: 160px;
-  height: 36px;
+  height: 40px;
   padding: 0 var(--space-3);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
@@ -947,7 +988,7 @@ form.invite-form {
 }
 
 .rt-link-apply {
-  height: 36px;
+  height: 40px;
   padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-md);
@@ -964,38 +1005,29 @@ form.invite-form {
   font-size: var(--text-sm);
 }
 
-.rt-preview {
-  margin: var(--space-2) 0 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--color-border-strong);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  background: var(--color-surface-sunken);
-  color: var(--color-text);
-  font-size: var(--text-base);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.rt-preview-label {
-  margin-right: var(--space-1);
+.rt-load-error {
+  margin: var(--space-1) 0 0;
   color: var(--color-text-subtle);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
+  font-size: var(--text-sm);
 }
 
-.rt-preview a {
+.rt-retry {
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
   color: var(--color-link);
+  font: inherit;
   text-decoration: underline;
+  cursor: pointer;
 }
-
 .editor-form-header-desc-btn {
   cursor: pointer;
   text-align: left;
 }
 
-.editor-form-header-desc-btn a {
+.editor-form-header-desc-btn a,
+.rt-editor a {
   color: var(--color-link);
   text-decoration: underline;
 }
@@ -1047,4 +1079,36 @@ form.invite-form {
 .editor-questions .editor-question-summary-head .editor-badge.is-error {
   border-radius: 8px;
   padding: 4px 8px;
+}
+
+/* The title toolbar lives in this slot: a full row under the title row on wide screens, and
+   between the title and the image/type controls on phones. Empty slots take no space. */
+.editor-question-top {
+  flex-wrap: wrap;
+}
+
+.editor-question-toolbar-slot {
+  flex: 0 0 100%;
+  order: 3;
+  min-width: 0;
+}
+
+.editor-question-toolbar-slot:empty {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .editor-question-top > .editor-question-toolbar-slot {
+    order: 1;
+    margin-top: -4px;
+  }
+
+  .editor-question-top > :not(.editor-question-title):not(.editor-question-toolbar-slot) {
+    order: 2;
+  }
+}
+
+.editor-desc-field {
+  flex: 1;
+  min-width: 0;
 }

@@ -1,0 +1,103 @@
+/* In-place rich text editor surface (loaded with the editor chunk only). The display and the
+   editor share a context class (for example .editor-form-header-desc-btn), so the font, size,
+   line height, colour and wrapping come from one rule; this file only removes the "form
+   control" look and adds the thin accent underline as the only edit-state affordance. */
+.rt-editor {
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  overflow: visible;
+  max-height: none;
+  outline: none;
+  cursor: text;
+  -webkit-user-modify: read-write;
+}
+
+.rt-editor.rt-static {
+  cursor: text;
+}
+
+.rt-editor.is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--color-text-subtle, #6b7280);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.rt-editor a {
+  cursor: text;
+}
+
+.rt-editor .ProseMirror-trailingBreak {
+  display: inline;
+}
+
+/* Edit-state affordance: a thin accent underline drawn inside the box (no layout shift). */
+.rt-editor:focus,
+.rt-editor:focus-within {
+  outline: none;
+  box-shadow: inset 0 -2px 0 var(--editor-accent, var(--qivo-primary));
+}
+
+.rt-editor.is-over-limit {
+  box-shadow: inset 0 -2px 0 var(--color-danger-text);
+}
+
+/* Form description: same box as the click-to-edit display, no hover box or border while editing. */
+.editor-form-header-desc-btn.rt-editor,
+.editor-form-header-desc-btn.rt-editor:hover {
+  background: transparent;
+  border-color: transparent;
+  font-style: normal;
+}
+
+.editor-form-header-desc-btn.rt-editor.is-empty::before {
+  font-style: italic;
+}
+
+/* Question title: same field look as before (underline field), as a contenteditable. */
+.editor-question-title.rt-editor {
+  display: block;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.35;
+  min-height: 0;
+  box-shadow: none;
+}
+
+.editor-question-title.rt-editor:focus {
+  border-bottom: 2px solid var(--editor-accent, var(--qivo-primary));
+  padding-bottom: 9px;
+  box-shadow: none;
+}
+
+.editor-question-title.rt-editor .rt-p {
+  min-height: 0;
+}
+
+/* Question and text-block description: the live form's description style. */
+.editor-question-desc.rt-editor {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--qivo-border);
+  color: var(--qivo-text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.editor-question-desc.rt-editor:focus {
+  border-bottom: 2px solid var(--editor-accent, var(--qivo-primary));
+  padding-bottom: 7px;
+  box-shadow: none;
+}
+
+.editor-desc-row .editor-question-desc.rt-editor {
+  margin-bottom: 0;
+}

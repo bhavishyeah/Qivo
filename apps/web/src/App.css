@@ -1272,6 +1272,7 @@ form {
 }
 
 .qr-display-description {
+  white-space: pre-line;
   margin: 0;
   color: #64748b;
   font-size: 1.1rem;
@@ -1870,24 +1871,6 @@ form {
 .editor-form-header-desc-btn:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;
-}
-
-/* Same box, typography and wrap width as .editor-form-header-desc-btn, so the height does not
-   jump when editing starts or ends. Height follows the content (useAutoGrow). */
-.editor-form-header-desc-input {
-  display: block;
-  width: 100%;
-  margin: 0 0 12px -8px;
-  padding: 4px 8px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
-  font: inherit;
-  font-size: 0.95rem;
-  line-height: 1.6;
-  color: var(--color-text-muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  resize: none;
 }
 
 .editor-form-header-meta {

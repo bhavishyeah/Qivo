@@ -70,6 +70,42 @@
     { "in": "x**a**", "out": "x**a**" },
     { "in": "__a__ and **b** and *c*", "out": "a and b and c" },
     { "in": "See [docs](https://a.com) for **details**", "out": "See docs for details" },
-    { "in": "[x](javascript:alert(1)) **ok**", "out": "[x](javascript:alert(1)) ok" }
+    { "in": "[x](javascript:alert(1)) **ok**", "out": "[x](javascript:alert(1)) ok" },
+    { "in": "1. a\n- b\n::center c", "out": "1. a\n- b\n::center c" },
+    { "in": "::rt2", "out": "::rt2" },
+    { "in": "::rt2 x", "out": "::rt2 x" }
+  ],
+  "blocks": [
+    { "in": "::rt2\n- a\n- b", "out": "\u2022 a\n\u2022 b" },
+    { "in": "::rt2\n5. a\n9. b", "out": "1. a\n2. b" },
+    { "in": "::rt2\n1. a\n- x\n3. b", "out": "1. a\n\u2022 x\n1. b" },
+    { "in": "::rt2\n::center **hi**\n::right x\n::center", "out": "hi\nx\n" },
+    { "in": "::rt2\n- a\n\n1. b\n2. c", "out": "\u2022 a\n\n1. b\n2. c" },
+    { "in": "::rt2\n-\n1.", "out": "\u2022 \n1. " },
+    { "in": "::rt2\n- **a** and [l](https://x.y)", "out": "\u2022 a and l" },
+    { "in": "::rt2\nplain\n\nlines", "out": "plain\n\nlines" },
+    { "in": "::rt2\n", "out": "" },
+    { "in": "a\nb", "out": "a\nb" }
+  ],
+  "v2": [
+    { "in": "::rt2\n\\- x\n\\1. y\n\\::center z", "out": "- x\n1. y\n::center z" },
+    { "in": "::rt2\n::center - x", "out": "- x" },
+    { "in": "::rt2\n::center \\\\1", "out": "\\1" },
+    { "in": "::rt2\nun\\^**believ**\\^able", "out": "unbelievable" },
+    { "in": "::rt2\nC:\\\\path", "out": "C:\\path" },
+    { "in": "::rt2\n[a\\\\](https://x.y)", "out": "a\\" },
+    { "in": "::rt2\n[a\\^**b**](https://x.y)", "out": "ab" },
+    { "in": "::rt2\n**a\\\\**", "out": "a\\" },
+    { "in": "::rt2\n\\-x\n\\\\-x", "out": "-x\n\\-x" },
+    { "in": "::rt2\n**a**b", "out": "**a**b" },
+    { "in": "::rt2\n\\*lit\\*", "out": "*lit*" },
+    { "in": "::rt2\n- \u20B9 **\u65E5\u672C**", "out": "\u2022 \u20B9 \u65E5\u672C" }
+  ],
+  "fixtures": [
+    {
+      "name": "numbered survey description",
+      "text": "Thank you for taking part in the Qivo feedback survey. Please read the points below before you begin:\n\n1. **Anonymous Survey**: Your name and email are never collected, and your answers cannot be traced back to you.\n\n2. **Takes about 5 minutes**: There are 12 questions. You can leave and come back later using the same device.\n\n3. **Your answers matter**: We read *every* single response and use it to improve the next event. See our [privacy policy](https://qivo.app/privacy) for details.\n\n4. **Need help?**: Write to support@example.com and we will reply within one working day.\n\n5. **Prizes and results**: Everyone who completes the survey is entered into a draw for three gift vouchers, and the winners will be announced on the event page within two weeks of the closing date, which is shown at the top of this form, so please keep an eye on it and make sure the contact details you share with us at the end of the survey are correct and up to date.",
+      "plain": "Thank you for taking part in the Qivo feedback survey. Please read the points below before you begin:\n\n1. Anonymous Survey: Your name and email are never collected, and your answers cannot be traced back to you.\n\n2. Takes about 5 minutes: There are 12 questions. You can leave and come back later using the same device.\n\n3. Your answers matter: We read every single response and use it to improve the next event. See our privacy policy for details.\n\n4. Need help?: Write to support@example.com and we will reply within one working day.\n\n5. Prizes and results: Everyone who completes the survey is entered into a draw for three gift vouchers, and the winners will be announced on the event page within two weeks of the closing date, which is shown at the top of this form, so please keep an eye on it and make sure the contact details you share with us at the end of the survey are correct and up to date."
+    }
   ]
 }

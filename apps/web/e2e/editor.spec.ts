@@ -30,8 +30,8 @@ test('adds a question from the toolbar and shows it open for editing', async ({ 
 
   await toolbar(page).getByRole('button', { name: 'Add question', exact: true }).click()
 
-  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveValue('')
-  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveAttribute('placeholder', 'Untitled question')
+  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveText('')
+  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveAttribute('data-placeholder', 'Untitled question')
   expect(api.callsTo('POST', /\/questions$/)).toHaveLength(1)
   await expect.poll(() => api.questionsOf(form.id).length).toBe(2)
 })
@@ -93,7 +93,7 @@ test('clicking outside the open question collapses it', async ({ page, api }) =>
   await page.goto(`/forms/${form.id}/edit`)
 
   await card(page, 'Second question').click()
-  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveValue('Second question')
+  await expect(page.getByRole('textbox', { name: 'Question title' })).toHaveText('Second question')
 
   await page.locator('.editor-form-header-title').click()
 
@@ -396,7 +396,7 @@ test('on a phone the colour picker is a bottom sheet with a backdrop', async ({ 
   await expect(sheet).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Background color hex value' })).toHaveValue('#d7f2e3')
 })
-test('rich text toolbar formats the question title and keeps focus', async ({ page, api }) => {
+test('rich text toolbar formats the question title in place and keeps focus', async ({ page, api }) => {
   const form = seedForm(api)
   await page.goto(`/forms/${form.id}/edit`)
   await card(page, 'First question').click()
@@ -405,21 +405,20 @@ test('rich text toolbar formats the question title and keeps focus', async ({ pa
   await title.click()
   await expect(bar).toBeVisible()
   await expect(bar.getByRole('button')).toHaveCount(5)
-
   await title.press('Control+a')
   await bar.getByRole('button', { name: 'Bold' }).click()
-  await expect(title).toHaveValue('**First question**')
+  // The text is bold right where it is edited; no markers and no separate preview.
+  await expect(title.locator('strong')).toHaveText('First question')
+  await expect(title).not.toContainText('**')
+  await expect(page.locator('.rt-preview')).toHaveCount(0)
   await expect(title).toBeFocused()
   await expect(bar.getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.rt-preview strong')).toHaveText('First question')
-
   // Ctrl+I adds italic around the selection that the toolbar left in place.
   await title.press('Control+i')
-  await expect(title).toHaveValue('***First question***')
+  await expect(title.locator('strong em, em strong')).toHaveText('First question')
   await bar.getByRole('button', { name: 'Clear formatting' }).click()
-  await expect(title).toHaveValue('First question')
-  await expect(page.locator('.rt-preview')).toHaveCount(0)
-
+  await expect(title.locator('strong, em')).toHaveCount(0)
+  await expect(title).toHaveText('First question')
   // Link: URL gets https:// when missing, bad schemes are rejected inline.
   await title.press('Control+a')
   await bar.getByRole('button', { name: 'Link' }).click()
@@ -429,10 +428,9 @@ test('rich text toolbar formats the question title and keeps focus', async ({ pa
   await expect(page.getByRole('alert').filter({ hasText: 'Enter a web' })).toBeVisible()
   await url.fill('example.com')
   await url.press('Enter')
-  await expect(title).toHaveValue('[First question](https://example.com)')
+  await expect(title.locator('a')).toHaveAttribute('href', 'https://example.com')
   await expect(title).toBeFocused()
-
-  // Autosave stores the raw markup in the label.
+  // Autosave stores the markup string in the label.
   await expect
     .poll(() => api.callsTo('PATCH', /\/questions\/[^/]+$/).at(-1)?.body)
     .toMatchObject({ label: '[First question](https://example.com)' })

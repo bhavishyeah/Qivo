@@ -1121,7 +1121,7 @@ export default function PublicFormPage() {
           ) : null}
           <h1 className="public-form-title">{form.title}</h1>
           {form.description ? (
-            <p className="public-form-description"><RichText text={form.description} /></p>
+            <div className="public-form-description"><RichText text={form.description} block /></div>
           ) : null}
           {isMultiSection ? (
             <p className="public-section-counter" aria-live="polite">
@@ -1723,9 +1723,9 @@ export function QuestionField({
       <div className="question-field question-block">
         {hasLabel ? <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3> : null}
         {description ? (
-          <p className="muted question-block-text" style={{ whiteSpace: "pre-wrap" }}>
-            <RichText text={description} />
-          </p>
+          <div className="muted question-block-text">
+            <RichText text={description} block />
+          </div>
         ) : null}
       </div>
     );
@@ -1754,9 +1754,9 @@ export function QuestionField({
     description || question.imageUrl ? (
       <>
         {description ? (
-          <span className="question-description" id={descriptionId}>
-            <RichText text={description} />
-          </span>
+          <div className="question-description" id={descriptionId}>
+            <RichText text={description} block />
+          </div>
         ) : null}
         {question.imageUrl ? (
           <QuestionImage

@@ -294,7 +294,7 @@ export default function FormPreviewPage({ userId = "" }: { userId?: string } = {
         {/* Header */}
         <header className="public-form-header">
           <h1 className="public-form-title">{form.title}</h1>
-          {form.description ? <p className="public-form-description"><RichText text={form.description} /></p> : null}
+          {form.description ? <div className="public-form-description"><RichText text={form.description} block /></div> : null}
           {totalSections > 1 ? (
             <p className="public-section-counter" aria-live="polite">
               Section {currentSection + 1} of {totalSections}
@@ -444,9 +444,9 @@ function PreviewQuestion({
       <div className="question-field question-block">
         {hasLabel ? <h3 className="question-block-title"><RichText text={question.label} transform={labelTransform} /></h3> : null}
         {question.description ? (
-          <p className="muted question-block-text" style={{ whiteSpace: "pre-wrap" }}>
-            <RichText text={question.description} />
-          </p>
+          <div className="muted question-block-text">
+            <RichText text={question.description} block />
+          </div>
         ) : null}
       </div>
     );
@@ -474,7 +474,7 @@ function PreviewQuestion({
   const desc = question.description || question.imageUrl ? (
     <>
       {question.description ? (
-        <span className="question-description" id={descriptionId}><RichText text={question.description} /></span>
+        <div className="question-description" id={descriptionId}><RichText text={question.description} block /></div>
       ) : null}
       {question.imageUrl ? (
         <QuestionImage

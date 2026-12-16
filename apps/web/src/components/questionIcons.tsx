@@ -191,3 +191,19 @@ export function QuestionTypeIcon({ type, size }: { type: QuestionType; size?: nu
     case "IMAGE_BLOCK": return <ImageIcon size={size} />;
   }
 }
+
+export function NumberedListIcon(p: IconProps) {
+  return <Svg {...p}><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M3.8 13.5a1.2 1.2 0 1 1 2.2.7L3.8 17H6.3" /></Svg>;
+}
+export function BulletListIcon(p: IconProps) {
+  return <Svg {...p}><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></Svg>;
+}
+export function AlignLeftIcon(p: IconProps) {
+  return <Svg {...p}><path d="M4 6h16M4 10h10M4 14h16M4 18h10" /></Svg>;
+}
+export function AlignCenterIcon(p: IconProps) {
+  return <Svg {...p}><path d="M4 6h16M7 10h10M4 14h16M7 18h10" /></Svg>;
+}
+export function AlignRightIcon(p: IconProps) {
+  return <Svg {...p}><path d="M4 6h16M10 10h10M4 14h16M10 18h10" /></Svg>;
+}

@@ -41,7 +41,8 @@ describe("PublicFormPage blocks and images", () => {
     expect(html).toContain("<h3");
     expect(html).toContain("About you");
     expect(html).toContain("Line one");
-    expect(html).toContain("pre-wrap");
+    // pre-wrap comes from the .question-block-text class (a div, so lists and alignment are valid).
+    expect(html).toContain("question-block-text");
     expect(html).not.toContain("<input");
     expect(html).not.toContain("<textarea");
     expect(html).not.toContain("required-mark");

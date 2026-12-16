@@ -836,3 +836,46 @@
 .pf-select-root .select-option.is-selected .select-option-label { font-weight: 700; }
 .pf-select-root .select-option-check { color: var(--pf-link-c, #1d4ed8); }
 .public-form-shell .question-label-empty { color: #64748b; font-style: italic; font-weight: 400; }
+
+/* Rich text blocks (lists and alignment) in descriptions: same markup in the builder editor,
+   the live form, the preview and the responses view. Plain paragraphs keep pre-wrap. */
+.rt-p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 1lh;
+}
+
+.rt-align-center {
+  text-align: center;
+}
+
+.rt-align-right {
+  text-align: right;
+}
+
+.rt-list {
+  margin: 0;
+  padding-inline-start: 1.5em;
+}
+
+.rt-list > li {
+  margin: 0;
+  padding-inline-start: 0.25em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+ul.rt-list {
+  list-style: disc outside;
+}
+
+ol.rt-list {
+  list-style: decimal outside;
+}
+
+.public-form-description a,
+.question-description a,
+.question-block-text a {
+  overflow-wrap: anywhere;
+}

@@ -10,6 +10,7 @@ import {
 import { sendAccountDeletedEmail } from "../../services/email.js";
 import { hasNoPassword } from "./auth.service.js";
 import { HttpError } from "../../utils/httpError.js";
+import { stripRichText } from "../../utils/stripRichText.js";
 
 function namedError(name: string, message: string): Error {
   const error = new Error(message);
@@ -197,7 +198,7 @@ function questionLabels(schema: unknown): Map<string, string> {
     if (!Array.isArray(questions)) continue;
     for (const q of questions as QuestionLike[]) {
       if (typeof q?.id === "string") {
-        labels.set(q.id, typeof q.label === "string" ? q.label : q.id);
+        labels.set(q.id, typeof q.label === "string" ? stripRichText(q.label).trim() || q.id : q.id);
       }
     }
   }

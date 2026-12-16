@@ -11,6 +11,7 @@
 
 import { useState } from "react";
 import Select from "./Select";
+import { stripRichText } from "../lib/richText";
 
 export type RangePreset = "7d" | "30d" | "all" | "custom";
 
@@ -243,7 +244,7 @@ function FilterBuilder({
           size="sm"
           value={questionId}
           onChange={setQuestionId}
-          options={questions.map((q) => ({ value: q.id, label: q.label }))}
+          options={questions.map((q) => ({ value: q.id, label: stripRichText(q.label) }))}
         />
       </div>
 

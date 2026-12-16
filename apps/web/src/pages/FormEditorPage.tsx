@@ -54,7 +54,8 @@ import LockedHint from "../components/LockedHint";
 import PlanBanner from "../components/PlanBanner";
 import { usePlanErrorHandler } from "../components/PlanLimitDialog";
 import { useOnlineStatus } from "../lib/useOnlineStatus";
-import { useRichTextField } from "../lib/useRichTextField";
+import RichTextField from "../components/richtext/RichTextField";
+import { prefetchRichTextCore } from "../components/richtext/loadCore";
 import { stripRichText } from "../lib/richText";
 import { useAutoGrow } from "../lib/useAutoGrow";
 import {
@@ -90,7 +91,6 @@ import {
   type DraftLabel,
 } from "../lib/editorDraft";
 import RichText from "../components/RichText";
-import RichTextToolbar from "../components/RichTextToolbar";
 import {
   ClipboardCheckIcon,
   DuplicateIcon,
@@ -534,6 +534,8 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
 
   function pushHistory(current: Question[]) {
     // Don't push if less than 500ms since last push (debounce for rapid typing)
+    // The React Compiler lint analyses this component now that the marker-textarea hook is gone; these handlers only run from events.
+    // eslint-disable-next-line react-hooks/purity
     const now = Date.now();
     if (now - lastHistoryPush.current < 500 && history.current.length > 0) {
       // Update the latest entry instead
@@ -601,9 +603,11 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const currentKeyHandler = (e: KeyboardEvent) => {
     const isCtrl = e.ctrlKey || e.metaKey;
+    // The rich text editor (contenteditable) owns Ctrl+Z/Y, Tab and Delete while the caret is in it.
+    const inRichText = Boolean((e.target as HTMLElement | null)?.closest?.("[role='textbox']"));
 
     // Ctrl+Z/Y for undo/redo
-    if (isCtrl) {
+    if (isCtrl && !inRichText) {
       if (e.key === "z" && !e.shiftKey) { e.preventDefault(); undo(); return; }
       if (e.key === "z" && e.shiftKey) { e.preventDefault(); redo(); return; }
       if (e.key === "y") { e.preventDefault(); redo(); return; }
@@ -612,7 +616,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     // Tab / Shift+Tab to navigate between cards (only when not in an input)
     if (e.key === "Tab" && activeQuestionId) {
       const target = e.target as HTMLElement;
-      const isInInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+      const isInInput = inRichText || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
       if (!isInInput) {
         e.preventDefault();
         const currentIdx = questions.findIndex((q) => q.id === activeQuestionId);
@@ -632,10 +636,11 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     // Delete key to remove active card (only when not in input)
     if (e.key === "Delete" && activeQuestionId) {
       const target = e.target as HTMLElement;
-      const isInInput = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+      const isInInput = inRichText || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
       if (!isInInput) {
         e.preventDefault();
         if (confirm("Delete this question?")) {
+          // eslint-disable-next-line react-hooks/immutability
           void deleteEditorQuestion(activeQuestionId);
         }
       }
@@ -801,8 +806,10 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     setEditingDesc(false);
   }
 
-  const descRich = useRichTextField<HTMLTextAreaElement>(form?.description ?? "", changeDescription);
-  useAutoGrow(descRich.fieldProps.ref, form?.description ?? "");
+  // Warm the rich text engine in idle time so the first tap on a field is instant.
+  useEffect(() => {
+    prefetchRichTextCore();
+  }, []);
 
   // ─── Question mutations ───────────────────────────────────────────────────
 
@@ -926,6 +933,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     const cur = latest.current;
     writeCheckpoint(draftStorageKey, {
       label,
+      // eslint-disable-next-line react-hooks/purity
       savedAt: Date.now(),
       serverUpdatedAt: cur.form?.updatedAt ?? null,
       payload: { title: cur.form?.title ?? "", description: cur.form?.description ?? "", questions: cur.questions, sections: cur.sections },
@@ -2260,25 +2268,17 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
         <div className="editor-form-header-content">
           <h2 className="editor-form-header-title">{form.title}</h2>
           {editingDesc ? (
-            <textarea
-              className={`editor-form-header-desc-input editor-autogrow${(form.description ?? "").length > FORM_DESCRIPTION_MAX ? " is-over-limit" : ""}`}
-              aria-label="Form description"
-              aria-invalid={(form.description ?? "").length > FORM_DESCRIPTION_MAX ? true : undefined}
-              placeholder="Add a description"
-              rows={2}
+            <RichTextField
+              variant="block"
+              className="editor-form-header-desc editor-form-header-desc-btn"
               value={form.description ?? ""}
-              onChange={(e) => changeDescription(e.target.value)}
-              {...descRich.fieldProps}
-              onBlur={(e) => {
-                descRich.fieldProps.onBlur(e);
-                // Moving into the formatting toolbar (link box) keeps editing.
-                if (!descRich.isInToolbar(e.relatedTarget as Node | null)) commitDescription();
-              }}
-              onKeyDown={(e) => {
-                descRich.fieldProps.onKeyDown(e);
-                if (e.key === "Escape") { e.preventDefault(); cancelDescription(); }
-              }}
+              onChange={changeDescription}
+              ariaLabel="Form description"
+              placeholder="Add a description"
+              invalid={(form.description ?? "").length > FORM_DESCRIPTION_MAX}
               autoFocus
+              onEscape={cancelDescription}
+              onBlurCommit={commitDescription}
             />
           ) : (
             <div
@@ -2290,11 +2290,10 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
               title="Click to edit description"
               aria-label={form.description ? "Edit form description" : "Add a description"}
             >
-              {form.description ? <span className="rich-text-pre"><RichText text={form.description} /></span> : "No description"}
+              {form.description ? <div className="rich-text-pre"><RichText text={form.description} block /></div> : "No description"}
             </div>
           )}
           {editingDesc ? <LimitCounter noun="Description" length={(form.description ?? "").length} limit={FORM_DESCRIPTION_MAX} /> : null}
-          {editingDesc ? <RichTextToolbar field={descRich.toolbar} value={form.description ?? ""} /> : null}
           <div className="editor-form-header-meta">
             <span className={`status-pill status-${form.status.toLowerCase()}`}>
               {form.status.replace(/_/g, " ")}
@@ -2481,6 +2480,8 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
 
             {/* Floating creation toolbar */}
             <div className={`editor-floating-toolbar${keyboardHeight > 0 ? " is-keyboard-open" : ""}`} role="toolbar" aria-orientation="vertical" aria-label="Add to form" ref={toolbarRef} style={{ ["--toolbar-top" as string]: `${toolbarTop}px` }}>
+              {/* The actions only read refs when clicked (React Compiler lint false positive). */}
+              {/* eslint-disable-next-line react-hooks/refs */}
               {([
                 { id: "home", label: "Back to forms", icon: <HomeIcon size={22} />, run: goHome },
                 {
@@ -2954,13 +2955,11 @@ function QuestionCard({
   const hasTokens = question.label.match(PIPING_TOKEN_RE) !== null;
   // Rich text (bold/italic/underline/link) for titles and descriptions; image blocks have none.
   const richLabel = question.type !== "IMAGE_BLOCK";
-  const labelField = useRichTextField<HTMLTextAreaElement>(question.label, (label) => onChange(question.id, { label }));
-  const descField = useRichTextField<HTMLTextAreaElement>(question.description ?? "", (v) => onChange(question.id, { description: v || null }));
-  const blockField = useRichTextField<HTMLTextAreaElement>(question.description ?? "", (v) => onChange(question.id, { description: v || null }));
-  // Grow with the text (no inner scrolling until ~60vh), so editing and the rendered view match.
-  useAutoGrow(labelField.fieldProps.ref, question.label, { minRows: 1 });
-  useAutoGrow(descField.fieldProps.ref, question.description ?? "", { minRows: 1 });
-  useAutoGrow(blockField.fieldProps.ref, question.description ?? "");
+  // The formatting toolbar of the title renders in this slot (between the title and the type select on phones).
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
+  // Image blocks keep a plain title; it grows with its text.
+  const plainTitleRef = useRef<HTMLTextAreaElement | null>(null);
+  useAutoGrow(plainTitleRef, question.label, { minRows: 1 });
   const issues = validateQuestion(question);
   const issueFor = (field: FieldIssue["field"], index?: number) =>
     issues.find((i) => i.field === field && i.index === index && i.kind === "too_long");
@@ -3144,25 +3143,40 @@ function QuestionCard({
           <>
             {/* Title row: title + image + type */}
             <div className="editor-question-top">
-              <textarea
-                id={`editor-label-${question.id}`}
-                className={`editor-question-title editor-autogrow${issueFor("label") ? " is-over-limit" : ""}`}
-                rows={1}
-                aria-label={answerable ? "Question title" : "Title"}
-                aria-invalid={issueFor("label") ? true : undefined}
-                aria-describedby={issueFor("label") ? `editor-label-count-${question.id}` : undefined}
-                placeholder={answerable ? "Untitled question" : question.type === "IMAGE_BLOCK" ? "Image" : "Untitled title"}
-                value={question.label}
-                // A title is one line: Enter does not add a line break and pasted breaks become spaces.
-                onChange={(e) => onChange(question.id, { label: e.target.value.replace(/\r?\n/g, " ") })}
-                onClick={(e) => e.stopPropagation()}
-                autoFocus
-                {...(richLabel ? labelField.fieldProps : { ref: labelField.fieldProps.ref })}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.preventDefault();
-                  if (richLabel) labelField.fieldProps.onKeyDown(e);
-                }}
-              />
+              {richLabel ? (
+                <RichTextField
+                  variant="inline"
+                  id={`editor-label-${question.id}`}
+                  className="editor-question-title"
+                  value={question.label}
+                  onChange={(label) => onChange(question.id, { label })}
+                  ariaLabel={answerable ? "Question title" : "Title"}
+                  describedBy={issueFor("label") ? `editor-label-count-${question.id}` : undefined}
+                  placeholder={answerable ? "Untitled question" : "Untitled title"}
+                  invalid={Boolean(issueFor("label"))}
+                  toolbarSlot={toolbarSlot}
+                  autoFocus
+                />
+              ) : (
+                <textarea
+                  id={`editor-label-${question.id}`}
+                  ref={plainTitleRef}
+                  className={`editor-question-title editor-autogrow${issueFor("label") ? " is-over-limit" : ""}`}
+                  rows={1}
+                  aria-label="Title"
+                  aria-invalid={issueFor("label") ? true : undefined}
+                  aria-describedby={issueFor("label") ? `editor-label-count-${question.id}` : undefined}
+                  placeholder="Image"
+                  value={question.label}
+                  // A title is one line: Enter does not add a line break and pasted breaks become spaces.
+                  onChange={(e) => onChange(question.id, { label: e.target.value.replace(/\r?\n/g, " ") })}
+                  onClick={(e) => e.stopPropagation()}
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.preventDefault();
+                  }}
+                />
+              )}
               {onAddImage && answerable ? (
                 <button
                   type="button"
@@ -3184,46 +3198,43 @@ function QuestionCard({
               ) : (
                 <span className="editor-badge">{QUESTION_TYPE_LABELS[question.type]}</span>
               )}
+              {richLabel ? <div ref={setToolbarSlot} className="editor-question-toolbar-slot" /> : null}
             </div>
 
             <LimitCounter id={`editor-label-count-${question.id}`} noun={answerable ? "Question text" : "Title"} length={question.label.length} limit={QUESTION_LABEL_MAX} />
             {saveFailure ? (
               <p className="limit-save-failure" role="alert" data-testid="question-save-failure">Not saved: {saveFailure}</p>
             ) : null}
-            {richLabel ? <RichTextToolbar field={labelField.toolbar} value={question.label} /> : null}
             {/* Title-and-description block: body text */}
             {question.type === "TEXT_BLOCK" ? (
-              <textarea
+              <RichTextField
+                variant="block"
                 id={`editor-description-${question.id}`}
-                className={`editor-question-desc editor-autogrow${issueFor("description") ? " is-over-limit" : ""}`}
-                aria-label="Description"
-                aria-invalid={issueFor("description") ? true : undefined}
-                rows={2}
-                {...blockField.fieldProps}
-                placeholder="Description (optional)"
+                className="editor-question-desc"
                 value={question.description ?? ""}
-                onChange={(e) => onChange(question.id, { description: e.target.value || null })}
-                onClick={(e) => e.stopPropagation()}
+                onChange={(v) => onChange(question.id, { description: v || null })}
+                ariaLabel="Description"
+                placeholder="Description (optional)"
+                invalid={Boolean(issueFor("description"))}
               />
             ) : null}
 
             {question.type === "TEXT_BLOCK" ? <LimitCounter noun="Description" length={(question.description ?? "").length} limit={TEXT_BLOCK_DESCRIPTION_MAX} /> : null}
-            {question.type === "TEXT_BLOCK" ? <RichTextToolbar field={blockField.toolbar} value={question.description ?? ""} /> : null}
             {/* Description */}
             {answerable && showDesc ? (
               <div className="editor-desc-row">
-              <textarea
-                id={`editor-description-${question.id}`}
-                {...descField.fieldProps}
-                className={`editor-question-desc editor-autogrow${issueFor("description") ? " is-over-limit" : ""}`}
-                rows={1}
-                aria-label="Description"
-                aria-invalid={issueFor("description") ? true : undefined}
-                value={question.description ?? ""}
-                onChange={(e) => onChange(question.id, { description: e.target.value || null })}
-                placeholder="Description (optional)"
-                onClick={(e) => e.stopPropagation()}
-              />
+              <div className="editor-desc-field">
+                <RichTextField
+                  variant="block"
+                  id={`editor-description-${question.id}`}
+                  className="editor-question-desc"
+                  value={question.description ?? ""}
+                  onChange={(v) => onChange(question.id, { description: v || null })}
+                  ariaLabel="Description"
+                  placeholder="Description (optional)"
+                  invalid={Boolean(issueFor("description"))}
+                />
+              </div>
               <button
                 type="button"
                 className="editor-desc-remove"
@@ -3237,7 +3248,6 @@ function QuestionCard({
             ) : null}
 
             {answerable && showDesc ? <LimitCounter noun="Description" length={(question.description ?? "").length} limit={QUESTION_DESCRIPTION_MAX} /> : null}
-            {answerable && showDesc ? <RichTextToolbar field={descField.toolbar} value={question.description ?? ""} /> : null}
             {/* Inline image (questions) or the image itself (image blocks) */}
             {question.type !== "TEXT_BLOCK" && onAddImage ? (
               question.imageUrl ? (
