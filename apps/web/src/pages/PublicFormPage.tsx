@@ -19,7 +19,7 @@ import {
   emailResumeLink,
   ApiRequestError,
 } from "../lib/api";
-import { evaluateConditions } from "../lib/conditions";
+import { isQuestionVisible } from "../lib/conditions";
 import ChoiceOther from "../components/ChoiceOther";
 import Select from "../components/Select";
 import {
@@ -390,7 +390,7 @@ export default function PublicFormPage() {
     const orderedIds: string[] = [];
     for (const section of sectionsToCheck) {
       for (const q of answerableQuestions(section.questions)) {
-        if (!evaluateConditions(q.conditions, answers)) continue;
+        if (!isQuestionVisible(q, answers)) continue;
         const message = validateQuestionFormat(q, answers[q.id]);
         if (message) {
           errors[q.id] = message;
@@ -426,7 +426,7 @@ export default function PublicFormPage() {
     const missing = answerableQuestions(questions).find((q) => {
       if (!q.required) return false;
       // Skip questions hidden by conditional logic
-      if (!evaluateConditions(q.conditions, answers)) return false;
+      if (!isQuestionVisible(q, answers)) return false;
       return isAnswerMissing(q, answers[q.id]);
     });
     if (missing) return `Please answer: ${stripRichText(missing.label)}`;
@@ -452,7 +452,7 @@ export default function PublicFormPage() {
       for (const q of answerableQuestions(section.questions)) {
         if (!q.required) continue;
         // Skip questions hidden by conditional logic
-        if (!evaluateConditions(q.conditions, answers)) continue;
+        if (!isQuestionVisible(q, answers)) continue;
         if (isAnswerMissing(q, answers[q.id])) return `Please answer: ${stripRichText(q.label)}`;
       }
     }
@@ -1243,7 +1243,7 @@ export default function PublicFormPage() {
                 </p>
               ) : (
                 currentQuestions
-                  .filter((question) => evaluateConditions(question.conditions, answers))
+                  .filter((question) => isQuestionVisible(question, answers))
                   .map((question) => (
                     <QuestionField
                       key={question.id}

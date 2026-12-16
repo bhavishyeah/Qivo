@@ -678,6 +678,9 @@ formRouter.patch(
           ...(input.conditions !== undefined
             ? { conditions: input.conditions }
             : {}),
+          ...(input.conditionGroup !== undefined
+            ? { conditionGroup: input.conditionGroup }
+            : {}),
           ...(input.imageUrl !== undefined
             ? { imageUrl: input.imageUrl }
             : {}),

@@ -63,6 +63,7 @@ const SIZE_FIELD_NAMES: Record<string, string> = {
   options: "option list",
   jumpRules: "skip-logic rule list",
   conditions: "condition list",
+  conditionGroup: "condition",
 };
 
 export type ZodIssueDetail = {

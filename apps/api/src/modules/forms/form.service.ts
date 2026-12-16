@@ -58,6 +58,12 @@ import { stripPipingTokens } from "../../utils/pipingTokens.js";
 import { plainQuestionLabel } from "../../utils/stripRichText.js";
 import { assertQuestionsTitled, labelForStatus } from "./questionTitles.js";
 import {
+  assertConditionRefs,
+  assertConditionsPublishable,
+  isQuestionVisible as isConditionVisible,
+  type ConditionGroup,
+} from "./conditions.js";
+import {
   buildManualPaymentRecord,
   getActiveManualUpi,
   isValidInstructions,
@@ -135,6 +141,7 @@ type FormQuestion = {
   options?: FormQuestionOption[];
   settings?: Record<string, unknown>;
   conditions?: Array<{ questionId: string; operator: string; value?: string | undefined }>;
+  conditionGroup?: ConditionGroup;
   imageUrl?: string | null;
   imageAlign?: "LEFT" | "CENTER" | "RIGHT";
   imageWidth?: number;
@@ -1107,6 +1114,7 @@ export async function updateFormSettings(
   // schema from a fresh in-transaction read. Everything else is a plain update.
   if (typeof input.scheduledPublishAt === "string" && input.scheduledPublishAt !== "") {
     assertQuestionsTitled(answerableQuestions(schema.sections.flatMap((section) => section.questions)));
+    assertConditionsPublishable(schema);
   }
   const COUNTED_BEFORE_LIVE = ["DRAFT", "APPROVED", "CHANGES_REQUESTED", "PENDING_REVIEW"];
   const schedulesNow =
@@ -1516,6 +1524,7 @@ export async function updateQuestion(
       | Array<{ questionId: string; operator: string; value?: string | undefined }>
       | null
       | undefined;
+    conditionGroup?: ConditionGroup | null | undefined;
     imageUrl?: string | null | undefined;
     imageAlign?: "LEFT" | "CENTER" | "RIGHT" | undefined;
     imageWidth?: number | null | undefined;
@@ -1587,6 +1596,23 @@ export async function updateQuestion(
         delete question.conditions;
       } else {
         question.conditions = input.conditions;
+        // A non-empty legacy write wins: keep one representation.
+        if (input.conditions.length > 0 && input.conditionGroup === undefined) {
+          delete question.conditionGroup;
+        }
+      }
+    }
+
+    if (input.conditionGroup !== undefined) {
+      if (input.conditionGroup === null) {
+        delete question.conditionGroup;
+      } else {
+        // Reference rules need the whole form; only changed groups are checked.
+        if (JSON.stringify(question.conditionGroup) !== JSON.stringify(input.conditionGroup)) {
+          assertConditionRefs(schema, questionId, input.conditionGroup);
+        }
+        question.conditionGroup = input.conditionGroup;
+        delete question.conditions;
       }
     }
 
@@ -1781,6 +1807,7 @@ export async function publishForm(
     throw error;
   }
   assertQuestionsTitled(questions);
+  assertConditionsPublishable(schema);
   for (const question of questions) {
     const problem = validateQuestionSettings(question.type, question.settings);
     if (problem) {
@@ -2789,38 +2816,7 @@ function isQuestionVisibleFor(
   question: FormQuestion,
   answers: Record<string, unknown>,
 ): boolean {
-  const conditions = question.conditions;
-  if (!conditions || conditions.length === 0) return true;
-  return conditions.every((rule) => {
-    const answer = answers[rule.questionId];
-    const answerIsArray = Array.isArray(answer);
-    switch (rule.operator) {
-      case "equals":
-        return answerIsArray
-          ? (answer as unknown[]).includes(rule.value ?? "")
-          : String(answer ?? "") === (rule.value ?? "");
-      case "not_equals":
-        return answerIsArray
-          ? !(answer as unknown[]).includes(rule.value ?? "")
-          : String(answer ?? "") !== (rule.value ?? "");
-      case "contains":
-        return answerIsArray
-          ? (answer as string[]).some((a) =>
-              (isOtherAnswer(a) ? otherText(a) : String(a)).includes(
-                rule.value ?? "",
-              ),
-            )
-          : (isOtherAnswer(answer) ? otherText(answer) : String(answer ?? ""))
-              .toLowerCase()
-              .includes((rule.value ?? "").toLowerCase());
-      case "not_empty":
-        return answerIsArray
-          ? (answer as unknown[]).length > 0
-          : answer !== undefined && answer !== null && answer !== "";
-      default:
-        return true;
-    }
-  });
+  return isConditionVisible(question, answers);
 }
 
 /**
@@ -3100,6 +3096,7 @@ export async function publishDueForms(now: Date = new Date()): Promise<number> {
           assertQuestionsTitled(
             answerableQuestions(getFormSchema(current.schema).sections.flatMap((section) => section.questions)),
           );
+          assertConditionsPublishable(getFormSchema(current.schema));
         } catch (err) {
           if (!(err instanceof Error) || err.name !== "FORM_NOT_READY") throw err;
           const stored = getFormSchema(current.schema);
@@ -4552,6 +4549,20 @@ export function rebuildSchemaWithFreshIds(snapshot: FormSchema): FormSchema {
         ...question,
         id: questionIdMap.get(question.id) as string,
       };
+
+      if (question.conditionGroup) {
+        const rules = question.conditionGroup.rules
+          .map((rule) => {
+            const mapped = questionIdMap.get(rule.questionId);
+            return mapped === undefined ? null : { ...rule, questionId: mapped };
+          })
+          .filter((r): r is NonNullable<typeof r> => r !== null);
+        if (rules.length > 0) {
+          newQuestion.conditionGroup = { ...question.conditionGroup, rules };
+        } else {
+          delete newQuestion.conditionGroup;
+        }
+      }
 
       if (question.conditions) {
         const remappedConditions = question.conditions

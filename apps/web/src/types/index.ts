@@ -53,6 +53,21 @@ export type ConditionRule = {
   value?: string;
 };
 
+/** A rule of a condition group. `in`/`not_in` carry an array of option values. */
+export type ConditionGroupRule = {
+  questionId: string;
+  operator: ConditionRule["operator"] | "in" | "not_in";
+  value?: string | string[];
+};
+
+export type ConditionMatch = "any" | "all";
+
+/** Multi-rule visibility condition; the legacy `conditions` array is read as `match: "all"`. */
+export type ConditionGroup = {
+  match: ConditionMatch;
+  rules: ConditionGroupRule[];
+};
+
 export type Question = {
   id: string;
   label: string;
@@ -61,7 +76,8 @@ export type Question = {
   required: boolean;
   options?: QuestionOption[];
   settings?: QuestionSettings;
-  conditions?: ConditionRule[];
+  conditions?: ConditionRule[] | null;
+  conditionGroup?: ConditionGroup | null;
   imageUrl?: string | null;
   imageAlign?: ImageAlign;
   /** Display width as a percent of the form width; absent = original size. */

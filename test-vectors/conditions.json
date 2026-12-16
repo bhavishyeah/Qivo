@@ -1,0 +1,1320 @@
+{
+ "normalize": [
+  {
+   "name": "nothing",
+   "question": {},
+   "expected": null
+  },
+  {
+   "name": "empty legacy",
+   "question": {
+    "conditions": []
+   },
+   "expected": null
+  },
+  {
+   "name": "legacy array becomes all",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     },
+     {
+      "questionId": "q2",
+      "operator": "not_empty"
+     }
+    ]
+   },
+   "expected": {
+    "match": "all",
+    "rules": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     },
+     {
+      "questionId": "q2",
+      "operator": "not_empty"
+     }
+    ]
+   }
+  },
+  {
+   "name": "group kept",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "expected": {
+    "match": "any",
+    "rules": [
+     {
+      "questionId": "q1",
+      "operator": "in",
+      "value": [
+       "a",
+       "b"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "group beats legacy",
+   "question": {
+    "conditionGroup": {
+     "match": "all",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "equals",
+       "value": "a"
+      }
+     ]
+    },
+    "conditions": [
+     {
+      "questionId": "q2",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "expected": {
+    "match": "all",
+    "rules": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bad match falls back",
+   "question": {
+    "conditionGroup": {
+     "match": "x",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "equals",
+       "value": "a"
+      }
+     ]
+    },
+    "conditions": [
+     {
+      "questionId": "q2",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "expected": {
+    "match": "all",
+    "rules": [
+     {
+      "questionId": "q2",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   }
+  },
+  {
+   "name": "malformed rules dropped",
+   "question": {
+    "conditions": [
+     {
+      "questionId": 5,
+      "operator": "equals"
+     },
+     {
+      "questionId": "q2",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "expected": {
+    "match": "all",
+    "rules": [
+     {
+      "questionId": "q2",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   }
+  },
+  {
+   "name": "not an array",
+   "question": {
+    "conditions": "oops"
+   },
+   "expected": null
+  }
+ ],
+ "evaluate": [
+  {
+   "name": "no condition",
+   "question": {},
+   "answers": {},
+   "visible": true
+  },
+  {
+   "name": "empty legacy array",
+   "question": {
+    "conditions": []
+   },
+   "answers": {},
+   "visible": true
+  },
+  {
+   "name": "legacy equals true",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "a"
+   },
+   "visible": true
+  },
+  {
+   "name": "legacy equals false",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "b"
+   },
+   "visible": false
+  },
+  {
+   "name": "legacy equals unanswered nonempty value",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     }
+    ]
+   },
+   "answers": {},
+   "visible": false
+  },
+  {
+   "name": "legacy equals empty value unanswered is true",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": ""
+     }
+    ]
+   },
+   "answers": {},
+   "visible": true
+  },
+  {
+   "name": "legacy not_equals unanswered is true",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "not_equals",
+      "value": "a"
+     }
+    ]
+   },
+   "answers": {},
+   "visible": true
+  },
+  {
+   "name": "legacy not_equals array",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "not_equals",
+      "value": "a"
+     }
+    ]
+   },
+   "answers": {
+    "q1": [
+     "a",
+     "b"
+    ]
+   },
+   "visible": false
+  },
+  {
+   "name": "legacy equals array contains",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     }
+    ]
+   },
+   "answers": {
+    "q1": [
+     "b",
+     "a"
+    ]
+   },
+   "visible": true
+  },
+  {
+   "name": "legacy contains scalar case-insensitive",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "contains",
+      "value": "AB"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "xaby"
+   },
+   "visible": true
+  },
+  {
+   "name": "legacy contains other text is case-insensitive for scalars",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "contains",
+      "value": "radio"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "__other__:Radio"
+   },
+   "visible": true
+  },
+  {
+   "name": "legacy contains other text in array is case-sensitive",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "contains",
+      "value": "radio"
+     }
+    ]
+   },
+   "answers": {
+    "q1": [
+     "a",
+     "__other__:Radio"
+    ]
+   },
+   "visible": false
+  },
+  {
+   "name": "legacy contains other text in array same case",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "contains",
+      "value": "Radio"
+     }
+    ]
+   },
+   "answers": {
+    "q1": [
+     "a",
+     "__other__:Radio"
+    ]
+   },
+   "visible": true
+  },
+  {
+   "name": "legacy not_empty unanswered",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "not_empty"
+     }
+    ]
+   },
+   "answers": {},
+   "visible": false
+  },
+  {
+   "name": "legacy not_empty empty array",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "not_empty"
+     }
+    ]
+   },
+   "answers": {
+    "q1": []
+   },
+   "visible": false
+  },
+  {
+   "name": "legacy not_empty answered",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "not_empty"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "x"
+   },
+   "visible": true
+  },
+  {
+   "name": "legacy two rules AND both",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     },
+     {
+      "questionId": "q2",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "a",
+    "q2": "b"
+   },
+   "visible": true
+  },
+  {
+   "name": "legacy two rules AND one fails",
+   "question": {
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "a"
+     },
+     {
+      "questionId": "q2",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "a",
+    "q2": "c"
+   },
+   "visible": false
+  },
+  {
+   "name": "group in single answer hit",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "b"
+   },
+   "visible": true
+  },
+  {
+   "name": "group in single answer miss",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "c"
+   },
+   "visible": false
+  },
+  {
+   "name": "group in unanswered",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {},
+   "visible": false
+  },
+  {
+   "name": "group in empty string answer",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": ""
+   },
+   "visible": false
+  },
+  {
+   "name": "group in array any selected hits",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": [
+     "c",
+     "b"
+    ]
+   },
+   "visible": true
+  },
+  {
+   "name": "group in array none hit",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": [
+     "c",
+     "d"
+    ]
+   },
+   "visible": false
+  },
+  {
+   "name": "group in empty array",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": []
+   },
+   "visible": false
+  },
+  {
+   "name": "group in other answer never matches",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "__other__:a"
+   },
+   "visible": false
+  },
+  {
+   "name": "group in empty set is false",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": []
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "a"
+   },
+   "visible": false
+  },
+  {
+   "name": "group not_in answered outside set",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "c"
+   },
+   "visible": true
+  },
+  {
+   "name": "group not_in answered inside set",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "a"
+   },
+   "visible": false
+  },
+  {
+   "name": "group not_in unanswered is false",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {},
+   "visible": false
+  },
+  {
+   "name": "group not_in array one inside",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": [
+     "c",
+     "a"
+    ]
+   },
+   "visible": false
+  },
+  {
+   "name": "group not_in array all outside",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": [
+     "c",
+     "d"
+    ]
+   },
+   "visible": true
+  },
+  {
+   "name": "group not_in other answer is true",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "a"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "__other__:z"
+   },
+   "visible": true
+  },
+  {
+   "name": "group not_in empty set is false",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": []
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "a"
+   },
+   "visible": false
+  },
+  {
+   "name": "yes_no boolean true in yes",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "yes"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": true
+   },
+   "visible": true
+  },
+  {
+   "name": "yes_no boolean false in yes",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "yes"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": false
+   },
+   "visible": false
+  },
+  {
+   "name": "yes_no boolean false in no",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "no"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": false
+   },
+   "visible": true
+  },
+  {
+   "name": "yes_no string yes in yes",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "yes"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "yes"
+   },
+   "visible": true
+  },
+  {
+   "name": "yes_no string no not_in yes",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "yes"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "no"
+   },
+   "visible": true
+  },
+  {
+   "name": "yes_no boolean true not_in yes",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "yes"
+       ]
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": true
+   },
+   "visible": false
+  },
+  {
+   "name": "any: first of two true",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a"
+       ]
+      },
+      {
+       "questionId": "q2",
+       "operator": "equals",
+       "value": "x"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "a",
+    "q2": "y"
+   },
+   "visible": true
+  },
+  {
+   "name": "any: second of two true",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a"
+       ]
+      },
+      {
+       "questionId": "q2",
+       "operator": "equals",
+       "value": "x"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "b",
+    "q2": "x"
+   },
+   "visible": true
+  },
+  {
+   "name": "any: neither true",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a"
+       ]
+      },
+      {
+       "questionId": "q2",
+       "operator": "equals",
+       "value": "x"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "b",
+    "q2": "y"
+   },
+   "visible": false
+  },
+  {
+   "name": "all: both true",
+   "question": {
+    "conditionGroup": {
+     "match": "all",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a"
+       ]
+      },
+      {
+       "questionId": "q2",
+       "operator": "equals",
+       "value": "x"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "a",
+    "q2": "x"
+   },
+   "visible": true
+  },
+  {
+   "name": "all: one false",
+   "question": {
+    "conditionGroup": {
+     "match": "all",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a"
+       ]
+      },
+      {
+       "questionId": "q2",
+       "operator": "equals",
+       "value": "x"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "a",
+    "q2": "y"
+   },
+   "visible": false
+  },
+  {
+   "name": "all: one unanswered",
+   "question": {
+    "conditionGroup": {
+     "match": "all",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a"
+       ]
+      },
+      {
+       "questionId": "q2",
+       "operator": "equals",
+       "value": "x"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "a"
+   },
+   "visible": false
+  },
+  {
+   "name": "any: same question 1 or 2 but not 3",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q3",
+       "operator": "equals",
+       "value": "1"
+      },
+      {
+       "questionId": "q3",
+       "operator": "equals",
+       "value": "2"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q3": "3"
+   },
+   "visible": false
+  },
+  {
+   "name": "any: same question 1 or 2 hit",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q3",
+       "operator": "equals",
+       "value": "1"
+      },
+      {
+       "questionId": "q3",
+       "operator": "equals",
+       "value": "2"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q3": "2"
+   },
+   "visible": true
+  },
+  {
+   "name": "any: mixed in and not_empty",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "in",
+       "value": [
+        "a"
+       ]
+      },
+      {
+       "questionId": "q2",
+       "operator": "not_empty"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q2": "z"
+   },
+   "visible": true
+  },
+  {
+   "name": "all: not_in and not_equals unanswered second",
+   "question": {
+    "conditionGroup": {
+     "match": "all",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "not_in",
+       "value": [
+        "a"
+       ]
+      },
+      {
+       "questionId": "q2",
+       "operator": "not_equals",
+       "value": "x"
+      }
+     ]
+    }
+   },
+   "answers": {
+    "q1": "b"
+   },
+   "visible": true
+  },
+  {
+   "name": "group wins over legacy conditions",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "equals",
+       "value": "a"
+      }
+     ]
+    },
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "a"
+   },
+   "visible": true
+  },
+  {
+   "name": "group wins over legacy (legacy value does not count)",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "equals",
+       "value": "a"
+      }
+     ]
+    },
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "b"
+   },
+   "visible": false
+  },
+  {
+   "name": "malformed group falls back to legacy",
+   "question": {
+    "conditionGroup": {
+     "match": "some",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "equals",
+       "value": "a"
+      }
+     ]
+    },
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "b"
+   },
+   "visible": true
+  },
+  {
+   "name": "null group uses legacy",
+   "question": {
+    "conditionGroup": null,
+    "conditions": [
+     {
+      "questionId": "q1",
+      "operator": "equals",
+      "value": "b"
+     }
+    ]
+   },
+   "answers": {
+    "q1": "b"
+   },
+   "visible": true
+  },
+  {
+   "name": "group with only unknown operators is visible",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": [
+      {
+       "questionId": "q1",
+       "operator": "weird",
+       "value": "a"
+      }
+     ]
+    }
+   },
+   "answers": {},
+   "visible": true
+  },
+  {
+   "name": "group with empty rules is visible",
+   "question": {
+    "conditionGroup": {
+     "match": "any",
+     "rules": []
+    }
+   },
+   "answers": {},
+   "visible": true
+  }
+ ]
+}

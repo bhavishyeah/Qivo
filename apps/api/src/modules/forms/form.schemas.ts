@@ -318,6 +318,27 @@ export const updateSectionSchema = z.object({
   jumpRules: z.array(jumpRuleSchema).max(20).optional(),
 });
 
+const conditionRuleV2Schema = z
+  .object({
+    questionId: z.string().min(1),
+    operator: z.enum(["equals", "not_equals", "contains", "not_empty", "in", "not_in"]),
+    value: z.union([z.string().max(10_000), z.array(z.string().min(1).max(500)).min(1).max(50)]).optional(),
+  })
+  .superRefine((rule, ctx) => {
+    const isSet = rule.operator === "in" || rule.operator === "not_in";
+    if (isSet && rule.value !== undefined && !Array.isArray(rule.value)) {
+      ctx.addIssue({ code: "custom", path: ["value"], message: "Pick one or more options." });
+    }
+    if (!isSet && Array.isArray(rule.value)) {
+      ctx.addIssue({ code: "custom", path: ["value"], message: "This condition takes a single value." });
+    }
+  });
+
+const conditionGroupSchema = z.object({
+  match: z.enum(["any", "all"]),
+  rules: z.array(conditionRuleV2Schema).min(1).max(10),
+});
+
 export const updateQuestionSchema = z.object({
   label: z.string().trim().min(0).max(QUESTION_LABEL_MAX).optional(),
   description: z.string().trim().max(TEXT_BLOCK_DESCRIPTION_MAX).nullable().optional(),
@@ -330,11 +351,20 @@ export const updateQuestionSchema = z.object({
     operator: z.enum(["equals", "not_equals", "contains", "not_empty"]),
     value: z.string().optional(),
   })).max(10).nullable().optional(),
+  conditionGroup: conditionGroupSchema.nullable().optional(),
   imageUrl: questionImageUrlSchema.nullable().optional(),
   imageAlign: imageAlignSchema.optional(),
   imageWidth: imageWidthSchema.nullable().optional(),
   imageCaption: z.string().trim().max(IMAGE_CAPTION_MAX).nullable().optional(),
-}).superRefine(refineQuestionSettings);
+}).superRefine(refineQuestionSettings).superRefine((input, ctx) => {
+  if (input.conditionGroup && input.conditions && input.conditions.length > 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["conditionGroup"],
+      message: "Send either conditionGroup or conditions, not both.",
+    });
+  }
+});
 
 export const reorderQuestionsSchema = z.object({
   questionIds: z.array(z.string().min(1)).min(1).max(QUESTIONS_PER_FORM_MAX),

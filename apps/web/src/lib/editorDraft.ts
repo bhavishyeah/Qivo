@@ -132,6 +132,7 @@ function questionShape(q: Question) {
     options: q.options ?? null,
     settings: q.settings ?? null,
     conditions: q.conditions ?? null,
+    conditionGroup: q.conditionGroup ?? null,
     imageUrl: q.imageUrl ?? null,
     imageCaption: q.imageCaption ?? null,
     imageAlign: q.imageUrl ? (q.imageAlign ?? null) : null,

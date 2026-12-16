@@ -3491,6 +3491,33 @@ form {
 }
 
 .editor-link-btn:disabled { color: var(--qivo-text-muted); cursor: not-allowed; }
+/* Multi-rule condition editor */
+.cond-panel {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--color-warning-tint);
+  border: 1px solid var(--color-warning-text);
+  border-radius: 10px;
+}
+.cond-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.cond-panel-title { font-size: 0.78rem; font-weight: 750; color: var(--color-warning-text); }
+.cond-match { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.8rem; color: var(--color-warning-text); }
+.cond-seg { display: inline-flex; border: 1px solid var(--color-warning-text); border-radius: 8px; overflow: hidden; }
+.cond-seg-btn { min-height: 44px; min-width: 56px; padding: 0 14px; border: none; background: transparent; color: var(--color-warning-text); font: inherit; font-weight: 750; cursor: pointer; }
+.cond-seg-btn.active { background: var(--color-warning-text); color: var(--color-warning-tint); }
+.cond-help { flex-basis: 100%; margin: 0; font-size: 0.76rem; color: var(--qivo-text-secondary); }
+.cond-rule { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid rgba(0, 0, 0, 0.08); }
+.cond-rule-row { display: flex; align-items: center; gap: 8px; }
+.cond-rule-select { display: block; width: 100%; max-width: 320px; }
+.cond-rule-row .cond-rule-select { flex: 1 1 auto; }
+.cond-remove { flex: none; width: 44px; height: 44px; border: none; background: none; color: var(--color-danger-text); font-size: 1.3rem; cursor: pointer; }
+.cond-checklist { display: flex; flex-direction: column; gap: 2px; }
+.cond-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px; font-size: 0.9rem; cursor: pointer; overflow-wrap: anywhere; }
+.cond-check input { width: 20px; height: 20px; flex: none; accent-color: var(--editor-accent, var(--color-primary)); }
+.cond-check-stale { color: var(--color-danger-text); }
+.cond-chip-error { display: inline-block; align-self: flex-start; margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--color-danger-tint, #fee2e2); color: var(--color-danger-text); font-size: 0.74rem; font-weight: 700; }
+.cond-input { border: 1px solid var(--color-warning-text); border-radius: 6px; padding: 8px; font-size: 0.9rem; width: 100%; max-width: 320px; box-sizing: border-box; }
+.cond-add { margin-top: 4px; min-height: 44px; font-size: 0.8rem; }
 
 /* Footer */
 .editor-question-footer {

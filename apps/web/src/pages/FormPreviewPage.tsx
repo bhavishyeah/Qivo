@@ -8,7 +8,7 @@ import {
 import { Link, useParams } from "react-router-dom";
 import { useForceLightScheme } from "../lib/useForceLightScheme";
 import { api, ApiRequestError } from "../lib/api";
-import { evaluateConditions } from "../lib/conditions";
+import { isQuestionVisible } from "../lib/conditions";
 import { validateQuestionFormat } from "../lib/validation";
 import { nextSectionAfter } from "../lib/sectionJumps";
 import { plainPipedLabel, resolvePipedLabel } from "../lib/piping";
@@ -91,7 +91,7 @@ export default function FormPreviewPage({ userId = "" }: { userId?: string } = {
   const totalSections = sections.length;
   const section = sections[currentSection];
   const questions = useMemo(
-    () => (section?.questions ?? []).filter((q) => evaluateConditions(q.conditions, answers)),
+    () => (section?.questions ?? []).filter((q) => isQuestionVisible(q, answers)),
     [section, answers],
   );
   // Form-wide flattened list so piped labels can reference questions in any

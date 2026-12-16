@@ -48,6 +48,16 @@ import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { useRichTextField } from "../lib/useRichTextField";
 import { stripRichText } from "../lib/richText";
 import { useAutoGrow } from "../lib/useAutoGrow";
+import {
+  MAX_CONDITION_RULES,
+  choiceOptionsOf,
+  defaultMatch,
+  isChoiceController,
+  normalizeConditions,
+  ruleIssue,
+  summarizeConditions,
+  summarizeRule,
+} from "../lib/conditions";
 import { useKeyboardSafeEditor } from "../lib/useKeyboardSafeEditor";
 import LimitCounter from "../components/LimitCounter";
 import LuckyDrawDialog from "../components/LuckyDrawDialog";
@@ -105,7 +115,8 @@ import {
   type FormRecord,
   type Question,
   type QuestionType,
-  type ConditionRule,
+  type ConditionGroup,
+  type ConditionGroupRule,
   type SectionJumpRule,
   type ManualPaymentStatus,
 } from "../types";
@@ -829,6 +840,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
           options: question.options,
           settings: question.settings,
           conditions: question.conditions,
+          conditionGroup: question.conditionGroup,
           // null deletes the stored key on the server (image removed).
           imageUrl: question.imageUrl ?? null,
           imageCaption: question.imageUrl ? (question.imageCaption || null) : null,
@@ -2411,7 +2423,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
               <label className="settings-toggle"><input type="checkbox" checked={quizMode} onChange={(e) => setQuizMode(e.target.checked)} /><span><strong>Quiz mode</strong><small>Enable scoring — set correct answers per question.</small></span></label>
               {quizMode ? (<label className="settings-toggle"><input type="checkbox" checked={showScore} onChange={(e) => setShowScore(e.target.checked)} /><span><strong>Show score after submission</strong><small>Respondent sees their score.</small></span></label>) : null}
               <label className="settings-toggle"><input type="checkbox" checked={shuffleQuestions} onChange={(e) => setShuffleQuestions(e.target.checked)} /><span><strong>Shuffle question order</strong><small>Each respondent sees the questions in a different order within each section. Sections, jump rules, titles and images keep their place. Your editor, responses and exports stay in the order you set.</small></span></label>
-              {shuffleQuestions && questions.some((q) => (q.conditions?.length ?? 0) > 0) ? (<p className="settings-note settings-note-warning" role="note">Some questions only appear based on other answers. With shuffling, such a question can come before the one it depends on and stays hidden until that question is answered.</p>) : null}
+              {shuffleQuestions && questions.some((q) => normalizeConditions(q) !== null) ? (<p className="settings-note settings-note-warning" role="note">Some questions only appear based on other answers. With shuffling, such a question can come before the one it depends on and stays hidden until that question is answered.</p>) : null}
               {quizMode && !shuffleQuestions ? (<p className="settings-note" role="note">Tip: shuffle question order, and shuffle options on each question, to make answers harder to copy in a quiz.</p>) : null}
               <div className="question-field"><label htmlFor="s-response-notification">Email me about new responses</label><Select id="s-response-notification" value={responseNotification} onChange={(v) => setResponseNotification(v as "off" | "immediate" | "daily")} options={[{ value: "off", label: "Off" }, { value: "immediate", label: "Immediately" }, { value: "daily", label: "Daily digest" }]} /><small className="muted">Get notified by email when this form receives responses.</small></div>
               <label className="settings-toggle" style={collectEmail ? undefined : { opacity: 0.5 }}><input type="checkbox" checked={sendConfirmationEmail} disabled={!collectEmail} onChange={(e) => setSendConfirmationEmail(e.target.checked)} /><span><strong>Send respondents a confirmation email</strong><small>{collectEmail ? "Email respondents a copy of their submission." : "Turn on 'Collect email addresses' to enable."}</small></span></label>
@@ -2827,7 +2839,7 @@ function QuestionCard({
   const earlierQuestions = answerableAll.filter(
     (q) => q.id !== question.id && !isGridType(q.type) && allQuestions.indexOf(q) < allQuestions.indexOf(question),
   );
-  const conditionCount = question.conditions?.length ?? 0;
+  const conditionCount = normalizeConditions(question)?.rules.length ?? 0;
 
   // "Other" is free text, so it exists for multiple choice and checkboxes only.
   const allowsOther = question.type === "SINGLE_CHOICE" || question.type === "MULTIPLE_CHOICE";
@@ -3962,7 +3974,7 @@ function SectionJumpEditor({
   );
 }
 
-function ConditionEditor({
+export function ConditionEditor({
   question,
   allQuestions,
   onChange,
@@ -3974,7 +3986,8 @@ function ConditionEditor({
   /** Bumped by the question menu to open the editor. */
   openSignal?: number;
 }) {
-  const conditions = question.conditions ?? [];
+  const group = normalizeConditions(question);
+  const rules = group?.rules ?? [];
   const [showEditor, setShowEditor] = useState(false);
   // Existing conditions show as a one-line summary until Edit is pressed.
   const [editing, setEditing] = useState(false);
@@ -3985,32 +3998,63 @@ function ConditionEditor({
     setEditing(true);
   }
 
+  const ownIndex = allQuestions.findIndex((q) => q.id === question.id);
   // Only questions that appear BEFORE this one can be used as conditions
   const availableQuestions = allQuestions.filter(
     (q) => q.id !== question.id && allQuestions.indexOf(q) < allQuestions.indexOf(question),
   );
+  const labelOf = (q: Question | undefined, max: number) =>
+    ((q ? stripRichText(q.label).trim() : "") || "Untitled question").slice(0, max);
+
+  // The editor always writes the new shape and clears the legacy array.
+  function commit(next: ConditionGroup | null) {
+    onChange(question.id, { conditionGroup: next, conditions: null });
+  }
+
+  function newRule(target: Question): ConditionGroupRule {
+    return isChoiceController(target)
+      ? { questionId: target.id, operator: "in", value: [] }
+      : { questionId: target.id, operator: "equals", value: "" };
+  }
 
   function addCondition() {
-    if (availableQuestions.length === 0) return;
-    const newRule: ConditionRule = {
-      questionId: availableQuestions[0].id,
-      operator: "equals",
-      value: "",
-    };
-    onChange(question.id, { conditions: [...conditions, newRule] });
+    if (rules.length >= MAX_CONDITION_RULES) return;
+    const last = rules[rules.length - 1];
+    const target =
+      (last ? availableQuestions.find((q) => q.id === last.questionId) : undefined) ??
+      availableQuestions[availableQuestions.length - 1];
+    if (!target) return;
+    const next = [...rules, newRule(target)];
+    // The match mode is chosen once, when the second rule appears.
+    const match = group && rules.length >= 2 ? group.match : defaultMatch(next);
+    commit({ match, rules: next });
   }
 
-  function updateCondition(idx: number, patch: Partial<ConditionRule>) {
-    const updated = conditions.map((c, i) => (i === idx ? { ...c, ...patch } : c));
-    onChange(question.id, { conditions: updated });
+  function updateRule(idx: number, patch: Partial<ConditionGroupRule>) {
+    if (!group) return;
+    commit({ ...group, rules: rules.map((r, i) => (i === idx ? { ...r, ...patch } : r)) });
   }
 
-  function removeCondition(idx: number) {
-    const updated = conditions.filter((_, i) => i !== idx);
-    onChange(question.id, { conditions: updated.length > 0 ? updated : undefined });
+  function replaceRule(idx: number, rule: ConditionGroupRule) {
+    if (!group) return;
+    commit({ ...group, rules: rules.map((r, i) => (i === idx ? rule : r)) });
   }
 
-  if (!showEditor && conditions.length === 0) {
+  function removeRule(idx: number) {
+    if (!group) return;
+    const next = rules.filter((_, i) => i !== idx);
+    commit(next.length > 0 ? { ...group, rules: next } : null);
+  }
+
+  function toggleValue(idx: number, optionValue: string, optionOrder: string[]) {
+    const current = Array.isArray(rules[idx]?.value) ? (rules[idx]!.value as string[]) : [];
+    const has = current.includes(optionValue);
+    const nextSet = has ? current.filter((v) => v !== optionValue) : [...current, optionValue];
+    const known = optionOrder.filter((v) => nextSet.includes(v));
+    updateRule(idx, { value: [...known, ...nextSet.filter((v) => !optionOrder.includes(v))] });
+  }
+
+  if (!showEditor && rules.length === 0) {
     return (
       <div className="editor-condition-row">
         <button
@@ -4026,24 +4070,19 @@ function ConditionEditor({
     );
   }
 
-  if (conditions.length > 0 && !editing) {
-    const first = conditions[0];
-    const ref = allQuestions.find((q) => q.id === first.questionId);
-    const refLabel = ((ref ? stripRichText(ref.label).trim() : "") || "Untitled question").slice(0, 40);
-    const operatorText: Record<ConditionRule["operator"], string> = {
-      equals: "equals",
-      not_equals: "does not equal",
-      contains: "contains",
-      not_empty: "is answered",
+  const issueText = { missing: "Condition refers to a question that no longer exists", later: "Condition refers to a question that now comes later" };
+
+  if (group && rules.length > 0 && !editing) {
+    const phrase = (rule: ConditionGroupRule) => {
+      const ref = allQuestions.find((q) => q.id === rule.questionId);
+      return summarizeRule(rule, ref, labelOf(ref, 40));
     };
-    const valueLabel = ref?.options?.find((o) => o.value === first.value)?.label ?? first.value ?? "";
-    const more = conditions.length - 1;
+    const issues = rules.map((r) => ruleIssue(r, ownIndex, allQuestions)).filter((i): i is "missing" | "later" => i !== null);
     return (
       <div className="editor-condition-row editor-condition-summary">
         <span>
-          Show only if <strong>{refLabel}</strong> {operatorText[first.operator]}
-          {first.operator !== "not_empty" && valueLabel ? <> <strong>{valueLabel}</strong></> : null}
-          {more > 0 ? ` (+${more} more)` : ""}
+          Shown if <strong>{summarizeConditions(group, phrase)}</strong>
+          {issues.length > 0 ? <span className="cond-chip-error" role="alert">{issueText[issues[0]!]}</span> : null}
         </span>
         <button type="button" className="editor-link-btn" onClick={(e) => { e.stopPropagation(); setEditing(true); }}>
           Edit
@@ -4053,12 +4092,12 @@ function ConditionEditor({
   }
 
   return (
-    <div style={{ marginTop: 14, padding: "12px 14px", background: "var(--color-warning-tint)", border: "1px solid var(--color-warning-text)", borderRadius: 10 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-        <span style={{ fontSize: "0.78rem", fontWeight: 750, color: "var(--color-warning-text)" }}>
-          Conditional logic — show this question when:
+    <div className="cond-panel">
+      <div className="cond-panel-head">
+        <span className="cond-panel-title">
+          Conditional logic: show this question when
         </span>
-        {conditions.length === 0 ? (
+        {rules.length === 0 ? (
           <button
             type="button"
             className="back-button inline-button"
@@ -4079,77 +4118,169 @@ function ConditionEditor({
         )}
       </div>
 
-      {conditions.map((rule, idx) => {
+      {rules.length >= 2 && group ? (
+        <div className="cond-match">
+          <span className="cond-match-label" id={`cond-match-${question.id}`}>Show when</span>
+          <div className="cond-seg" role="radiogroup" aria-labelledby={`cond-match-${question.id}`}>
+            {(["any", "all"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={group.match === m}
+                className={group.match === m ? "cond-seg-btn active" : "cond-seg-btn"}
+                onClick={() => commit({ ...group, match: m })}
+              >
+                {m === "any" ? "ANY" : "ALL"}
+              </button>
+            ))}
+          </div>
+          <span className="cond-match-label">of these are true</span>
+          <p className="cond-help">
+            {group.match === "any" ? "ANY: at least one rule is true." : "ALL: every rule must be true."}
+          </p>
+        </div>
+      ) : null}
+
+      {rules.map((rule, idx) => {
         const refQuestion = allQuestions.find((q) => q.id === rule.questionId);
+        const issue = ruleIssue(rule, ownIndex, allQuestions);
+        const choice = isChoiceController(refQuestion);
+        const setMode = choice && (rule.operator === "in" || rule.operator === "not_in");
+        const optionList = refQuestion ? choiceOptionsOf(refQuestion) : [];
+        const checked = Array.isArray(rule.value) ? rule.value : [];
+        const stale = checked.filter((v) => !optionList.some((o) => o.value === v));
+        const questionOptions = availableQuestions.map((q) => ({ value: q.id, label: labelOf(q, 30) }));
+        // A rule whose controller is gone or later stays visible so it can be fixed.
+        if (refQuestion && !questionOptions.some((o) => o.value === refQuestion.id)) {
+          questionOptions.unshift({ value: refQuestion.id, label: labelOf(refQuestion, 30) });
+        }
+        const operatorOptions = choice
+          ? [
+              { value: "in", label: "is any of" },
+              { value: "not_in", label: "is none of" },
+              { value: "equals", label: "equals" },
+              { value: "not_equals", label: "not equals" },
+              { value: "not_empty", label: "is answered" },
+            ]
+          : LOGIC_OPERATOR_OPTIONS;
         return (
-          <div key={idx} style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <span className="logic-select" style={{ width: 180 }}>
-              <Select
-                size="sm"
-                aria-label="Condition question"
-                value={rule.questionId}
-                onChange={(v) => updateCondition(idx, { questionId: v })}
-                options={availableQuestions.map((q) => ({ value: q.id, label: stripRichText(q.label).slice(0, 30) || "Untitled question" }))}
-              />
-            </span>
-            <span className="logic-select" style={{ width: 140 }}>
+          <div key={idx} className="cond-rule">
+            <div className="cond-rule-row">
+              <span className="logic-select cond-rule-select">
+                <Select
+                  size="sm"
+                  aria-label="Condition question"
+                  value={rule.questionId}
+                  onChange={(v) => {
+                    const target = allQuestions.find((q) => q.id === v);
+                    if (target) replaceRule(idx, newRule(target));
+                  }}
+                  options={questionOptions}
+                />
+              </span>
+              <button
+                type="button"
+                className="cond-remove"
+                onClick={() => removeRule(idx)}
+                aria-label="Remove condition"
+                title="Remove condition"
+              >
+                {"\u00D7"}
+              </button>
+            </div>
+            {issue ? <span className="cond-chip-error" role="alert">{issueText[issue]}</span> : null}
+            <span className="logic-select cond-rule-select">
               <Select
                 size="sm"
                 aria-label="Condition operator"
                 value={rule.operator}
-                onChange={(v) => updateCondition(idx, { operator: v as ConditionRule["operator"] })}
-                options={LOGIC_OPERATOR_OPTIONS}
+                onChange={(v) => {
+                  const op = v as ConditionGroupRule["operator"];
+                  if (op === "in" || op === "not_in") {
+                    updateRule(idx, { operator: op, value: Array.isArray(rule.value) ? rule.value : [] });
+                  } else {
+                    updateRule(idx, { operator: op, value: typeof rule.value === "string" ? rule.value : "" });
+                  }
+                }}
+                options={operatorOptions}
               />
             </span>
-            {rule.operator !== "not_empty" ? (
-              refQuestion?.options ? (
-                <span className="logic-select" style={{ width: 160 }}>
+            {setMode ? (
+              <div role="group" aria-label="Show when the answer is" className="cond-checklist">
+                <span className="cond-help">Show when the answer is:</span>
+                {optionList.map((o) => (
+                  <label key={o.value} className="cond-check">
+                    <input
+                      type="checkbox"
+                      checked={checked.includes(o.value)}
+                      onChange={() => toggleValue(idx, o.value, optionList.map((x) => x.value))}
+                    />
+                    <span>{o.label || "Untitled option"}</span>
+                  </label>
+                ))}
+                {stale.map((v) => (
+                  <label key={`stale-${v}`} className="cond-check cond-check-stale">
+                    <input type="checkbox" checked onChange={() => toggleValue(idx, v, optionList.map((x) => x.value))} />
+                    <span>{v} (removed)</span>
+                  </label>
+                ))}
+                {checked.length === 0 ? <span className="cond-help">Choose at least one option</span> : null}
+              </div>
+            ) : rule.operator !== "not_empty" ? (
+              choice && refQuestion ? (
+                <span className="logic-select cond-rule-select">
                   <Select
                     size="sm"
                     aria-label="Condition value"
                     placeholder="Select..."
-                    value={rule.value ?? ""}
-                    onChange={(v) => updateCondition(idx, { value: v })}
+                    value={typeof rule.value === "string" ? rule.value : ""}
+                    onChange={(v) => updateRule(idx, { value: v })}
+                    options={optionList}
+                  />
+                </span>
+              ) : refQuestion?.options ? (
+                <span className="logic-select cond-rule-select">
+                  <Select
+                    size="sm"
+                    aria-label="Condition value"
+                    placeholder="Select..."
+                    value={typeof rule.value === "string" ? rule.value : ""}
+                    onChange={(v) => updateRule(idx, { value: v })}
                     options={refQuestion.options.map((o) => ({ value: o.value, label: o.label }))}
                   />
                 </span>
               ) : (
                 <input
                   type="text"
-                  value={rule.value ?? ""}
-                  onChange={(e) => updateCondition(idx, { value: e.target.value })}
+                  className="cond-input"
+                  aria-label="Condition value"
+                  value={typeof rule.value === "string" ? rule.value : ""}
+                  onChange={(e) => updateRule(idx, { value: e.target.value })}
                   placeholder="value"
-                  style={{ border: "1px solid var(--color-warning-text)", borderRadius: 6, padding: "6px 8px", fontSize: "0.8rem", width: 120 }}
                 />
               )
             ) : null}
-
-            <button
-              type="button"
-              onClick={() => removeCondition(idx)}
-              style={{ border: "none", background: "none", color: "var(--color-danger-text)", cursor: "pointer", fontSize: "1rem", padding: "2px 6px" }}
-              title="Remove condition"
-            >
-              ×
-            </button>
           </div>
         );
       })}
 
       {availableQuestions.length > 0 ? (
-        <button
-          type="button"
-          className="back-button inline-button"
-          style={{ fontSize: "0.75rem", marginTop: 4 }}
-          onClick={addCondition}
-        >
-          + Add another condition
-        </button>
+        <>
+          <button
+            type="button"
+            className="back-button inline-button cond-add"
+            onClick={rules.length === 0 ? () => commit({ match: "all", rules: [newRule(availableQuestions[availableQuestions.length - 1]!)] }) : addCondition}
+            disabled={rules.length >= MAX_CONDITION_RULES}
+          >
+            {rules.length === 0 ? "+ Add condition" : "+ Add another condition"}
+          </button>
+          {rules.length >= MAX_CONDITION_RULES ? <p className="cond-help">You can add up to {MAX_CONDITION_RULES} conditions.</p> : null}
+        </>
       ) : null}
     </div>
   );
 }
-
 // ─── Version History ──────────────────────────────────────────────────────────
 
 function VersionHistory({ formId }: { formId: string }) {
