@@ -999,3 +999,52 @@ form.invite-form {
   color: var(--color-link);
   text-decoration: underline;
 }
+/* Section drag handle: same 40px tap target as the other row buttons. */
+.editor-section-grip {
+  cursor: grab;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.editor-section-grip:active {
+  cursor: grabbing;
+}
+.editor-questions .editor-section-group.is-section-dragging {
+  opacity: 0.45;
+}
+/* Drop indicator: a thick accent line above or below the section under the pointer. */
+.editor-questions .editor-section-group.section-drop-before {
+  box-shadow: 0 -3px 0 0 var(--editor-accent, var(--color-focus));
+}
+.editor-questions .editor-section-group.section-drop-after {
+  box-shadow: 0 3px 0 0 var(--editor-accent, var(--color-focus));
+}
+.editor-section-warning {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2);
+  border-radius: 8px;
+  background: var(--color-danger-tint);
+  color: var(--color-danger-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.editor-badge.is-error {
+  background: var(--color-danger-tint, #fee2e2);
+  color: var(--color-danger-text);
+  white-space: normal;
+}
+/* The "condition comes later" chip sits on its own row so it never squeezes the title. */
+.editor-questions .editor-question-summary-head {
+  flex-wrap: wrap;
+}
+.editor-questions .editor-question-summary-head .editor-question-badges {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.editor-questions .editor-question-summary-head .editor-question-badges:has(.is-error) {
+  flex-basis: 100%;
+}
+.editor-questions .editor-question-summary-head .editor-badge.is-error {
+  border-radius: 8px;
+  padding: 4px 8px;
+}

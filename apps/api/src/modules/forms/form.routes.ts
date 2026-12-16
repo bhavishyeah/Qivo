@@ -16,6 +16,7 @@ import {
   createSectionSchema,
   updateSectionSchema,
   reorderQuestionsSchema,
+  reorderSectionsSchema,
   responseListQuerySchema,
   manualPaymentStatusSchema,
   submitResponseSchema,
@@ -85,6 +86,7 @@ import {
   listQuestions,
   publishForm,
   reorderQuestions,
+  reorderSections,
   submitFormResponse,
   editFormResponse,
   updateForm,
@@ -541,6 +543,29 @@ formRouter.patch(
         title: input.title,
         ...(input.jumpRules !== undefined ? { jumpRules: input.jumpRules } : {}),
       });
+      res.json({ success: true, data: { form } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+formRouter.post(
+  "/:formId/sections/reorder",
+  requireAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, error: { code: "UNAUTHENTICATED", message: "Authentication is required." } });
+        return;
+      }
+      const formId = req.params.formId;
+      if (typeof formId !== "string") {
+        res.status(400).json({ success: false, error: { code: "INVALID_FORM_ID", message: "A valid form ID is required." } });
+        return;
+      }
+      const input = reorderSectionsSchema.parse(req.body);
+      const form = await reorderSections(formId, req.user.id, input.sectionIds);
       res.json({ success: true, data: { form } });
     } catch (error) {
       next(error);

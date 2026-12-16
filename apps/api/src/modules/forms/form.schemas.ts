@@ -16,6 +16,7 @@ import {
   OPTION_LABEL_MAX,
   OPTION_VALUE_MAX,
   QUESTIONS_PER_FORM_MAX,
+  SECTIONS_PER_FORM_MAX,
   QUESTION_DESCRIPTION_MAX,
   QUESTION_LABEL_MAX,
   SECTION_TITLE_MAX,
@@ -368,6 +369,9 @@ export const updateQuestionSchema = z.object({
 
 export const reorderQuestionsSchema = z.object({
   questionIds: z.array(z.string().min(1)).min(1).max(QUESTIONS_PER_FORM_MAX),
+});
+export const reorderSectionsSchema = z.object({
+  sectionIds: z.array(z.string().min(1)).min(1).max(SECTIONS_PER_FORM_MAX),
 });
 export const submitResponseSchema = z.object({
   answers: z.record(z.string(), z.unknown()),

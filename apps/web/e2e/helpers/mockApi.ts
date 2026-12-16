@@ -47,6 +47,10 @@ export type MockForm = {
   manualUpi?: Json
   /** Extra sections after the main one (ids section_2, section_3, ...). */
   extraSections?: string[]
+  /** Section ids in display order (set by a sections/reorder call). */
+  sectionOrder?: string[]
+  /** Skip rules per section id (set by a section PATCH). */
+  jumpRules?: Record<string, Json>
 }
 
 export type MockCall = { method: string; path: string; query: URLSearchParams; body: Json | null }
@@ -219,14 +223,26 @@ export class MockApi {
     return this.calls.filter((c) => c.method === method && pathPattern.test(c.path))
   }
 
+  /** Sections in display order (seeded order unless a reorder call changed it). */
+  private sectionsOf(form: MockForm) {
+    const base = [
+      { id: SECTION_ID, title: 'Section 1' },
+      ...(form.extraSections ?? []).map((title, i) => ({ id: `section_${i + 2}`, title })),
+    ]
+    const order = form.sectionOrder
+    if (!order) return base
+    return order.map((id) => base.find((s) => s.id === id)).filter((s): s is (typeof base)[number] => Boolean(s))
+  }
+
   /** The form as the owner API returns it (schema built from the flat question list). */
   private schemaFor(form: MockForm) {
     return {
       version: 1,
-      sections: [
-        { id: SECTION_ID, title: 'Section 1' },
-        ...(form.extraSections ?? []).map((title, i) => ({ id: `section_${i + 2}`, title })),
-      ].map((s) => ({ ...s, questions: this.questionsOf(form.id).filter((q) => q.sectionId === s.id) })),
+      sections: this.sectionsOf(form).map((s) => ({
+        ...s,
+        ...(form.jumpRules?.[s.id] ? { jumpRules: form.jumpRules[s.id] } : {}),
+        questions: this.questionsOf(form.id).filter((q) => q.sectionId === s.id),
+      })),
       settings: form.settings,
       ...(form.confirmationMessage ? { confirmationMessage: form.confirmationMessage } : {}),
     }
@@ -545,6 +561,24 @@ export class MockApi {
     if (m && method === 'GET') return ok({ shares: [] })
     m = path.match(/^\/api\/forms\/([^/]+)\/webhooks$/)
     if (m && method === 'GET') return ok({ webhooks: [] })
+
+    m = path.match(/^\/api\/forms\/([^/]+)\/sections\/reorder$/)
+    if (m && method === 'POST') {
+      const form = this.forms.find((f) => f.id === m![1])
+      if (!form) return fail(404, 'FORM_NOT_FOUND', 'Form not found.')
+      const order = (body?.sectionIds as string[] | undefined) ?? []
+      form.sectionOrder = order
+      const rank = new Map(order.map((id, i) => [id, i]))
+      this.questions.set(form.id, [...this.questionsOf(form.id)].sort((a, b) => (rank.get(a.sectionId) ?? 0) - (rank.get(b.sectionId) ?? 0)))
+      return ok({})
+    }
+    m = path.match(/^\/api\/forms\/([^/]+)\/sections\/([^/]+)$/)
+    if (m && method === 'PATCH') {
+      const form = this.forms.find((f) => f.id === m![1])
+      if (!form) return fail(404, 'FORM_NOT_FOUND', 'Form not found.')
+      form.jumpRules = { ...(form.jumpRules ?? {}), [m[2]!]: (body?.jumpRules ?? []) as Json }
+      return ok({})
+    }
 
     // ---- questions ---------------------------------------------------------
     m = path.match(/^\/api\/forms\/([^/]+)\/questions$/)

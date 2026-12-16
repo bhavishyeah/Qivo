@@ -15,6 +15,15 @@ import { api, ApiRequestError } from "../lib/api";
 import { PIPING_TOKEN_RE } from "../lib/piping";
 import { buildEditorThemeVars, readableTextOn } from "../lib/editorTheme";
 import { computeToolbarTop, createLeaveDelay, insertAfterId, moveItem, shouldCollapseOnPointerDown } from "../lib/editorSelection";
+import {
+  applySectionOrder,
+  dropTargetIndex,
+  moveSection,
+  orderQuestionsBySections,
+  questionsWithLaterConditions,
+  sectionMoveAnnouncement,
+  sectionsWithBackwardJumps,
+} from "../lib/sectionOrder";
 import { uploadEditorImage, validateImageFile } from "../lib/upload";
 import WebhooksTabPanel from "../components/WebhooksTabPanel";
 import { ManualPaymentCell, ManualPaymentSummaryBar } from "../components/ManualPaymentReview";
@@ -140,6 +149,8 @@ type VersionRecord = {
 
 type HistoryEntry = {
   questions: Question[];
+  /** Section ids in order, present when the step moved sections. */
+  sectionOrder?: string[];
 };
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
@@ -356,6 +367,10 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   const [jumpSignal, setJumpSignal] = useState<{ sectionId: string; nonce: number } | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+  // Section drag: index being dragged, where the drop line shows, and the dragged id.
+  const sectionDragFrom = useRef<number | null>(null);
+  const [sectionDrop, setSectionDrop] = useState<{ index: number; after: boolean } | null>(null);
+  const [draggingSectionId, setDraggingSectionId] = useState<string | null>(null);
 
   // Active question (for progressive disclosure)
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
@@ -538,9 +553,8 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     if (prev) {
       // Push current state to redo, restore previous, and persist the restore
       // so the server doesn't drift from the reverted local state.
-      redoStack.current.push({ questions });
-      setQuestions(prev.questions);
-      persistQuestionSet(prev.questions);
+      redoStack.current.push(prev.sectionOrder ? { questions, sectionOrder: sections.map((s) => s.id) } : { questions });
+      restoreEntry(prev);
       syncHistoryDepth();
     }
   }
@@ -550,11 +564,24 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     const next = redoStack.current.pop();
     if (next) {
       // Push current state to undo
-      history.current.push({ questions });
-      setQuestions(next.questions);
-      persistQuestionSet(next.questions);
+      history.current.push(next.sectionOrder ? { questions, sectionOrder: sections.map((s) => s.id) } : { questions });
+      restoreEntry(next);
       syncHistoryDepth();
     }
+  }
+
+  // Apply an undo/redo entry. A section step also restores the section order (and the
+  // question grouping that follows it) on the server.
+  function restoreEntry(entry: HistoryEntry) {
+    if (entry.sectionOrder) {
+      const nextSections = applySectionOrder(sections, entry.sectionOrder);
+      setSections(nextSections);
+      setQuestions(orderQuestionsBySections(entry.questions, nextSections));
+      void persistSectionOrder(nextSections);
+    } else {
+      setQuestions(entry.questions);
+    }
+    persistQuestionSet(entry.questions);
   }
 
   // After an undo/redo, push each changed question to the server so the DB
@@ -1425,6 +1452,8 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   }
 
   function handleDragOver(event: DragEvent, index: number) {
+    // A section is being dragged: the section group shows the drop line instead.
+    if (sectionDragFrom.current !== null) return;
     event.preventDefault();
     setDragOverIndex(index);
   }
@@ -1465,6 +1494,75 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Unable to save order.");
     }
+  }
+
+  // ─── Section drag and drop ────────────────────────────────────────────────
+
+  /** Save the section order. A failed save reloads the server copy so the screen never drifts. */
+  async function persistSectionOrder(ordered: Array<{ id: string }>) {
+    if (!formId) return;
+    try {
+      await api.post(`/api/forms/${formId}/sections/reorder`, { sectionIds: ordered.map((s) => s.id) });
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : "Unable to save section order.");
+      try { await reloadEditorData(); } catch { /* keep the local order */ }
+    }
+  }
+
+  /** Move a whole section (with its questions) to a new index and save it. */
+  async function reorderSectionTo(fromIndex: number, toIndex: number) {
+    const moved = sections[fromIndex];
+    if (!moved || fromIndex === toIndex || toIndex < 0 || toIndex >= sections.length) return;
+    // Sections always get their own undo step (no typing debounce).
+    lastHistoryPush.current = 0;
+    history.current = [...history.current.slice(-29), { questions, sectionOrder: sections.map((s) => s.id) }];
+    redoStack.current = [];
+    syncHistoryDepth();
+    const nextSections = moveSection(sections, fromIndex, toIndex);
+    setSections(nextSections);
+    setQuestions(orderQuestionsBySections(questions, nextSections));
+    setReorderNote(sectionMoveAnnouncement(moved.title, toIndex + 1, sections.length));
+    await persistSectionOrder(nextSections);
+  }
+
+  function handleSectionDragStart(event: DragEvent<HTMLElement>, index: number) {
+    const section = sections[index];
+    if (!section) return;
+    sectionDragFrom.current = index;
+    setDraggingSectionId(section.id);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", section.id);
+    const row = event.currentTarget.closest(".editor-section-row");
+    if (row) event.dataTransfer.setDragImage(row, 24, 20);
+  }
+
+  function handleSectionDragOver(event: DragEvent<HTMLElement>, index: number) {
+    if (sectionDragFrom.current === null) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    setSectionDrop((cur) => (cur && cur.index === index && cur.after === after ? cur : { index, after }));
+    // Scroll the page while the pointer is held near the top or bottom edge.
+    const edge = 90;
+    if (event.clientY < edge) window.scrollBy(0, -18);
+    else if (event.clientY > window.innerHeight - edge) window.scrollBy(0, 18);
+  }
+
+  function handleSectionDrop(event: DragEvent<HTMLElement>, index: number) {
+    const from = sectionDragFrom.current;
+    if (from === null) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    handleSectionDragEnd();
+    void reorderSectionTo(from, dropTargetIndex(from, index, after));
+  }
+
+  function handleSectionDragEnd() {
+    sectionDragFrom.current = null;
+    setSectionDrop(null);
+    setDraggingSectionId(null);
   }
 
   // ─── Approval ─────────────────────────────────────────────────────────────
@@ -2230,6 +2328,8 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
                     : [{ id: "__default__", title: "" }];
                 // Only show section chrome when there's more than one section.
                 const showSectionChrome = sections.length > 1;
+                const backwardSections = sectionsWithBackwardJumps(sections);
+                const laterConditions = questionsWithLaterConditions(questions);
                 return groups.map((section, sectionIndex) => {
                   const sectionQuestions = questions
                     .map((q, index) => ({ q, index }))
@@ -2247,7 +2347,13 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
                   // only valid forward jump targets.
                   const laterSections = sections.slice(sectionIndex + 1);
                   return (
-                    <div key={section.id} className="editor-section-group" data-section-id={section.id}>
+                    <div
+                      key={section.id}
+                      className={`editor-section-group${draggingSectionId === section.id ? " is-section-dragging" : ""}${sectionDrop?.index === sectionIndex && draggingSectionId !== section.id ? (sectionDrop.after ? " section-drop-after" : " section-drop-before") : ""}`}
+                      data-section-id={section.id}
+                      onDragOver={showSectionChrome ? (e) => handleSectionDragOver(e, sectionIndex) : undefined}
+                      onDrop={showSectionChrome ? (e) => handleSectionDrop(e, sectionIndex) : undefined}
+                    >
                       {/* One straight row: [section name] [+ add question] [trash]. A form with a
                           single section has no name or trash, only the + (same row layout). */}
                       <div className={`editor-section-header editor-section-row${showSectionChrome ? "" : " is-single"}`}>
@@ -2284,7 +2390,33 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
                             <TrashIcon size={20} />
                           </button>
                         ) : null}
+                        {showSectionChrome ? (
+                          <button
+                            type="button"
+                            className="editor-row-icon-btn editor-section-grip"
+                            aria-label={`Reorder section ${section.title.trim() || sectionIndex + 1}`}
+                            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                            title="Drag to move this section with its questions (or press Arrow Up / Arrow Down)"
+                            draggable
+                            onDragStart={(e) => handleSectionDragStart(e, sectionIndex)}
+                            onDragEnd={handleSectionDragEnd}
+                            onKeyDown={(e) => {
+                              if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              void reorderSectionTo(sectionIndex, sectionIndex + (e.key === "ArrowUp" ? -1 : 1));
+                            }}
+                          >
+                            <GripIcon />
+                          </button>
+                        ) : null}
                       </div>
+
+                      {showSectionChrome && backwardSections.has(section.id) ? (
+                        <p className="editor-section-warning" role="alert">
+                          This jump goes back to an earlier section and may loop. It is ignored for respondents and blocks publishing until you change or remove it.
+                        </p>
+                      ) : null}
 
                       {showSectionChrome ? (
                         <SectionJumpEditor
@@ -2309,6 +2441,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
                           displayNum={displayNumber(questions, question.id)}
                           sectionCount={sections.length}
                           sectionRuleCount={section.jumpRules?.length ?? 0}
+                          conditionComesLater={laterConditions.has(question.id)}
                           onMove={(delta) => {
                             const pos = sectionQuestions.findIndex((entry) => entry.index === index);
                             const target = sectionQuestions[pos + delta];
@@ -2760,6 +2893,7 @@ function QuestionCard({
   isActive,
   sectionCount,
   sectionRuleCount,
+  conditionComesLater = false,
   onActivate,
   onHover,
   onDragStart,
@@ -2791,6 +2925,8 @@ function QuestionCard({
   sectionCount: number;
   /** Number of skip-logic rules on this question's section. */
   sectionRuleCount: number;
+  /** The question's condition uses a question that now comes after it. */
+  conditionComesLater?: boolean;
   onActivate: () => void;
   onHover: (hovering: boolean) => void;
   onDragStart: () => void;
@@ -2977,6 +3113,7 @@ function QuestionCard({
               </span>
               <span className="editor-question-badges">
                 {conditionCount > 0 ? <span className="editor-badge">Condition</span> : null}
+                {conditionComesLater ? <span className="editor-badge is-error" role="alert">Condition refers to a question that now comes later</span> : null}
                 {sectionRuleCount > 0 ? <span className="editor-badge">Logic</span> : null}
                 {question.imageUrl && question.type !== "IMAGE_BLOCK" ? <span className="editor-badge">Image</span> : null}
               </span>

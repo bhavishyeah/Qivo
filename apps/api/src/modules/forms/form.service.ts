@@ -57,6 +57,7 @@ import { QUESTION_DESCRIPTION_MAX, SECTIONS_PER_FORM_MAX } from "./limits.js";
 import { stripPipingTokens } from "../../utils/pipingTokens.js";
 import { plainQuestionLabel } from "../../utils/stripRichText.js";
 import { assertQuestionsTitled, labelForStatus } from "./questionTitles.js";
+import { assertSectionJumpsPublishable, orderSectionsByIds } from "./sectionOrder.js";
 import {
   assertConditionRefs,
   assertConditionsPublishable,
@@ -1115,6 +1116,7 @@ export async function updateFormSettings(
   if (typeof input.scheduledPublishAt === "string" && input.scheduledPublishAt !== "") {
     assertQuestionsTitled(answerableQuestions(schema.sections.flatMap((section) => section.questions)));
     assertConditionsPublishable(schema);
+    assertSectionJumpsPublishable(schema);
   }
   const COUNTED_BEFORE_LIVE = ["DRAFT", "APPROVED", "CHANGES_REQUESTED", "PENDING_REVIEW"];
   const schedulesNow =
@@ -1695,6 +1697,32 @@ export async function deleteQuestion(
   });
 }
 
+export async function reorderSections(
+  formId: string,
+  userId: string,
+  sectionIds: string[],
+) {
+  await getEditableForm(formId, userId);
+  return prisma.$transaction(async (tx) => {
+  const form = await lockFormRow(tx, formId);
+  const schema = getFormSchema(form.schema);
+
+  // Whole section objects move, so questions, ids and jump rules stay intact.
+  const ordered = orderSectionsByIds(schema.sections, sectionIds);
+  if (!ordered) {
+    const error = new Error("sectionIds must contain every section exactly once.");
+    error.name = "INVALID_QUESTION_ORDER";
+    throw error;
+  }
+  schema.sections = ordered;
+
+  return tx.form.update({
+    where: { id: formId },
+    data: { schema: toPrismaJson(schema) },
+  });
+  });
+}
+
 export async function reorderQuestions(
   formId: string,
   userId: string,
@@ -1808,6 +1836,7 @@ export async function publishForm(
   }
   assertQuestionsTitled(questions);
   assertConditionsPublishable(schema);
+  assertSectionJumpsPublishable(schema);
   for (const question of questions) {
     const problem = validateQuestionSettings(question.type, question.settings);
     if (problem) {
@@ -3097,6 +3126,7 @@ export async function publishDueForms(now: Date = new Date()): Promise<number> {
             answerableQuestions(getFormSchema(current.schema).sections.flatMap((section) => section.questions)),
           );
           assertConditionsPublishable(getFormSchema(current.schema));
+          assertSectionJumpsPublishable(getFormSchema(current.schema));
         } catch (err) {
           if (!(err instanceof Error) || err.name !== "FORM_NOT_READY") throw err;
           const stored = getFormSchema(current.schema);
