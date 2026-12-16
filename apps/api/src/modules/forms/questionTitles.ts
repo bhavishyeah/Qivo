@@ -1,4 +1,5 @@
 ﻿import { stripRichText } from "../../utils/stripRichText.js";
+import { isAnswerableQuestion } from "./questionKinds.js";
 /**
  * Drafts may keep an empty question label (the editor shows a ghost placeholder), but a form
  * cannot go live (publish or schedule) while an answerable question has none.
@@ -24,8 +25,10 @@ export function assertQuestionsTitled(questions: Array<{ label: string }>): void
  * A published form is edited in place and respondents see the schema immediately, so an empty label
  * is stored as the plain fallback text there. Drafts keep the empty label (ghost placeholder in the editor).
  */
-export function labelForStatus(label: string, status: string): string {
+export function labelForStatus(label: string, status: string, type?: string): string {
   const trimmed = label.trim();
   if (trimmed || status !== "PUBLISHED") return trimmed;
+  // Content-only blocks (text/image) may legitimately have no title.
+  if (type !== undefined && !isAnswerableQuestion({ type })) return trimmed;
   return "Untitled question";
 }

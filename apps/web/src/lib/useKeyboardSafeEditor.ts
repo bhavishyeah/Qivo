@@ -67,6 +67,8 @@ export function useKeyboardSafeEditor(activeId: string | null, canvasRef: RefObj
     let frame = 0;
     const keepFocusedVisible = () => {
       const el = document.activeElement as HTMLElement | null;
+      // Touch phones only: desktop zoom or pinch-zoom also shrinks the visual viewport.
+      if (!isNarrow() || !isCoarsePointer()) return;
       if (!el || !el.matches(EDITABLE) || !el.closest("[data-question-id], .editor-section, .editor-canvas-with-toolbar")) return;
       const rect = el.getBoundingClientRect();
       const delta = computeFocusScrollDelta({
@@ -81,7 +83,8 @@ export function useKeyboardSafeEditor(activeId: string | null, canvasRef: RefObj
       const next = !isNarrow() || !isCoarsePointer() ? 0 : computeKeyboardHeight({ innerHeight: window.innerHeight, vvHeight: vv.height, vvOffsetTop: vv.offsetTop });
       setKeyboardHeight((prev) => (prev === next ? prev : next));
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(keepFocusedVisible);
+      // Only chase the caret while the keyboard is really open (shrink >= KEYBOARD_MIN_HEIGHT).
+      if (next > 0) frame = requestAnimationFrame(keepFocusedVisible);
     };
     const onFocusIn = () => {
       cancelAnimationFrame(frame);

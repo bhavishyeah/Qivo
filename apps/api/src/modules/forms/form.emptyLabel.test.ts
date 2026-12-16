@@ -35,6 +35,9 @@ describe("empty question labels (drafts)", () => {
   it("stores the fallback label instead of an empty one on published forms", () => {
     expect(labelForStatus("  ", "PUBLISHED")).toBe("Untitled question");
     expect(labelForStatus("", "DRAFT")).toBe("");
+    expect(labelForStatus("", "PUBLISHED", "TEXT_BLOCK")).toBe("");
+    expect(labelForStatus("", "PUBLISHED", "IMAGE_BLOCK")).toBe("");
+    expect(labelForStatus("", "PUBLISHED", "SHORT_TEXT")).toBe("Untitled question");
     expect(labelForStatus(" Name ", "PUBLISHED")).toBe("Name");
   });
 });

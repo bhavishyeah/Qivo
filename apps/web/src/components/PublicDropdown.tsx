@@ -8,6 +8,7 @@ import Select, { type SelectOption } from "./Select";
 export default function PublicDropdown({
   id,
   labelId,
+  fallbackLabel,
   name,
   value,
   options,
@@ -20,6 +21,8 @@ export default function PublicDropdown({
   id: string;
   /** Id of the visible <label>; omitted when the question has no title. */
   labelId?: string | undefined;
+  /** Accessible name used when there is no visible label (e.g. "Question 2"). */
+  fallbackLabel?: string | undefined;
   name: string;
   value: string;
   options: SelectOption[];
@@ -46,6 +49,7 @@ export default function PublicDropdown({
       aria-invalid={invalid}
       aria-describedby={describedBy}
       aria-labelledby={labelId ? `${labelId} ${id}` : undefined}
+      aria-label={labelId ? undefined : fallbackLabel}
       // Run after the chosen value has been committed, so the handler sees the new answer.
       onClose={() => window.setTimeout(() => blur.current?.(), 0)}
     />

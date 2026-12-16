@@ -1283,7 +1283,7 @@ export async function createQuestion(
 
   const question: FormQuestion = {
     id: createQuestionId(),
-    label: labelForStatus(input.label, form.status),
+    label: labelForStatus(input.label, form.status, input.type),
     description:
       input.description?.trim() ?? null,
     type: input.type,
@@ -1554,7 +1554,7 @@ export async function updateQuestion(
     }
 
     if (input.label !== undefined) {
-      question.label = labelForStatus(input.label, form.status);
+      question.label = labelForStatus(input.label, form.status, effectiveType);
     }
 
     if (input.description !== undefined) {
@@ -3091,6 +3091,32 @@ export async function publishDueForms(now: Date = new Date()): Promise<number> {
           return !Number.isNaN(when.getTime()) && when <= now;
         })();
         if (!current || !stillDue) {
+          published = false;
+          return;
+        }
+        // Same title check as a manual publish: a scheduled form must not go live with an untitled question
+        // (the title may have been cleared after the schedule was set). Keep it as a draft and clear the schedule.
+        try {
+          assertQuestionsTitled(
+            answerableQuestions(getFormSchema(current.schema).sections.flatMap((section) => section.questions)),
+          );
+        } catch (err) {
+          if (!(err instanceof Error) || err.name !== "FORM_NOT_READY") throw err;
+          const stored = getFormSchema(current.schema);
+          const { scheduledPublishAt, ...restSettings } = stored.settings;
+          void scheduledPublishAt;
+          await tx.form.update({
+            where: { id: form.id },
+            data: { schema: toPrismaJson({ ...stored, settings: restSettings }) },
+          });
+          await createNotification({
+            userId: current.ownerId,
+            type: "PUBLISH_BLOCKED",
+            title: "Scheduled publishing skipped",
+            message: `Scheduled publishing for "${current.title}" was skipped: ${err.message}`,
+            metadata: { formId: form.id, code: "FORM_NOT_READY" },
+          }).catch((nErr) => console.error("PUBLISH_BLOCKED notification failed:", nErr));
+          console.warn(`[publishDueForms] skipped form ${form.id}: FORM_NOT_READY`);
           published = false;
           return;
         }

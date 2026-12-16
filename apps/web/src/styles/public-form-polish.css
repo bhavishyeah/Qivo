@@ -770,6 +770,11 @@
 .public-form-shell .submit-button.is-preview-only[aria-disabled="true"] {
   opacity: 1;
 }
+/* A real disabled submit (submitting, no amount yet) reads as disabled without hiding the accent: desaturate + not-allowed. */
+.public-form-shell .submit-button:disabled:not(.is-preview-only) {
+  filter: grayscale(0.6);
+  cursor: not-allowed;
+}
 .public-form-shell .submit-button.is-preview-only {
   cursor: default;
   pointer-events: none;

@@ -1704,7 +1704,9 @@ export function QuestionField({
 
   // An empty label (draft in progress) renders nothing for respondents.
   const hasLabel = stripRichText(question.label).trim() !== "";
-  const label = !hasLabel ? null : (
+  // Accessible fallback name for an untitled question ("Question N" among the form's questions).
+  const fallbackName = `Question ${Math.max(1, allQuestions.findIndex((q) => q.id === question.id) + 1)}`;
+  const label = !hasLabel ? <span className="sr-only">{fallbackName}</span> : (
     <span className="question-label">
       <RichText text={question.label} transform={labelTransform} />
       {question.required ? (
@@ -1831,6 +1833,7 @@ export function QuestionField({
         <PublicDropdown
           id={inputId}
           labelId={hasLabel ? `${inputId}-label` : undefined}
+          fallbackLabel={hasLabel ? undefined : fallbackName}
           name={question.id}
           value={typeof value === "string" ? value : ""}
           options={displayOptions(question, shuffleSeed)}
