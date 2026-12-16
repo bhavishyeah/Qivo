@@ -45,6 +45,7 @@ import { BlockGalleryEditor } from "../components/BlockGalleryEditor";
 import { getBlockImages, type BlockImage } from "../lib/blockImages";
 import Modal from "../components/Modal";
 import Select from "../components/Select";
+import FontPicker from "../components/FontPicker";
 import ColorPicker from "../components/ColorPicker";
 import { InvitePeople } from "../components/InvitePeople";
 import { defaultSettingsFor, isGridType } from "../lib/questionTypes";
@@ -118,7 +119,6 @@ import {
 import {
   DEFAULT_ACCENT,
   ensureFontLoaded,
-  FONT_ALLOW_LIST,
   resolveTheme,
 } from "../lib/theme";
 import {
@@ -2761,15 +2761,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
               {/* Font */}
               <div className="ap-field">
                 <label className="field-label" htmlFor="a-font">Font</label>
-                <Select
-                  id="a-font"
-                  value={fontFamily}
-                  onChange={setFontFamily}
-                  options={[
-                    { value: "", label: "Default" },
-                    ...FONT_ALLOW_LIST.map((f) => ({ value: f, label: f, labelStyle: fontPreviewStyle(f) })),
-                  ]}
-                />
+                <FontPicker id="a-font" value={fontFamily} onChange={setFontFamily} />
               </div>
             </div>
             {/* Live preview */}
@@ -2796,13 +2788,6 @@ function coverFileName(url: string): string {
   } catch {
     return url;
   }
-}
-
-/** Shows a font option in its own face when the browser already has it, plain otherwise. */
-function fontPreviewStyle(family: string): Record<string, string> | undefined {
-  const stack = resolveTheme({ fontFamily: family }).fontFamily;
-  if (!stack || typeof document === "undefined" || !document.fonts?.check(`16px "${family}"`)) return undefined;
-  return { fontFamily: stack };
 }
 
 /**

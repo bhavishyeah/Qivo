@@ -7,10 +7,12 @@
 // font there but not here is never selectable.
 
 import type { FormTheme } from "../types";
+import { SELF_HOSTED_FONTS, SELF_HOSTED_FONT_NAMES } from "./formFonts.generated";
 
 export const DEFAULT_ACCENT = "#2563eb";
 
-export const FONT_ALLOW_LIST = [
+// Google-loaded families (stylesheet from fonts.googleapis.com).
+export const GOOGLE_FONT_LIST = [
   "Inter",
   "Roboto",
   "Poppins",
@@ -21,12 +23,34 @@ export const FONT_ALLOW_LIST = [
   "Source Sans 3",
 ] as const;
 
+// Self-hosted families come from apps/web/public/fonts/form/ via `pnpm fonts:scan`
+// (see the README there). They are served from this origin, so no CSP change.
+export const SELF_HOSTED_FONT_LIST = SELF_HOSTED_FONT_NAMES;
+
+export const FONT_ALLOW_LIST = [...GOOGLE_FONT_LIST, ...SELF_HOSTED_FONT_LIST] as const;
+
 export type FontFamily = (typeof FONT_ALLOW_LIST)[number];
+
+const SELF_FALLBACK: Record<string, string> = {
+  serif: "Georgia, serif",
+  "sans-serif": "system-ui, sans-serif",
+  display: "system-ui, sans-serif",
+  handwriting: "cursive",
+  monospace: "ui-monospace, monospace",
+};
+
+function selfHosted(family: string) {
+  return SELF_HOSTED_FONTS.find((f) => f.name === family);
+}
+
+export function isSelfHostedFont(family: string): boolean {
+  return selfHosted(family) !== undefined;
+}
 
 // Per-family Google Fonts CSS2 href + CSS fallback stack. The href is only ever
 // built from an allow-list value (never arbitrary input), so there is no
 // arbitrary-URL risk. The fallback stack renders sensibly if the CDN is blocked.
-const FONT_MAP: Record<FontFamily, { href: string; stack: string }> = {
+const FONT_MAP: Record<(typeof GOOGLE_FONT_LIST)[number], { href: string; stack: string }> = {
   Inter: {
     href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap",
     stack: '"Inter", system-ui, sans-serif',
@@ -65,6 +89,15 @@ function isAllowedFont(family: string): family is FontFamily {
   return (FONT_ALLOW_LIST as readonly string[]).includes(family);
 }
 
+/** CSS font-family stack for an allowed family, or undefined for anything else. */
+export function fontStack(family: string): string | undefined {
+  const own = selfHosted(family);
+  if (own) return `"${own.cssFamily}", ${SELF_FALLBACK[own.category]}`;
+  return Object.prototype.hasOwnProperty.call(FONT_MAP, family)
+    ? FONT_MAP[family as keyof typeof FONT_MAP].stack
+    : undefined;
+}
+
 export type ResolvedTheme = {
   accent?: string;
   background?: string;
@@ -93,7 +126,7 @@ export function resolveTheme(
 
   const fontFamily =
     theme?.fontFamily && isAllowedFont(theme.fontFamily)
-      ? FONT_MAP[theme.fontFamily].stack
+      ? fontStack(theme.fontFamily)
       : undefined;
 
   return {
@@ -105,18 +138,29 @@ export function resolveTheme(
 }
 
 /**
- * Inject a deduped Google Fonts <link> into document.head for an allowed
- * family. No-op when family is undefined (default forms never hit the network),
- * unknown, or already injected.
+ * Inject a deduped <link> into document.head for an allowed family: the Google
+ * Fonts stylesheet, or a preload of the regular self-hosted file (the @font-face
+ * rules are already in the bundled CSS). No-op when family is undefined
+ * (default forms never hit the network), unknown, or already injected.
  */
 export function ensureFontLoaded(family?: string): void {
   if (!family || !isAllowedFont(family)) return;
   if (typeof document === "undefined") return;
   if (document.querySelector(`link[data-qivo-font="${family}"]`)) return;
 
+  const own = selfHosted(family);
   const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = FONT_MAP[family].href;
+  if (own) {
+    const weight = own.weights.includes(400) ? 400 : own.weights[0];
+    link.rel = "preload";
+    link.href = `/fonts/form/${own.fileBase}-${weight}.woff2`;
+    link.setAttribute("as", "font");
+    link.setAttribute("type", "font/woff2");
+    link.setAttribute("crossorigin", "anonymous");
+  } else {
+    link.rel = "stylesheet";
+    link.href = FONT_MAP[family as keyof typeof FONT_MAP].href;
+  }
   link.setAttribute("data-qivo-font", family);
   document.head.appendChild(link);
 }

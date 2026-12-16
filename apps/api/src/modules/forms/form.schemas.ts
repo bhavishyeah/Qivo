@@ -6,6 +6,7 @@ import {
   isValidUpiId,
   isValidUtr,
 } from "./manualPayment.js";
+import { SELF_HOSTED_FONT_FAMILIES } from "./formFonts.generated.js";
 import { validateQuestionImageUrl } from "./questionImage.js";
 import { validateQuestionSettings } from "./questionTypes.js";
 import {
@@ -29,7 +30,8 @@ import {
 // apps/web/src/lib/theme.ts — keep in sync: the API enum is authoritative; a
 // font present on the web but not here is rejected with a 400, a font here but
 // not on the web is never selectable.
-export const FONT_ALLOW_LIST = [
+// Self-hosted families are appended from formFonts.generated.ts (pnpm fonts:scan).
+export const GOOGLE_FONT_LIST = [
   "Inter",
   "Roboto",
   "Poppins",
@@ -39,6 +41,8 @@ export const FONT_ALLOW_LIST = [
   "Playfair Display",
   "Source Sans 3",
 ] as const;
+
+export const FONT_ALLOW_LIST = [...GOOGLE_FONT_LIST, ...SELF_HOSTED_FONT_FAMILIES] as const;
 
 const HEX_COLOR = z
   .string()

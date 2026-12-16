@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "fonts:scan": "node scripts/fonts-scan.mjs"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",

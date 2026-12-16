@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SELF_HOSTED_FONT_FAMILIES } from "./formFonts.generated.js";
 import {
   FONT_ALLOW_LIST,
   updateFormSettingsSchema,
@@ -243,8 +244,13 @@ describe("loadDraftQuerySchema / deleteDraftBodySchema / emailDraftSchema", () =
 });
 
 describe("FONT_ALLOW_LIST", () => {
-  it("contains exactly the eight expected families", () => {
-    expect([...FONT_ALLOW_LIST]).toEqual([
+  it("accepts a self-hosted family and rejects an unknown one", () => {
+    const parse = (fontFamily: string) => updateFormSettingsSchema.safeParse({ collectEmail: false, allowMultipleResponses: true, confirmationMessage: "", theme: { fontFamily } }).success;
+    expect(parse("Fraunces")).toBe(true);
+    expect(parse("Comic Sans MS")).toBe(false);
+  });
+  it("contains exactly the eight Google families first, then the self-hosted ones", () => {
+    expect([...FONT_ALLOW_LIST].slice(0, 8)).toEqual([
       "Inter",
       "Roboto",
       "Poppins",
@@ -254,6 +260,7 @@ describe("FONT_ALLOW_LIST", () => {
       "Playfair Display",
       "Source Sans 3",
     ]);
+    expect([...FONT_ALLOW_LIST].slice(8)).toEqual([...SELF_HOSTED_FONT_FAMILIES]);
   });
 });
 

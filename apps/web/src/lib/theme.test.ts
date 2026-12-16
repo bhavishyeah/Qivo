@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SELF_HOSTED_FONT_NAMES } from "./formFonts.generated";
 import {
   DEFAULT_ACCENT,
   ensureFontLoaded,
@@ -136,9 +137,27 @@ describe("ensureFontLoaded", () => {
   });
 });
 
+describe("self-hosted fonts", () => {
+  it("resolves a self-hosted family to its own css family with a category fallback", () => {
+    expect(resolveTheme({ fontFamily: "Fraunces" }).fontFamily).toBe('"Fraunces (self-hosted)", Georgia, serif');
+    expect(resolveTheme({ fontFamily: "IBM Plex Mono" }).fontFamily).toBe('"IBM Plex Mono (self-hosted)", ui-monospace, monospace');
+  });
+  it("preloads the regular file once instead of a Google stylesheet", () => {
+    const reset = installDocumentStub();
+    try {
+      ensureFontLoaded("Fraunces");
+      ensureFontLoaded("Fraunces");
+      const links = (globalThis as { document: Document }).document.head.querySelectorAll('link[data-qivo-font="Fraunces"]');
+      expect(links.length).toBe(1);
+    } finally {
+      reset();
+      delete (globalThis as { document?: unknown }).document;
+    }
+  });
+});
 describe("FONT_ALLOW_LIST", () => {
-  it("deep-equals the eight expected families", () => {
-    expect([...FONT_ALLOW_LIST]).toEqual([
+  it("lists the eight Google families first, then the self-hosted ones", () => {
+    expect([...FONT_ALLOW_LIST].slice(0, 8)).toEqual([
       "Inter",
       "Roboto",
       "Poppins",
@@ -148,5 +167,6 @@ describe("FONT_ALLOW_LIST", () => {
       "Playfair Display",
       "Source Sans 3",
     ]);
+    expect([...FONT_ALLOW_LIST].slice(8)).toEqual([...SELF_HOSTED_FONT_NAMES]);
   });
 });
