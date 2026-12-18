@@ -131,7 +131,7 @@ describe("PublicFormPage QuestionField accessibility", () => {
     expect(html).toContain('aria-hidden="true"');
   });
 
-  it("renders a TIME question as a labelled HH:MM pair of listbox triggers", () => {
+  it("renders a TIME question as one labelled dialog trigger showing a 12 hour time", () => {
     const q: Question = {
       id: "q7",
       label: "Start time",
@@ -142,12 +142,10 @@ describe("PublicFormPage QuestionField accessibility", () => {
     // The field is a group named by its legend (no native <input type="time">).
     expect(html).not.toContain('type="time"');
     expect(html).toContain('id="question-q7-legend"');
-    expect(html).toContain('aria-labelledby="question-q7-legend"');
-    expect(html).toContain('role="group"');
-    // Two listbox triggers, labelled Hour and Minute, carrying the HH:MM value.
-    expect(html).toContain('aria-label="Hour: 14"');
-    expect(html).toContain('aria-label="Minute: 30"');
-    expect(html).toContain('aria-haspopup="listbox"');
+    expect(html).toContain('aria-labelledby="question-q7-legend question-q7"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    // The stored 14:30 shows as a readable 12 hour time.
+    expect(html).toContain("02:30 PM");
   });
 });
 

@@ -3667,10 +3667,13 @@ form {
 .grid-editor-index { color: var(--qivo-text-secondary); min-width: 20px; }
 .grid-editor-require { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; }
 .star-rating { display: flex; flex-wrap: wrap; gap: 4px; }
-.star-rating-item { position: relative; cursor: pointer; font-size: 2rem; line-height: 1; color: #cbd5e1; }
-.star-rating-item.is-filled { color: #f59e0b; }
+.star-rating-item { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; line-height: 1; color: var(--pf-star, var(--pf-accent, var(--editor-accent, var(--qivo-primary)))); }
+.star-rating-glyph { width: 32px; height: 32px; fill: transparent; stroke: color-mix(in srgb, currentColor 70%, #ffffff); stroke-width: 1.75; stroke-linejoin: round; transition: fill 120ms ease, stroke 120ms ease, transform 120ms ease; }
+.star-rating-item.is-filled .star-rating-glyph { fill: currentColor; stroke: currentColor; }
+.star-rating-item:hover .star-rating-glyph { transform: scale(1.08); }
 .star-rating-item input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.star-rating-item:focus-within { outline: 2px solid var(--editor-accent, var(--qivo-primary)); outline-offset: 2px; border-radius: 4px; }
+.star-rating-item:focus-within { outline: 2px solid var(--pf-accent, var(--editor-accent, var(--qivo-primary))); outline-offset: 1px; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { .star-rating-glyph { transition: none; } .star-rating-item:hover .star-rating-glyph { transform: none; } }
 .popover-menu-divider { height: 1px; margin: 4px 0; background: var(--qivo-border); }
 
 /* Question / block image with its options menu */

@@ -43,6 +43,22 @@ export function accentTextOn(accent: string, surface = "#ffffff"): string {
   return "#000000";
 }
 
+/** Minimum contrast for graphical objects (WCAG 1.4.11), used for filled rating stars. */
+export const GRAPHIC = 3;
+
+/**
+ * The accent for filled stars: the exact accent when it already reaches 3:1 on the white card,
+ * otherwise the same hue mixed toward black until it does.
+ */
+export function accentStarOn(accent: string, surface = "#ffffff"): string {
+  const base = normalizeHex(accent) ?? DEFAULT_ACCENT;
+  for (let t = 0; t <= 1; t += 0.05) {
+    const c = t === 0 ? base : mix(base, "#000000", t);
+    if (contrastRatio(c, surface) >= GRAPHIC) return c;
+  }
+  return "#000000";
+}
+
 /**
  * CSS custom properties for the public form root. Includes the page background
  * (--qivo-form-bg) when the form sets one.
@@ -57,5 +73,6 @@ export function publicFormVars(resolved: ResolvedTheme): Record<string, string> 
     "--pf-accent": accent,
     "--pf-accent-ink": readableTextOn(accent),
     "--pf-accent-text": accentTextOn(accent),
+    "--pf-star": accentStarOn(accent),
   };
 }

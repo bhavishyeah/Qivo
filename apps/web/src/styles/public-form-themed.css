@@ -1,0 +1,330 @@
+/* Respondent form, themed pieces: header card, TIME picker, end screens.
+   Everything reads the per-form --pf-* variables set on .public-form-shell
+   (lib/publicFormTheme.ts) so it follows the Appearance accent, background and font.
+   Light scheme only. */
+
+/* ---- Text inputs: focus ring in the exact accent (the base rule is the app blue). ---- */
+.public-form-shell .question-field input:focus:not([aria-invalid="true"]),
+.public-form-shell .question-field textarea:focus:not([aria-invalid="true"]) {
+  border-color: var(--pf-accent-c);
+  box-shadow: 0 0 0 3px var(--pf-ring);
+}
+
+/* ---- Header card: 1px border in the exact accent, same surface and radius as question cards ---- */
+.public-form-shell .pf-header-card {
+  margin: 0 0 16px;
+  padding: 24px;
+  border: 1px solid var(--pf-accent-c);
+  border-radius: 12px;
+  background: var(--qivo-card-bg, #ffffff);
+  scroll-margin-top: 12px;
+}
+.public-form-shell .pf-header-card .public-form-cover {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 0 16px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.public-form-shell .pf-header-logo {
+  display: block;
+  height: 40px;
+  width: auto;
+  margin-bottom: 12px;
+  border-radius: 8px;
+}
+.public-form-shell .pf-header-card .public-form-title {
+  margin: 0 0 12px;
+  color: var(--qivo-text);
+  overflow-wrap: anywhere;
+}
+.public-form-shell .pf-header-card .public-form-description {
+  margin: 0;
+  color: var(--qivo-text-secondary);
+}
+.public-form-shell .pf-header-card .public-section-counter {
+  margin: 14px 0 0;
+  color: var(--pf-link-c, var(--qivo-primary));
+  font-size: 0.85rem;
+  outline: none;
+}
+.public-form-shell .pf-header-card .public-form-description:empty + .public-section-counter {
+  margin-top: 0;
+}
+/* Later sections: slim card, one line title. */
+.public-form-shell .pf-header-card.is-compact {
+  padding: 12px 16px;
+}
+.public-form-shell .pf-header-card.is-compact .public-form-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.public-form-shell .pf-header-card.is-compact .public-section-counter {
+  margin-top: 4px;
+  font-size: 0.8rem;
+}
+@media (max-width: 640px) {
+  .public-form-shell .pf-header-card {
+    padding: 20px;
+    border-radius: 16px;
+  }
+  .public-form-shell .pf-header-card.is-compact {
+    padding: 12px 16px;
+  }
+}
+
+/* ---- TIME picker ---- */
+.public-form-shell .pf-time-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--qivo-input-border);
+  border-radius: var(--qivo-radius-control, 8px);
+  background: var(--qivo-input-bg, #ffffff);
+  color: var(--qivo-text);
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.public-form-shell .pf-time-trigger > svg {
+  flex: none;
+  color: #5b6b80;
+}
+.public-form-shell .pf-time-value {
+  font-variant-numeric: tabular-nums;
+}
+.public-form-shell .pf-time-value.is-placeholder {
+  color: var(--qivo-placeholder, #64748b);
+}
+.public-form-shell .pf-time-trigger:hover {
+  border-color: var(--pf-accent-c);
+}
+.public-form-shell .pf-time-trigger:focus-visible,
+.public-form-shell .pf-time-trigger[aria-expanded="true"] {
+  border-color: var(--pf-accent-c);
+  box-shadow: 0 0 0 3px var(--pf-ring);
+  outline: none;
+}
+.public-form-shell .pf-time-trigger.is-invalid {
+  border-color: #dc2626;
+}
+
+.pf-time-panel {
+  z-index: 1100;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  color-scheme: light;
+  font-family: inherit;
+  box-shadow: 0 12px 40px rgb(15 23 42 / 18%);
+}
+.pf-time-panel.is-sheet {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  max-height: 85vh;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  overflow-y: auto;
+}
+.pf-time-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+.pf-time-col-label {
+  margin-bottom: 6px;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.pf-time-list {
+  height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+}
+.pf-time-list:focus-visible {
+  outline: 2px solid var(--pf-accent-c, #2563eb);
+  outline-offset: 1px;
+}
+.pf-time-opt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  color: #475569;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+}
+.pf-time-opt.is-mark {
+  color: #0f172a;
+  font-weight: 700;
+}
+.pf-time-opt:hover:not(.is-selected) {
+  background: var(--pf-tint, #eff6ff);
+}
+.pf-time-opt.is-selected {
+  background: var(--pf-accent-c, #2563eb);
+  color: var(--pf-ink-c, #ffffff);
+  font-weight: 700;
+}
+.pf-time-seg {
+  display: grid;
+  gap: 8px;
+}
+.pf-time-seg-btn {
+  min-height: 48px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pf-time-seg-btn.is-selected {
+  border-color: var(--pf-accent-c, #2563eb);
+  background: var(--pf-accent-c, #2563eb);
+  color: var(--pf-ink-c, #ffffff);
+}
+.pf-time-seg-btn:focus-visible,
+.pf-time-action:focus-visible {
+  outline: 2px solid var(--pf-accent-c, #2563eb);
+  outline-offset: 2px;
+}
+.pf-time-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.pf-time-action {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pf-time-action.is-primary {
+  margin-left: auto;
+  border-color: var(--pf-accent-c, #2563eb);
+  background: var(--pf-accent-c, #2563eb);
+  color: var(--pf-ink-c, #ffffff);
+}
+
+/* ---- End screens (thank you, fully booked, not available) ---- */
+.public-form-shell .public-status-card.pf-status {
+  box-sizing: border-box;
+  padding: 32px 24px;
+  border: 1px solid var(--pf-accent-c);
+  border-radius: 16px;
+  background: var(--qivo-card-bg, #ffffff);
+  text-align: left;
+  font-family: inherit;
+}
+.public-form-shell .pf-status-svg {
+  display: block;
+  margin: 0 auto 16px;
+  fill: none;
+  stroke: var(--pf-accent-c);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.public-form-shell .pf-status-ring {
+  fill: var(--pf-tint);
+}
+.public-form-shell .pf-status-heading {
+  margin: 0 0 16px;
+  color: var(--qivo-text);
+  font-family: inherit;
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  text-align: center;
+}
+.public-form-shell .pf-status > p:not(.public-status-brand) {
+  color: var(--qivo-text-secondary);
+  font-size: 1rem;
+}
+.public-form-shell .pf-status .public-status-brand {
+  margin-top: 24px;
+  color: var(--qivo-text-muted, #5b6b80);
+  font-size: 0.75rem;
+  text-align: center;
+}
+.public-form-shell .pf-status .submit-button {
+  background: var(--pf-accent-c);
+  color: var(--pf-ink-c);
+}
+.public-form-shell .pf-message {
+  margin: 0 0 8px;
+  color: var(--qivo-text);
+  font-size: 1rem;
+  line-height: 1.6;
+  text-align: left;
+  white-space: pre-wrap;
+  tab-size: 4;
+  overflow-wrap: anywhere;
+}
+.public-form-shell .pf-message a {
+  color: var(--pf-link-c, var(--qivo-primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.public-form-shell .pf-status .pf-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .public-form-shell .pf-status .pf-draw {
+    stroke-dashoffset: 1;
+    animation: pf-draw-check 600ms 250ms ease-out forwards;
+  }
+  .public-form-shell .pf-status-ring {
+    animation: pf-ring-pop 350ms ease-out both;
+    transform-origin: center;
+  }
+}
+@keyframes pf-draw-check {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes pf-ring-pop {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* Back / secondary buttons follow the accent instead of the app blue. */
+.public-form-shell .public-form-nav .secondary-button,
+.public-form-shell .pf-status .secondary-button {
+  border-color: var(--pf-accent-c);
+  background: var(--pf-tint);
+  color: var(--pf-link-c);
+}

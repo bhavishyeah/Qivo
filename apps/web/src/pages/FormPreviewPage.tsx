@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type CSSProperties,
@@ -31,6 +32,9 @@ import {
 import { displayOptions, newShuffleSeed, shuffleWithinSections } from "../lib/shuffle";
 import { GridQuestion } from "../components/GridQuestion";
 import { StarRating } from "../components/StarRating";
+import TimePicker from "../components/TimePicker";
+import FormHeaderCard from "../components/FormHeaderCard";
+import { scrollToSectionTop } from "../lib/sectionScroll";
 import { answerableQuestions } from "../lib/questionKinds";
 import ManualUpiPayment from "../components/ManualUpiPayment";
 import { toPublicManualUpi } from "../lib/manualUpi";
@@ -62,6 +66,16 @@ export default function FormPreviewPage({ userId = "" }: { userId?: string } = {
   // Inline per-field format errors, keyed by question id — mirrors the public
   // form so editors see exactly what respondents will.
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // Same section navigation as the live form: header card top to the viewport top, focus the heading.
+  const headerCardRef = useRef<HTMLElement | null>(null);
+  const sectionHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const shownSectionRef = useRef(0);
+  useEffect(() => {
+    if (shownSectionRef.current === currentSection) return;
+    shownSectionRef.current = currentSection;
+    scrollToSectionTop(headerCardRef.current, sectionHeadingRef.current);
+  }, [currentSection]);
 
   useEffect(() => {
     async function loadForm() {
@@ -214,20 +228,6 @@ export default function FormPreviewPage({ userId = "" }: { userId?: string } = {
       }}
     >
       <div className="public-form-wrap">
-        {resolved.coverImageUrl ? (
-          <img
-            className="public-form-cover"
-            src={resolved.coverImageUrl}
-            alt=""
-            style={{
-              width: "100%",
-              height: "auto",
-              borderRadius: 12,
-              marginBottom: 16,
-              objectFit: "cover",
-            }}
-          />
-        ) : null}
         {/* Preview banner */}
         <div
           style={{
@@ -275,38 +275,39 @@ export default function FormPreviewPage({ userId = "" }: { userId?: string } = {
           </p>
         ) : null}
 
-        {/* Progress */}
-        {totalSections > 1 ? (
-          <div
-            className="public-progress-bar"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.min(100, Math.max(0, Math.round(((history.length - 1) / totalSections) * 100)))}
-          >
-            <div className="public-progress-fill" style={{ width: `${Math.min(100, Math.max(0, Math.round(((history.length - 1) / totalSections) * 100)))}%` }} />
-          </div>
-        ) : null}
-
         {unsavedLocally ? (
           <p className="preview-unsaved-note" role="status" data-testid="preview-unsaved-note">
             Preview shows your last saved version. You have unsaved changes.
           </p>
         ) : null}
-        {/* Header */}
-        <header className="public-form-header">
-          <h1 className="public-form-title">{form.title}</h1>
-          {form.description ? <div className="public-form-description"><RichText text={form.description} block /></div> : null}
-          {totalSections > 1 ? (
-            <p className="public-section-counter" aria-live="polite">
-              Section {currentSection + 1} of {totalSections}
-              {section?.title ? ` — ${section.title}` : ""}
-            </p>
-          ) : null}
-        </header>
+        {/* Header: full card on section 1, slim card on later sections */}
+        <FormHeaderCard
+          title={form.title}
+          description={form.description || undefined}
+          coverUrl={resolved.coverImageUrl}
+          compact={currentSection !== 0}
+          sectionLabel={
+            totalSections > 1
+              ? `Section ${currentSection + 1} of ${totalSections}${section?.title ? ` \u2014 ${section.title}` : ""}`
+              : undefined
+          }
+          cardRef={headerCardRef}
+          headingRef={sectionHeadingRef}
+        />
 
         {/* Body */}
         <div className="public-form-body">
+          {totalSections > 1 ? (
+            <div
+              className="public-progress-bar"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(100, Math.max(0, Math.round(((history.length - 1) / totalSections) * 100)))}
+            >
+              <div className="public-progress-fill" style={{ width: `${Math.min(100, Math.max(0, Math.round(((history.length - 1) / totalSections) * 100)))}%` }} />
+            </div>
+          ) : null}
           {form.schema.settings.collectEmail && currentSection === 0 ? (
             <div className="question-field">
               <label htmlFor="preview-respondent-email"><span className="question-label">Email address <span className="required-mark" aria-hidden="true">*</span><span className="required-text"> (required)</span></span></label>
@@ -809,7 +810,31 @@ function PreviewQuestion({
     );
   }
 
-  const inputType = question.type === "EMAIL" ? "email" : question.type === "NUMBER" ? "number" : question.type === "DATE" ? "date" : question.type === "TIME" ? "time" : question.type === "URL" ? "url" : question.type === "PHONE" ? "tel" : "text";
+  if (question.type === "TIME") {
+    return (
+      <fieldset className="question-field pf-time-field">
+        <legend id={`${previewId}-legend`}>{label}</legend>
+        {desc}
+        <TimePicker
+          id={previewId}
+          value={typeof value === "string" ? value : ""}
+          onChange={(v) => onChange(question.id, v)}
+          labelledBy={`${previewId}-legend`}
+          describedBy={
+            [question.description ? descriptionId : null, error ? errorId : null]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+          required={question.required}
+          invalid={Boolean(error)}
+          onClose={onBlur}
+        />
+        {errorElement}
+      </fieldset>
+    );
+  }
+
+  const inputType = question.type === "EMAIL" ? "email" : question.type === "NUMBER" ? "number" : question.type === "DATE" ? "date" : question.type === "URL" ? "url" : question.type === "PHONE" ? "tel" : "text";
   const placeholder = question.type === "PHONE" ? "+91 98765 43210" : question.type === "URL" ? "https://example.com" : "Your answer...";
   return (
     <div className="question-field">

@@ -21,7 +21,6 @@ import {
 } from "../lib/api";
 import { isQuestionVisible } from "../lib/conditions";
 import ChoiceOther from "../components/ChoiceOther";
-import Select from "../components/Select";
 import {
   isOtherAnswer,
   makeOtherAnswer,
@@ -72,6 +71,11 @@ import { ImageGallery } from "../components/ImageGallery";
 import { getBlockImages } from "../lib/blockImages";
 import { GridQuestion } from "../components/GridQuestion";
 import { StarRating } from "../components/StarRating";
+import TimePicker from "../components/TimePicker";
+import FormHeaderCard from "../components/FormHeaderCard";
+import StatusScreen from "../components/StatusScreen";
+import ConfirmationMessage from "../components/ConfirmationMessage";
+import { scrollToSectionTop } from "../lib/sectionScroll";
 import { isAnswerMissing } from "../lib/questionTypes";
 import { answerableQuestions } from "../lib/questionKinds";
 
@@ -90,6 +94,16 @@ const MIME_TO_EXT: Record<string, string> = {
   "application/vnd.ms-excel": ".xls",
   "application/vnd.ms-powerpoint": ".ppt",
 };
+
+/** Theme variables + font for a form's own page background, accent and font (end screens). */
+function themedShell(form: PublicForm): CSSProperties & Record<string, string> {
+  const resolved = resolveTheme(form.schema.settings.theme, form.branding?.primaryColor);
+  ensureFontLoaded(form.schema.settings.theme?.fontFamily);
+  return {
+    ...publicFormVars(resolved),
+    ...(resolved.fontFamily ? { fontFamily: resolved.fontFamily } : {}),
+  } as CSSProperties & Record<string, string>;
+}
 
 function buildAcceptString(mimeTypes: string[]): string {
   const parts: string[] = [];
@@ -155,6 +169,17 @@ export default function PublicFormPage() {
   // forward targets; Back pops, so skipped sections are never re-shown.
   const [history, setHistory] = useState<number[]>([0]);
   const currentSectionIndex = history[history.length - 1] ?? 0;
+
+  // Moving between sections: the header card top goes to the top of the viewport and the section
+  // heading takes focus (no scroll to the page top, so the title block is not scrolled past again).
+  const headerCardRef = useRef<HTMLElement | null>(null);
+  const sectionHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const shownSectionRef = useRef(currentSectionIndex);
+  useEffect(() => {
+    if (shownSectionRef.current === currentSectionIndex) return;
+    shownSectionRef.current = currentSectionIndex;
+    scrollToSectionTop(headerCardRef.current, sectionHeadingRef.current);
+  }, [currentSectionIndex]);
 
   // Fire the 'start' analytics event once per load on first interaction, and
   // stamp the client-measured elapsed time into the submit metadata. Refs so
@@ -484,13 +509,11 @@ export default function PublicFormPage() {
       return;
     }
     setHistory((h) => [...h, step.index]);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function handleBack() {
     setSubmitError("");
     setHistory((h) => (h.length > 1 ? h.slice(0, -1) : h));
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   // ── Save & resume later ──
@@ -887,7 +910,6 @@ export default function PublicFormPage() {
   function jumpToSection(index: number) {
     if (index < 0 || index >= totalSections || index === currentSectionIndex) return;
     setHistory((h) => [...h, index]);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   // ─── Loading ───────────────────────────────────────────────────────────────
@@ -913,33 +935,25 @@ export default function PublicFormPage() {
 
   if (errorCode === "PUBLIC_FORM_NOT_FOUND" || (!form && !error)) {
     return (
-      <main className="public-form-shell">
-        <div className="public-status-card public-status-error">
-          <div className="public-status-icon" aria-hidden="true">🔒</div>
-          <h1>Form not available</h1>
-          <p>This form doesn't exist or hasn't been published yet.</p>
-        </div>
-      </main>
+      <StatusScreen icon="lock" tone="error" heading="Form not available">
+        <p>This form doesn't exist or hasn't been published yet.</p>
+      </StatusScreen>
     );
   }
 
   if (error || !form) {
     return (
-      <main className="public-form-shell">
-        <div className="public-status-card public-status-error">
-          <div className="public-status-icon" aria-hidden="true">⚠️</div>
-          <h1>Something went wrong</h1>
-          <p>{error || "Unable to load this form."}</p>
-          <button
-            type="button"
-            className="submit-button"
-            style={{ marginTop: 20, maxWidth: 200 }}
-            onClick={() => window.location.reload()}
-          >
-            Try again
-          </button>
-        </div>
-      </main>
+      <StatusScreen icon="alert" tone="error" heading="Something went wrong">
+        <p>{error || "Unable to load this form."}</p>
+        <button
+          type="button"
+          className="submit-button"
+          style={{ marginTop: 20, maxWidth: 200 }}
+          onClick={() => window.location.reload()}
+        >
+          Try again
+        </button>
+      </StatusScreen>
     );
   }
 
@@ -947,10 +961,14 @@ export default function PublicFormPage() {
 
   if (submitted) {
     return (
-      <main className="public-form-shell">
-        <div className="public-status-card public-status-success">
-          <div className="public-status-icon" aria-hidden="true">✅</div>
-          <h1>Response submitted</h1>
+      <StatusScreen
+        icon="check"
+        tone="success"
+        heading="Response submitted"
+        confetti
+        accent={themedShell(form)["--pf-accent"]}
+        shellStyle={themedShell(form)}
+      >
           {quizScore && form.schema.settings.showScore ? (
             <div className="quiz-score-card">
               <p className="quiz-score-label">Your score</p>
@@ -962,10 +980,9 @@ export default function PublicFormPage() {
               </p>
             </div>
           ) : null}
-          <p>
-            {form.schema.confirmationMessage ||
-              "Thank you! Your response has been recorded."}
-          </p>
+          <ConfirmationMessage
+            text={form.schema.confirmationMessage || "Thank you! Your response has been recorded."}
+          />
           {form.manualUpi?.enabled && manualPay.utr ? (
             <div className="manual-upi-notice" role="note">
               <p style={{ margin: "0 0 6px" }}>
@@ -1016,9 +1033,7 @@ export default function PublicFormPage() {
               </p>
             </div>
           ) : null}
-          <p className="public-status-brand">Powered by Qivo Forms</p>
-        </div>
-      </main>
+      </StatusScreen>
     );
   }
 
@@ -1032,14 +1047,9 @@ export default function PublicFormPage() {
 
   if (isFullyBooked(form.capacity, fullyBooked, scheduleClosed)) {
     return (
-      <main className="public-form-shell">
-        <div className="public-status-card public-status-error">
-          <div className="public-status-icon" aria-hidden="true">🎟️</div>
-          <h1>Fully booked</h1>
-          <p>This form is fully booked — no more responses are being accepted.</p>
-          <p className="public-status-brand">Powered by Qivo Forms</p>
-        </div>
-      </main>
+      <StatusScreen icon="ticket" tone="info" heading="Fully booked" shellStyle={themedShell(form)}>
+        <p>This form is fully booked — no more responses are being accepted.</p>
+      </StatusScreen>
     );
   }
 
@@ -1097,45 +1107,27 @@ export default function PublicFormPage() {
       }}
     >
       <div className="public-form-wrap">
-        {resolved.coverImageUrl ? (
-          <img
-            className="public-form-cover"
-            src={resolved.coverImageUrl}
-            alt=""
-            style={{
-              width: "100%",
-              height: "auto",
-              borderRadius: 12,
-              marginBottom: 16,
-              objectFit: "cover",
-            }}
-          />
-        ) : null}
-        {/* Progress bar */}
-        {/* Header */}
-        <header className="public-form-header">
-          {form.branding?.logoUrl ? (
-            <img
-              src={form.branding.logoUrl}
-              alt={form.branding.workspaceName}
-              style={{ height: 40, width: "auto", borderRadius: 8, marginBottom: 12 }}
-            />
-          ) : null}
-          <h1 className="public-form-title">{form.title}</h1>
-          {form.description ? (
-            <div className="public-form-description"><RichText text={form.description} block /></div>
-          ) : null}
-          {isMultiSection ? (
-            <p className="public-section-counter" aria-live="polite">
-              Section {currentSectionIndex + 1} of {totalSections}
-              {currentSection?.title ? ` — ${currentSection.title}` : ""}
-            </p>
-          ) : null}
+        {/* Header: full card on section 1, slim card (one line title) on later sections. */}
+        <FormHeaderCard
+          title={form.title}
+          description={form.description || undefined}
+          coverUrl={resolved.coverImageUrl}
+          logoUrl={form.branding?.logoUrl ?? undefined}
+          logoAlt={form.branding?.workspaceName}
+          compact={!isFirstSection}
+          sectionLabel={
+            isMultiSection
+              ? `Section ${currentSectionIndex + 1} of ${totalSections}${currentSection?.title ? ` \u2014 ${currentSection.title}` : ""}`
+              : undefined
+          }
+          cardRef={headerCardRef}
+          headingRef={sectionHeadingRef}
+        >
           {isEditing ? (<ReviewBanner sections={sections} currentIndex={currentSectionIndex} onJump={jumpToSection} />) : null}
           {/* Seats-left counter. Shown only when capacity is on and seats remain
               (the fully-booked card above handles 0 seats). Read from the load
               payload; the authoritative gate is the atomic submit. */}
-          {shouldShowSeatsCounter(form.capacity) ? (
+          {isFirstSection && shouldShowSeatsCounter(form.capacity) ? (
             <p
               className="public-capacity-counter"
               aria-live="polite"
@@ -1148,7 +1140,7 @@ export default function PublicFormPage() {
               {seatsLeftLabel(form.capacity!)}
             </p>
           ) : null}
-        </header>
+        </FormHeaderCard>
 
         {/* Resume notice (draft restored / invalid link) */}
         {resumeNotice ? (
@@ -1438,6 +1430,7 @@ export default function PublicFormPage() {
 
             {isMultiSection && !isLastSection ? (
               <button
+                key="next"
                 type="button"
                 className="submit-button"
                 style={{ flex: 1, maxWidth: 240, ...(resolved.accent ? { background: resolved.accent } : {}) }}
@@ -1447,6 +1440,7 @@ export default function PublicFormPage() {
               </button>
             ) : (
               <button
+                key="submit"
                 className="submit-button"
                 type="submit"
                 style={{ flex: 1, maxWidth: 240, ...(resolved.accent ? { background: resolved.accent } : {}) }}
@@ -2365,55 +2359,34 @@ export function QuestionField({
     );
   }
 
+
   if (question.type === "TIME") {
-    // Custom accessible HH:MM picker (two Selects) instead of the generic native
-    // <input type="time">. Value stays "HH:MM" for storage; the field is named by
-    // its legend and the two controls are keyboard-navigable listboxes.
-    const timeStr = typeof value === "string" && /^\d{2}:\d{2}$/.test(value) ? value : "";
-    const hh = timeStr ? timeStr.slice(0, 2) : "";
-    const mm = timeStr ? timeStr.slice(3, 5) : "";
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const hourOptions = Array.from({ length: 24 }, (_, i) => ({ value: pad(i), label: pad(i) }));
-    const minuteOptions = Array.from({ length: 60 }, (_, i) => ({ value: pad(i), label: pad(i) }));
+    // Themed picker: shows "04:24 PM", stores "HH:MM" (24 hour). Named by its plain label.
     const legendId = `${inputId}-legend`;
     return (
       <fieldset className="question-field pf-time-field">
         <legend id={legendId}>{label}</legend>
         {descriptionElement}
-        <div
-          className="pf-time-row"
-          role="group"
-          aria-labelledby={legendId}
-          aria-required={question.required ? true : undefined}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={
+        <TimePicker
+          id={inputId}
+          value={typeof value === "string" ? value : ""}
+          onChange={(v) => onChange(question.id, v)}
+          labelledBy={legendId}
+          describedBy={
             [description ? descriptionId : null, error ? errorId : null]
               .filter(Boolean)
               .join(" ") || undefined
           }
-        >
-          <Select
-            value={hh}
-            options={hourOptions}
-            onChange={(h) => onChange(question.id, `${h}:${mm || "00"}`)}
-            aria-label="Hour"
-            placeholder="HH"
-            fullWidth={false}
-          />
-          <span className="pf-time-colon" aria-hidden="true">:</span>
-          <Select
-            value={mm}
-            options={minuteOptions}
-            onChange={(m) => onChange(question.id, `${hh || "00"}:${m}`)}
-            aria-label="Minute"
-            placeholder="MM"
-            fullWidth={false}
-          />
-        </div>
+          required={question.required}
+          invalid={Boolean(error)}
+          onClose={onBlur}
+        />
         {errorElement}
       </fieldset>
     );
   }
+
+
 
   const inputType =
     question.type === "EMAIL" ? "email"
