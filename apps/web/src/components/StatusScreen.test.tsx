@@ -76,6 +76,12 @@ describe("ConfirmationMessage", () => {
     expect(el.textContent).toBe(text);
   });
 
+  it("renders non-https bracketed links as plain text", () => {
+    render(<ConfirmationMessage text="[a](http://x.com) [b](mailto:a@b.co) [c](https://y.com)" />);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link").getAttribute("href")).toBe("https://y.com");
+  });
+
   it("links https URLs safely and leaves other schemes as text", () => {
     render(<ConfirmationMessage text={"See https://example.com/a. Also javascript:alert(1) and **bold**"} />);
     const a = screen.getByRole("link", { name: "https://example.com/a" });

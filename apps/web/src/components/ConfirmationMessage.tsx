@@ -39,6 +39,7 @@ function render(tokens: RichToken[], base: string): ReactNode[] {
       case "underline":
         return <u key={key}>{render(t.children, key)}</u>;
       case "link":
+        if (!/^https:/i.test(t.href)) return <span key={key}>{render(t.children, key)}</span>;
         return (
           <a key={key} href={t.href} target="_blank" rel="noopener noreferrer">
             {render(t.children, key)}
