@@ -1,0 +1,125 @@
+/* Shared header of the Responses and Reports pages: back link, title block, one action toolbar.
+   Tokens only, so light and dark both work. */
+.fp-header {
+  width: min(100%, 980px);
+  margin: 0 auto var(--space-5);
+}
+
+.app-root .fp-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin: 0 0 var(--space-3);
+  cursor: pointer;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.fp-header-main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.fp-title-block {
+  min-width: 0;
+}
+
+.fp-title-block .eyebrow {
+  margin: 0 0 var(--space-1);
+}
+
+.fp-title-block h1 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: clamp(1.75rem, 1.1rem + 2.4vw, 2.5rem);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-tight);
+  overflow-wrap: anywhere;
+}
+
+.fp-title-block .muted {
+  margin: var(--space-2) 0 0;
+}
+
+.fp-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fp-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.fp-btn:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+  background: var(--color-hover);
+}
+
+.fp-btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.fp-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fp-btn svg {
+  flex: none;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .fp-btn {
+    height: 40px;
+  }
+}
+
+@media (max-width: 720px) {
+  .fp-header {
+    margin-bottom: var(--space-4);
+  }
+
+  .fp-header-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-4);
+  }
+
+  /* One row that scrolls sideways (snapping to buttons) instead of wrapping. */
+  .fp-toolbar {
+    margin: -3px;
+    padding: 3px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .fp-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+}

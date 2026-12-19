@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createDrawSchema, drawCapabilities, drawFiltersQuerySchema, pickRandom, MAX_DRAW_WINNERS } from "./draw.service.js";
+import {
+  assertDrawAllowed,
+  createDrawSchema,
+  drawCapabilities,
+  drawConfig,
+  drawFiltersQuerySchema,
+  LUCKY_DRAW_ONE_DRAW_PER_FORM,
+  pickRandom,
+  MAX_DRAW_WINNERS,
+} from "./draw.service.js";
 
 /** Deterministic RNG (mulberry32) for repeatable distribution checks. */
 function seeded(seed: number) {
@@ -72,5 +81,24 @@ describe("draw schemas", () => {
       collectsEmail: true,
       collectsPayment: true,
     });
+  });
+});
+
+describe("one draw per form flag", () => {
+  it("ships switched off", () => {
+    expect(LUCKY_DRAW_ONE_DRAW_PER_FORM).toBe(false);
+    expect(drawConfig.oneDrawPerForm).toBe(false);
+    expect(() => assertDrawAllowed(3)).not.toThrow();
+  });
+
+  it("rejects a second draw with a friendly 409 when on", () => {
+    expect(() => assertDrawAllowed(0, true)).not.toThrow();
+    try {
+      assertDrawAllowed(1, true);
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toMatchObject({ status: 409, code: "DRAW_ALREADY_DONE" });
+      expect((err as Error).message).toMatch(/only one draw/i);
+    }
   });
 });

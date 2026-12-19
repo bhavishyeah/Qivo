@@ -4448,8 +4448,20 @@ export async function listFormResponses(
     ? items[items.length - 1]?.id ?? null
     : null;
 
+  // Stable submission-order number (oldest = 1), the same numbering the lucky
+  // draw shows, so the list can say "Response #N" without exposing the raw id.
+  const numbers =
+    items.length === 0
+      ? []
+      : await prisma.$queryRaw<Array<{ id: string; n: bigint }>>`
+          SELECT "id", "n" FROM (
+            SELECT "id", ROW_NUMBER() OVER (ORDER BY "submittedAt" ASC, "id" ASC) AS "n"
+            FROM "FormResponse" WHERE "formId" = ${form.id}
+          ) t WHERE "id" IN (${Prisma.join(items.map((r) => r.id))})`;
+  const numberOf = new Map(numbers.map((r) => [r.id, Number(r.n)]));
+
   return {
-    responses: items,
+    responses: items.map((r) => ({ ...r, responseNumber: numberOf.get(r.id) ?? null })),
     nextCursor,
   };
 }

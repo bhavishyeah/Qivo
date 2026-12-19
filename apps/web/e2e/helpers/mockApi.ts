@@ -154,6 +154,8 @@ export class MockApi {
   responses = new Map<string, Json[]>()
   /** Saved lucky draws per form (newest first). Winners are the first N eligible responses (deterministic). */
   draws = new Map<string, Json[]>()
+  /** GET /draws oneDrawPerForm flag (the API ships it off). */
+  oneDrawPerForm = false
   reports: Json[] = []
   /** GET /api/me/entitlements payload; tests override per scenario. */
   entitlements: Json = freeEntitlements()
@@ -495,7 +497,36 @@ export class MockApi {
         const won = new Set((this.draws.get(m[1]!) ?? []).flatMap((d) => d.winnerResponseIds as string[]))
         list = list.filter((r) => won.has(r.id as string))
       }
-      return ok({ responses: list, total: list.length })
+      // Newest first, each row carrying its stable submission number (oldest = 1), like the real API.
+      const all = this.responses.get(m[1]!) ?? []
+      const numbered = list.map((r) => ({ ...r, responseNumber: all.indexOf(r) + 1 })).reverse()
+      return ok({ responses: numbered, total: list.length })
+    }
+    m = path.match(/^\/api\/forms\/([^/]+)\/report$/)
+    if (m && method === 'GET') {
+      const list = this.responses.get(m[1]!) ?? []
+      const n = list.length
+      return ok({
+        totalResponses: n,
+        sampled: false,
+        sampleCap: 5000,
+        sampledCount: n,
+        analytics: { views: n * 3, submissions: n, conversionRate: 33 },
+        funnel: { views: n * 3, starts: n * 2, completions: n, viewToStart: 66, startToCompletion: 50, viewToCompletion: 33, filterAffectsCompletionsOnly: false },
+        metrics: {
+          completionRateViews: 33,
+          completionRateStarts: 50,
+          avgTime: { medianSeconds: 42, meanSeconds: 51, sampleSize: n },
+          peakDay: null,
+          sectionCompleteness: null,
+        },
+        range: { from: null, to: null },
+        filterApplied: false,
+        filter: null,
+        warnings: [],
+        timeSeries: [],
+        questions: this.questionsOf(m[1]!).map((q) => ({ questionId: q.id, label: q.label, type: q.type, kind: 'text', answered: n, skipped: 0, sample: [] })),
+      })
     }
     // ---- lucky draw ----------------------------------------------------------
     m = path.match(/^\/api\/forms\/([^/]+)\/draws(?:\/([^/]+))?(?:\/(replace))?$/)
@@ -519,7 +550,7 @@ export class MockApi {
         }),
       })
       const [, , drawId, action] = m
-      if (!drawId && method === 'GET') return ok({ draws: drawList, ...caps })
+      if (!drawId && method === 'GET') return ok({ draws: drawList, oneDrawPerForm: this.oneDrawPerForm, ...caps })
       if (drawId === 'eligible' && method === 'GET') {
         const filters = Object.fromEntries([...url.searchParams.keys()].map((k) => [k, true]))
         return ok({ eligibleCount: eligibleFor(filters).length, ...caps })

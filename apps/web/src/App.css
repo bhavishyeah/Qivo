@@ -2501,153 +2501,10 @@ form {
   border-radius: 12px;
 }
 
-/* ── Sticky toolbar ── */
-.reports-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  width: min(100%, 980px);
-  margin: 0 auto 20px;
-  padding: 16px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  box-shadow: var(--shadow-1);
-}
-
-.reports-toolbar-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.reports-toolbar-row + .reports-toolbar-row {
-  margin-top: 12px;
-}
-
-.segmented {
-  display: inline-flex;
-  padding: 4px;
-  gap: 2px;
-  background: var(--color-surface-sunken);
-  border-radius: 12px;
-}
-
-.segmented-btn {
-  border: 0;
-  background: transparent;
-  padding: 8px 14px;
-  border-radius: 9px;
-  color: var(--color-text-muted);
-  font-size: 0.88rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.segmented-btn:hover {
-  color: var(--color-text);
-}
-
-.segmented-btn.is-active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.custom-range {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.custom-range-field input {
-  padding: 8px 10px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 10px;
-  font: inherit;
-  color: var(--color-text);
-}
-
-.custom-range-sep {
-  color: var(--color-text-subtle);
-}
-
 .toolbar-error {
   margin: 10px 0 0;
   color: var(--color-danger-text);
   font-size: 0.88rem;
-}
-
-/* Filter builder */
-.filter-builder-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.filter-field select,
-.filter-field input {
-  padding: 8px 10px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 10px;
-  font: inherit;
-  color: var(--color-text);
-  max-width: 220px;
-}
-
-.filter-apply {
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-tint);
-  color: var(--color-link);
-  padding: 8px 14px;
-  border-radius: 10px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.filter-apply:hover {
-  background: var(--color-hover);
-}
-
-.filter-chip-row {
-  margin-top: 12px;
-}
-
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px 6px 12px;
-  background: var(--status-tag-bg);
-  color: var(--status-tag-fg);
-  border-radius: 999px;
-  font-size: 0.85rem;
-}
-
-.filter-chip-clear {
-  border: 0;
-  background: var(--status-tag-bg);
-  color: var(--status-tag-fg);
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
-  line-height: 1;
-  font-size: 0.75rem;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.filter-chip-clear:hover {
-  background: var(--color-hover);
-}
-
-.scope-line {
-  margin: 12px 0 0;
-  font-size: 0.9rem;
 }
 
 /* ── Hero stat cards ── */
@@ -2810,27 +2667,8 @@ form {
 
 /* ── Responsive ── */
 @media (max-width: 700px) {
-  .reports-toolbar {
-    position: static;
-  }
-
   .stat-hero {
     grid-template-columns: repeat(2, 1fr);
-  }
-
-  .custom-range,
-  .filter-builder-inner {
-    width: 100%;
-  }
-
-  .custom-range-field,
-  .custom-range-field input,
-  .filter-field,
-  .filter-field select,
-  .filter-field input {
-    flex: 1;
-    max-width: none;
-    width: 100%;
   }
 }
 
@@ -3925,7 +3763,7 @@ form {
 .modal-panel:focus { outline: none; }
 .modal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .modal-header h2 { margin: 0; font-size: 1.15rem; }
-.modal-close { border: 0; background: transparent; font-size: 1.6rem; line-height: 1; cursor: pointer; color: inherit; padding: 2px 8px; border-radius: 8px; }
+.modal-close { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border: 0; background: transparent; line-height: 1; cursor: pointer; color: inherit; padding: 0; border-radius: 8px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
 .modal-link { width: 100%; margin-top: 10px; border: 1px solid var(--color-border-strong); border-radius: 10px; padding: 10px 12px; }
 .invite-people.is-embedded { padding: 0; }

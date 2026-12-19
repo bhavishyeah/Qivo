@@ -10,6 +10,23 @@ import { getEditableForm } from "./form.service.js";
 
 export const MAX_DRAW_WINNERS = 1000;
 
+/** Set true to allow only one lucky draw per form. A second draw is then rejected with a 409. */
+export const LUCKY_DRAW_ONE_DRAW_PER_FORM = false;
+
+/** Read through `drawConfig` so tests can flip the flag without touching the constant. */
+export const drawConfig = { oneDrawPerForm: LUCKY_DRAW_ONE_DRAW_PER_FORM };
+
+/** Throws a friendly 409 when the one-draw-per-form rule is on and the form already has a draw. */
+export function assertDrawAllowed(existingDraws: number, oneDrawPerForm: boolean = drawConfig.oneDrawPerForm): void {
+  if (oneDrawPerForm && existingDraws > 0) {
+    throw new HttpError(
+      409,
+      "DRAW_ALREADY_DONE",
+      "This form already has a lucky draw. Only one draw is allowed per form, so open the saved draw to see the winners.",
+    );
+  }
+}
+
 export const drawFiltersSchema = z.strictObject({
   verifiedPaymentOnly: z.boolean().optional(),
   excludePreviousWinners: z.boolean().optional(),
@@ -199,6 +216,7 @@ export async function createDraw(
   const draw = await prisma.$transaction(
     async (tx) => {
       await lockDraws(tx, formId);
+      if (drawConfig.oneDrawPerForm) assertDrawAllowed(await tx.formDraw.count({ where: { formId } }));
       const rows = await eligibleRows(tx, form, input.filters);
       if (rows.length === 0) {
         throw new HttpError(400, "DRAW_NO_ELIGIBLE", "No responses match these filters, so there is no one to draw.", {
@@ -247,7 +265,7 @@ export async function listDraws(formId: string, userId: string) {
     take: 100,
     include: { createdBy: { select: { name: true } } },
   });
-  return { draws: draws.map(drawSummary), ...drawCapabilities(form.schema) };
+  return { draws: draws.map(drawSummary), oneDrawPerForm: drawConfig.oneDrawPerForm, ...drawCapabilities(form.schema) };
 }
 
 async function getDrawDetails(form: { id: string; schema: unknown }, drawId: string) {

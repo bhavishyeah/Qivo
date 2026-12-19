@@ -14,12 +14,15 @@ export default function Modal({
   children,
   role = "dialog",
   wide = false,
+  sheet = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   role?: "dialog" | "alertdialog";
   wide?: boolean;
+  /** On phones the panel becomes a full-width bottom sheet (max 90vh, scrolls inside). */
+  sheet?: boolean;
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -65,10 +68,10 @@ export default function Modal({
   }, []);
 
   return createPortal(
-    <div className="modal-backdrop app-root" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`modal-backdrop app-root${sheet ? " is-sheet-host" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div
         ref={panelRef}
-        className={`modal-panel${wide ? " is-wide" : ""}`}
+        className={`modal-panel${wide ? " is-wide" : ""}${sheet ? " is-sheet" : ""}`}
         role={role}
         aria-modal="true"
         aria-labelledby={titleId}
@@ -76,7 +79,9 @@ export default function Modal({
       >
         <div className="modal-header">
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose}>{"\u00d7"}</button>
+          <button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
         </div>
         {children}
       </div>

@@ -108,4 +108,50 @@ describe("LuckyDrawDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Draw all 4" }));
     expect((screen.getByLabelText("Number of winners") as HTMLInputElement).value).toBe("4");
   });
+  it("explains the draw truthfully under the title and shows a skeleton while counting", async () => {
+    apiGet.mockImplementation(async (path: string) =>
+      path.includes("/eligible") ? new Promise(() => undefined) : { draws: [], collectsEmail: false, collectsPayment: false },
+    );
+    render(<LuckyDrawDialog formId="f1" formTitle="Fest" questions={questions} onClose={() => undefined} />);
+    expect(screen.getByText(/picks winners at random from the eligible responses/)).toBeTruthy();
+    expect(screen.queryByText(/only use it once/i)).toBeNull();
+    expect(screen.getByTestId("lucky-eligible").querySelector(".lucky-skeleton")).toBeTruthy();
+    expect(screen.getByText("Counting eligible responses…")).toBeTruthy();
+  });
+
+  it("identifies winners by respondent and shows a Saved chip instead of a disabled button", async () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
+    apiGet.mockImplementation(async (path: string) =>
+      path.includes("/eligible")
+        ? { eligibleCount: 40, collectsEmail: true, collectsPayment: false }
+        : { draws: [], collectsEmail: true, collectsPayment: false },
+    );
+    apiPost.mockResolvedValue(details(2));
+    render(<LuckyDrawDialog formId="f1" formTitle="Fest" questions={questions} onClose={() => undefined} />);
+    await screen.findByText("40 eligible responses");
+    fireEvent.click(screen.getByRole("button", { name: "Draw winners" }));
+    await waitFor(() => expect(screen.getAllByText(/^Response #/)).toHaveLength(2));
+    expect(screen.getByText("p0@x.in")).toBeTruthy();
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Saved/ })).toBeNull();
+  });
+
+  it("with one draw per form on: shows the existing draw and hides Draw again", async () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
+    apiGet.mockImplementation(async (path: string) => {
+      if (path.includes("/eligible")) return { eligibleCount: 40 };
+      if (path.endsWith("/draws/d1")) return details(2);
+      return {
+        draws: [{ id: "d1", winnerCount: 2, eligibleCount: 40, filters: {}, winnerResponseIds: [], createdAt: "2026-12-01T10:00:00.000Z", drawnBy: "Asha" }],
+        collectsEmail: true,
+        collectsPayment: false,
+        oneDrawPerForm: true,
+      };
+    });
+    render(<LuckyDrawDialog formId="f1" formTitle="Fest" questions={questions} onClose={() => undefined} />);
+    await waitFor(() => expect(screen.getAllByText(/^Response #/)).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Draw again" })).toBeNull();
+    expect(screen.getByText(/Only one draw is allowed per form/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy winners" })).toBeTruthy();
+  });
 });

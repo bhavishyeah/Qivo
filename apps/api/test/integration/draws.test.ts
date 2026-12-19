@@ -47,6 +47,9 @@ describe("lucky draw", () => {
     // Winners-only response filter.
     const only = await api.get(`/api/forms/${form.id}/responses?winnersOnly=1&limit=100`);
     expect(only.body.data.responses.map((r: { id: string }) => r.id).sort()).toEqual(winners.map((w) => w.responseId).sort());
+    // The list carries the stable submission number used for "Response #N".
+    const numbers = only.body.data.responses.map((r: { responseNumber: number }) => r.responseNumber);
+    expect(numbers.every((n: unknown) => typeof n === "number" && n >= 1 && n <= 12)).toBe(true);
 
     // Excluding previous winners leaves 6; asking for 7 is a clear 400.
     const excl = await api.get(`/api/forms/${form.id}/draws/eligible?excludePreviousWinners=1`);
@@ -82,6 +85,28 @@ describe("lucky draw", () => {
     const del = await api.delete(`/api/forms/${form.id}/draws/${draw.body.data.draw.id}`);
     expect(del.status).toBe(200);
     expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.draws).toHaveLength(1);
+  });
+
+  it("one-draw-per-form flag: off by default, a friendly 409 on the second draw when on", async () => {
+    const { drawConfig } = await import("../../src/modules/forms/draw.service.js");
+    const owner = await signupUser();
+    const api = await as(owner);
+    const form = await formWithResponses(owner, ["a@it.test", "b@it.test", "c@it.test"]);
+    expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.oneDrawPerForm).toBe(false);
+    expect((await api.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(201);
+    expect((await api.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(201);
+    drawConfig.oneDrawPerForm = true;
+    try {
+      expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.oneDrawPerForm).toBe(true);
+      const blocked = await api.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} });
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.error.code).toBe("DRAW_ALREADY_DONE");
+      const fresh = await formWithResponses(owner, ["d@it.test"]);
+      expect((await api.post(`/api/forms/${fresh.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(201);
+      expect((await api.post(`/api/forms/${fresh.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(409);
+    } finally {
+      drawConfig.oneDrawPerForm = false;
+    }
   });
 
   it("one entry per email dedupes repeat submitters", async () => {

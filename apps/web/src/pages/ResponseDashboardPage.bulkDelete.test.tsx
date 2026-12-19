@@ -17,11 +17,12 @@ vi.mock("../lib/api", async (importOriginal) => {
 
 import ResponseDashboardPage from "./ResponseDashboardPage";
 
-const responses = ["r1", "r2", "r3"].map((id) => ({
+const responses = ["r1", "r2", "r3"].map((id, i) => ({
   id,
   formId: "f1",
-  answers: {},
+  answers: { q1: `Person ${i + 1}` },
   metadata: null,
+  responseNumber: 3 - i,
   submittedAt: "2025-01-01T10:00:00.000Z",
 }));
 
@@ -32,7 +33,13 @@ beforeEach(() => {
   apiMock.get.mockImplementation(async (path: string) => {
     if (path.includes("/responses-count")) return { count: 3 };
     if (path.includes("/responses")) return { responses };
-    return { form: { id: "f1", title: "Survey", schema: { sections: [] } } };
+    return {
+      form: {
+        id: "f1",
+        title: "Survey",
+        schema: { sections: [{ id: "s1", title: "S", questions: [{ id: "q1", label: "Full name", type: "SHORT_TEXT", required: true }] }] },
+      },
+    };
   });
 });
 afterEach(cleanup);
@@ -54,8 +61,8 @@ describe("ResponseDashboardPage deletion", () => {
     const user = userEvent.setup();
     await renderPage();
 
-    await user.click(screen.getByRole("checkbox", { name: "Select response r1" }));
-    await user.click(screen.getByRole("checkbox", { name: "Select response r2" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Person 1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Person 2" }));
     await user.click(screen.getByRole("button", { name: "Delete selected (2)" }));
 
     const dialog = await screen.findByRole("alertdialog");
@@ -70,9 +77,9 @@ describe("ResponseDashboardPage deletion", () => {
       }),
     );
     await waitFor(() =>
-      expect(screen.queryByRole("checkbox", { name: "Select response r1" })).toBeNull(),
+      expect(screen.queryByRole("checkbox", { name: "Select Person 1" })).toBeNull(),
     );
-    expect(screen.getByRole("checkbox", { name: "Select response r3" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Select Person 3" })).toBeTruthy();
   });
 
   it("asks for confirmation before deleting a single response", async () => {
@@ -80,7 +87,7 @@ describe("ResponseDashboardPage deletion", () => {
     const user = userEvent.setup();
     await renderPage();
 
-    await user.click(screen.getAllByTitle("Delete response")[0]!);
+    await user.click(screen.getAllByRole("button", { name: /^Delete response/ })[0]!);
     expect(apiMock.delete).not.toHaveBeenCalled();
     await screen.findByRole("alertdialog");
 
@@ -94,7 +101,7 @@ describe("ResponseDashboardPage deletion", () => {
     const user = userEvent.setup();
     await renderPage();
 
-    await user.click(screen.getAllByTitle("Delete response")[0]!);
+    await user.click(screen.getAllByRole("button", { name: /^Delete response/ })[0]!);
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
 
     expect(apiMock.delete).not.toHaveBeenCalled();

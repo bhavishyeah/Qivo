@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import Modal from "./Modal";
+import { CheckIcon, TrashIcon } from "./FormPageHeader";
 import { api, ApiRequestError } from "../lib/api";
 import {
-  answerPreview,
   dayToIso,
   filtersQuery,
+  LUCKY_DRAW_INTRO,
+  LUCKY_DRAW_ONE_DRAW_NOTE,
   winnersCsv,
   winnersText,
   type DrawDetails,
   type DrawFilters,
   type DrawSummary,
+  type DrawWinner,
 } from "../lib/luckyDraw";
+import { formatSubmitted, respondentSummaryForQuestions } from "../lib/respondent";
 import type { Question } from "../types";
 import "../styles/luckyDraw.css";
 
@@ -60,6 +64,7 @@ export default function LuckyDrawDialog({
   const [toDay, setToDay] = useState("");
   const [eligible, setEligible] = useState<number | null>(null);
   const [caps, setCaps] = useState({ collectsEmail: false, collectsPayment: false });
+  const [oneDrawPerForm, setOneDrawPerForm] = useState(false);
   const [past, setPast] = useState<DrawSummary[]>([]);
   const [details, setDetails] = useState<DrawDetails | null>(null);
   const [error, setError] = useState("");
@@ -81,8 +86,9 @@ export default function LuckyDrawDialog({
 
   async function loadPast() {
     try {
-      const data = await api.get<{ draws: DrawSummary[]; collectsEmail: boolean; collectsPayment: boolean }>(`/api/forms/${formId}/draws`);
+      const data = await api.get<{ draws: DrawSummary[]; collectsEmail: boolean; collectsPayment: boolean; oneDrawPerForm?: boolean }>(`/api/forms/${formId}/draws`);
       setPast(data.draws);
+      setOneDrawPerForm(data.oneDrawPerForm === true);
       setCaps({ collectsEmail: data.collectsEmail, collectsPayment: data.collectsPayment });
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Could not load past draws.");
@@ -94,6 +100,14 @@ export default function LuckyDrawDialog({
     void loadPast();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formId]);
+
+  // One draw per form: show the existing draw instead of the setup form.
+  useEffect(() => {
+    if (oneDrawPerForm && past.length > 0 && view === "setup" && !details) {
+      void openDraw(past[0]!.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [oneDrawPerForm, past]);
 
   // Live eligible count, computed on the server for the current filters.
   useEffect(() => {
@@ -143,6 +157,7 @@ export default function LuckyDrawDialog({
       const details = err instanceof ApiRequestError ? (err.details as { eligibleCount?: number } | undefined) : undefined;
       if (typeof details?.eligibleCount === "number") setEligible(details.eligibleCount);
       setError(err instanceof ApiRequestError ? err.message : "Could not run the draw. Check your connection and try again.");
+      if (err instanceof ApiRequestError && err.code === "DRAW_ALREADY_DONE") void loadPast();
     } finally {
       if (tickTimer.current) { clearInterval(tickTimer.current); tickTimer.current = null; }
       setBusy(false);
@@ -198,11 +213,30 @@ export default function LuckyDrawDialog({
     }
   }
 
+  function summaryOf(w: Extract<DrawWinner, { deleted: false }>) {
+    return respondentSummaryForQuestions(
+      {
+        id: w.responseId,
+        formId,
+        answers: w.answers,
+        metadata: w.email ? { email: w.email } : null,
+        respondentName: w.name,
+        responseNumber: w.responseNumber,
+        submittedAt: w.submittedAt,
+      },
+      questions,
+    );
+  }
+
   const slug = formTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "form";
 
   return (
-    <Modal title="Lucky draw" onClose={onClose} wide>
+    <Modal title="Lucky draw" onClose={onClose} wide sheet>
       <div className="lucky-draw">
+        <p className="lucky-intro">
+          {LUCKY_DRAW_INTRO}
+          {oneDrawPerForm ? LUCKY_DRAW_ONE_DRAW_NOTE : ""}
+        </p>
         <p className="sr-only" role="status" aria-live="polite">{announce}</p>
         {error ? <p className="submit-error" role="alert">{error}</p> : null}
 
@@ -211,7 +245,7 @@ export default function LuckyDrawDialog({
             <div className="lucky-field">
               <label htmlFor="lucky-count">Number of winners</label>
               <div className="lucky-stepper">
-                <button type="button" className="lucky-step" aria-label="One fewer winner" disabled={count <= 1} onClick={() => setCount((c) => Math.max(1, c - 1))}>−</button>
+                <button type="button" className="lucky-step" aria-label="One fewer winner" disabled={count <= 1} onClick={() => setCount((c) => Math.max(1, c - 1))}>{"\u2212"}</button>
                 <input
                   id="lucky-count"
                   type="number"
@@ -235,13 +269,20 @@ export default function LuckyDrawDialog({
                 <label className="lucky-check"><input type="checkbox" checked={onePerEmail} onChange={(e) => setOnePerEmail(e.target.checked)} /> One entry per email</label>
               ) : null}
               <div className="lucky-dates">
-                <label>From <input type="date" value={fromDay} onChange={(e) => setFromDay(e.target.value)} /></label>
-                <label>To <input type="date" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.target.value)} /></label>
+                <label className="lucky-date"><span>From</span><input type="date" value={fromDay} onChange={(e) => setFromDay(e.target.value)} /></label>
+                <label className="lucky-date"><span>To</span><input type="date" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.target.value)} /></label>
               </div>
             </fieldset>
 
             <p className="lucky-eligible" aria-live="polite" data-testid="lucky-eligible">
-              {eligible === null ? "Counting eligible responses…" : `${eligible} eligible response${eligible === 1 ? "" : "s"}`}
+              {eligible === null ? (
+                <>
+                  <span className="lucky-skeleton" aria-hidden="true" />
+                  <span className="sr-only">Counting eligible responses…</span>
+                </>
+              ) : (
+                `${eligible} eligible response${eligible === 1 ? "" : "s"}`
+              )}
             </p>
             {eligible === 0 ? <p className="lucky-note">No responses match these filters yet.</p> : null}
             {tooMany ? (
@@ -251,11 +292,9 @@ export default function LuckyDrawDialog({
               </p>
             ) : null}
 
-            <div className="lucky-actions">
-              <button type="button" className="primary-button" disabled={busy || eligible === 0 || tooMany} onClick={() => void draw(count)}>
-                Draw winners
-              </button>
-            </div>
+            <button type="button" className="lucky-btn is-primary lucky-draw-btn" disabled={busy || eligible === 0 || tooMany} onClick={() => void draw(count)}>
+              Draw winners
+            </button>
 
             <section className="lucky-past" aria-label="Past draws">
               <h3>Past draws</h3>
@@ -266,11 +305,13 @@ export default function LuckyDrawDialog({
                   {past.map((d) => (
                     <li key={d.id}>
                       <button type="button" className="lucky-past-open" onClick={() => void openDraw(d.id)}>
-                        <span>{new Date(d.createdAt).toLocaleString()}</span>
-                        <span>{d.winnerCount} of {d.eligibleCount}</span>
-                        <span className="muted">{d.drawnBy ? `by ${d.drawnBy}` : ""}</span>
+                        <span className="lucky-past-when">{formatSubmitted(d.createdAt)}</span>
+                        <span className="lucky-past-count">{d.winnerCount} of {d.eligibleCount}</span>
+                        <span className="muted lucky-past-by">{d.drawnBy ? `by ${d.drawnBy}` : ""}</span>
                       </button>
-                      <button type="button" className="lucky-past-delete" aria-label={`Delete draw from ${new Date(d.createdAt).toLocaleString()}`} onClick={() => void removeDraw(d.id)}>{"\u00d7"}</button>
+                      <button type="button" className="lucky-past-delete" aria-label={`Delete draw from ${formatSubmitted(d.createdAt)}`} onClick={() => void removeDraw(d.id)}>
+                        <TrashIcon />
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -289,40 +330,54 @@ export default function LuckyDrawDialog({
         {view === "reveal" && details ? (
           <div className="lucky-reveal">
             <p className="lucky-reveal-meta">
-              {details.winners.length} winner{details.winners.length === 1 ? "" : "s"} from {details.draw.eligibleCount} eligible ·{" "}
-              {new Date(details.draw.createdAt).toLocaleString()}
-              {details.draw.drawnBy ? ` · by ${details.draw.drawnBy}` : ""}
+              <strong>
+                {details.winners.length} winner{details.winners.length === 1 ? "" : "s"}
+              </strong>{" "}
+              from {details.draw.eligibleCount} eligible {"\u00b7"} {formatSubmitted(details.draw.createdAt)}
+              {details.draw.drawnBy ? ` ${"\u00b7"} by ${details.draw.drawnBy}` : ""}
             </p>
             <ol className={`lucky-winners${animate ? " is-animated" : ""}`}>
-              {details.winners.map((w, i) => (
-                <li key={`${w.position}-${w.responseId}`} className="lucky-winner" style={{ ["--i" as string]: i }}>
-                  <span className="lucky-winner-pos" aria-hidden="true">{"\u2605"} {w.position}</span>
-                  {w.deleted ? (
-                    <span className="lucky-winner-body muted">This response was deleted after the draw.</span>
-                  ) : (
-                    <span className="lucky-winner-body">
-                      <strong>Response #{w.responseNumber ?? "?"}{w.name || w.email ? ` · ${[w.name, w.email].filter(Boolean).join(" · ")}` : ""}</strong>
-                      <small>{new Date(w.submittedAt).toLocaleString()}</small>
-                      <small className="lucky-winner-preview">{answerPreview(w.answers, questions)}</small>
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="secondary-button compact"
-                    disabled={replacing !== null}
-                    aria-label={`Redraw a replacement for winner ${w.position}`}
-                    onClick={() => void replace(w.responseId)}
-                  >
-                    {replacing === w.responseId ? "…" : "Redraw"}
-                  </button>
-                </li>
-              ))}
+              {details.winners.map((w, i) => {
+                const summary = w.deleted ? null : summaryOf(w);
+                return (
+                  <li key={`${w.position}-${w.responseId}`} className="lucky-winner" style={{ ["--i" as string]: i }}>
+                    <span className="lucky-winner-pos" aria-hidden="true">{w.position}</span>
+                    {w.deleted || !summary ? (
+                      <span className="lucky-winner-body muted">This response was deleted after the draw.</span>
+                    ) : (
+                      <span className="lucky-winner-body">
+                        <strong className="lucky-winner-name">{summary.label}</strong>
+                        <small className="lucky-winner-meta">
+                          Response #{w.responseNumber ?? "?"} {"\u00b7"} {formatSubmitted(w.submittedAt)}
+                        </small>
+                        {summary.details.length > 0 ? (
+                          <small className="lucky-winner-preview">{summary.details.join(" \u00b7 ")}</small>
+                        ) : null}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="lucky-btn is-small"
+                      disabled={replacing !== null}
+                      aria-label={`Redraw a replacement for winner ${w.position}`}
+                      onClick={() => void replace(w.responseId)}
+                    >
+                      {replacing === w.responseId ? "…" : "Redraw"}
+                    </button>
+                  </li>
+                );
+              })}
             </ol>
             <div className="lucky-actions">
-              <button type="button" className="primary-button" onClick={() => { setError(""); setView("setup"); }}>Draw again</button>
-              <button type="button" className="secondary-button" onClick={() => void copyWinners()}>{copied ? "Copied" : "Copy winners"}</button>
-              <button type="button" className="secondary-button" onClick={() => downloadText(`${slug}-winners.csv`, winnersCsv(details, questions))}>Download winners CSV</button>
-              <button type="button" className="secondary-button" disabled title="Draws are saved automatically">Saved {"\u2713"}</button>
+              {oneDrawPerForm ? null : (
+                <button type="button" className="lucky-btn is-primary" onClick={() => { setError(""); setView("setup"); }}>Draw again</button>
+              )}
+              <button type="button" className="lucky-btn" onClick={() => void copyWinners()}>{copied ? "Copied" : "Copy winners"}</button>
+              <button type="button" className="lucky-btn" aria-label="Download winners CSV" onClick={() => downloadText(`${slug}-winners.csv`, winnersCsv(details, questions))}>Download CSV</button>
+              <span className="lucky-saved" title="Draws are saved automatically">
+                <CheckIcon width={14} height={14} />
+                Saved
+              </span>
             </div>
           </div>
         ) : null}

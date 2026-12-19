@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { api, ApiRequestError } from "../lib/api";
 import { isImageUrl } from "../lib/upload";
@@ -16,8 +16,22 @@ import { answerableQuestions } from "../lib/questionKinds";
 import { formatOtherAnswer, isOtherAnswer } from "../lib/otherOption";
 import { formatGridAnswer, isGridType } from "../lib/questionTypes";
 import { formatResponseValue } from "../lib/responseFormat";
-import LuckyDrawDialog from "../components/LuckyDrawDialog";
+import {
+  BarChartIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CopyIcon,
+  DownloadIcon,
+  FormPageHeader,
+  PencilIcon,
+  ToolbarButton,
+  ToolbarLink,
+  TrashIcon,
+} from "../components/FormPageHeader";
+import { formatSubmitted, respondentSummary } from "../lib/respondent";
 import "../styles/luckyDraw.css";
+import "../styles/responses.css";
 import type {
   FormRecord,
   ManualPaymentStatus,
@@ -161,6 +175,8 @@ function downloadResponsesExcel(
   XLSX.writeFile(wb, `${formTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-responses.xlsx`);
 }
 
+const PAGE_SIZE = 20;
+
 export default function ResponseDashboardPage() {
   const { formId } = useParams<{ formId: string }>();
   const navigate = useNavigate();
@@ -180,20 +196,17 @@ export default function ResponseDashboardPage() {
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [manualFilter, setManualFilter] = useState<"" | ManualPaymentStatus>("");
-  // Lucky draw: null until known; false for viewers (the draws API answers 403).
-  const [canDraw, setCanDraw] = useState<boolean | null>(null);
+  // Response ids that won a lucky draw (the draw itself now lives on the Reports page).
   const [winnerSet, setWinnerSet] = useState<Set<string>>(new Set());
   const [winnersOnly, setWinnersOnly] = useState(false);
-  const [showDraw, setShowDraw] = useState(false);
 
   async function loadWinners() {
     if (!formId) return;
     try {
       const data = await api.get<{ draws: Array<{ winnerResponseIds: string[] }> }>(`/api/forms/${formId}/draws`);
       setWinnerSet(new Set(data.draws.flatMap((d) => d.winnerResponseIds)));
-      setCanDraw(true);
-    } catch (err) {
-      if (err instanceof ApiRequestError && (err.code === "FORBIDDEN" || err.code === "FORM_NOT_FOUND")) setCanDraw(false);
+    } catch {
+      // Viewers get 403 from the draws API: they simply see no Winners badges.
     }
   }
 
@@ -220,7 +233,7 @@ export default function ResponseDashboardPage() {
     setError("");
 
     try {
-      const query = new URLSearchParams({ limit: "20" });
+      const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
       if (cursor) query.set("cursor", cursor);
       const activeFilter = opts?.filter ?? manualFilter;
       if (activeFilter) query.set("manualStatus", activeFilter);
@@ -400,6 +413,12 @@ export default function ResponseDashboardPage() {
 
   const selectedOnPage = responses.filter((r) => selectedIds.has(r.id)).map((r) => r.id);
   const allOnPageSelected = responses.length > 0 && selectedOnPage.length === responses.length;
+  const pageNumber = cursorHistory.length + 1;
+  // The page count is only known when no filter narrows the list.
+  const totalPages =
+    manualFilter === "" && !winnersOnly && totalCount !== null
+      ? Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
+      : null;
 
   if (loading) {
     return (
@@ -424,64 +443,33 @@ export default function ResponseDashboardPage() {
 
   return (
     <main className="responses-shell">
-      <header className="responses-header">
-        <div>
-          <button
-            className="back-button"
-            type="button"
-            onClick={() => navigate("/dashboard")}
-          >
-            ← Dashboard
-          </button>
-          <p className="eyebrow">Responses</p>
-          <h1>{form?.title ?? "Form responses"}</h1>
-          <p className="muted">Review submissions collected from this form.</p>
-        </div>
-
-        <div className="responses-header-actions">
-          <button
-            className="secondary-button"
-            type="button"
-            disabled={(totalCount ?? responses.length) === 0 || exporting}
-            onClick={() => void exportResponses("csv")}
-          >
-            {exporting ? "Exporting..." : "CSV"}
-          </button>
-          <button
-            className="secondary-button"
-            type="button"
-            disabled={(totalCount ?? responses.length) === 0 || exporting}
-            onClick={() => void exportResponses("excel")}
-          >
-            {exporting ? "Exporting..." : "Excel"}
-          </button>
-          {canDraw ? (
-            <button className="secondary-button" type="button" disabled={(totalCount ?? responses.length) === 0} onClick={() => setShowDraw(true)}>
-              Lucky draw
-            </button>
-          ) : null}
-          {winnerSet.size > 0 || winnersOnly ? (
-            <label className="secondary-button" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <input
-                type="checkbox"
-                checked={winnersOnly}
-                onChange={(e) => {
-                  setWinnersOnly(e.target.checked);
-                  setCursorHistory([]);
-                  void loadResponses(undefined, { quiet: true, winnersOnly: e.target.checked });
-                }}
-              />
-              Winners only
-            </label>
-          ) : null}
-          <Link className="secondary-link" to={`/forms/${formId}/reports`}>
-            Reports
-          </Link>
-          <Link className="secondary-link" to={`/forms/${formId}/edit`}>
-            Edit form
-          </Link>
-        </div>
-      </header>
+      <FormPageHeader
+        eyebrow="Responses"
+        title={form?.title ?? "Form responses"}
+        subtitle="Review submissions collected from this form."
+        onBack={() => navigate("/dashboard")}
+      >
+        <ToolbarButton
+          icon={<DownloadIcon />}
+          disabled={(totalCount ?? responses.length) === 0 || exporting}
+          onClick={() => void exportResponses("csv")}
+        >
+          {exporting ? "Exporting..." : "CSV"}
+        </ToolbarButton>
+        <ToolbarButton
+          icon={<DownloadIcon />}
+          disabled={(totalCount ?? responses.length) === 0 || exporting}
+          onClick={() => void exportResponses("excel")}
+        >
+          {exporting ? "Exporting..." : "Excel"}
+        </ToolbarButton>
+        <ToolbarLink to={`/forms/${formId}/reports`} icon={<BarChartIcon />}>
+          Reports
+        </ToolbarLink>
+        <ToolbarLink to={`/forms/${formId}/edit`} icon={<PencilIcon />}>
+          Edit form
+        </ToolbarLink>
+      </FormPageHeader>
 
       {error ? (
         <p className="submit-error" role="alert">
@@ -494,18 +482,18 @@ export default function ResponseDashboardPage() {
         </p>
       ) : null}
 
-      <section className="response-summary">
-        <div>
-          <span className="summary-label">Total responses</span>
-          <strong>{totalCount ?? "—"}</strong>
+      <section className="rs-stats" aria-label="Response summary">
+        <div className="rs-stat">
+          <span className="rs-stat-label">Total</span>
+          <strong>{totalCount ?? "\u2014"}</strong>
         </div>
-        <div>
-          <span className="summary-label">Showing</span>
+        <div className="rs-stat">
+          <span className="rs-stat-label">Showing</span>
           <strong>{responses.length}</strong>
         </div>
-        <div>
-          <span className="summary-label">Page</span>
-          <strong>{cursorHistory.length + 1}</strong>
+        <div className="rs-stat">
+          <span className="rs-stat-label">Page</span>
+          <strong>{totalPages ? `${pageNumber} / ${totalPages}` : pageNumber}</strong>
         </div>
       </section>
 
@@ -518,17 +506,31 @@ export default function ResponseDashboardPage() {
         />
       ) : null}
 
-      <section className="responses-card">
+      <section className="responses-card rs-card">
         {responses.length === 0 ? (
           <div className="empty-dashboard">
+            {winnersOnly ? (
+              <label className="rs-selectall rs-winners-toggle">
+                <input
+                  type="checkbox"
+                  checked={winnersOnly}
+                  onChange={(e) => {
+                    setWinnersOnly(e.target.checked);
+                    setCursorHistory([]);
+                    void loadResponses(undefined, { quiet: true, winnersOnly: e.target.checked });
+                  }}
+                />
+                <span>Winners only</span>
+              </label>
+            ) : null}
             <p className="eyebrow">No responses yet</p>
             <h2>Share your form to collect responses.</h2>
             <p className="muted">Submitted responses will appear here.</p>
           </div>
         ) : (
-          <div className="response-list">
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <>
+            <div className="rs-controls">
+              <label className="rs-selectall">
                 <input
                   type="checkbox"
                   checked={allOnPageSelected}
@@ -536,95 +538,137 @@ export default function ResponseDashboardPage() {
                     setSelectedIds(allOnPageSelected ? new Set() : new Set(responses.map((r) => r.id)))
                   }
                 />
-                <span className="muted">Select all on this page</span>
+                <span>Select all on this page</span>
               </label>
-              {selectedOnPage.length > 0 ? (
+              {winnerSet.size > 0 || winnersOnly ? (
+                <label className="rs-selectall rs-winners-toggle">
+                  <input
+                    type="checkbox"
+                    checked={winnersOnly}
+                    onChange={(e) => {
+                      setWinnersOnly(e.target.checked);
+                      setCursorHistory([]);
+                      void loadResponses(undefined, { quiet: true, winnersOnly: e.target.checked });
+                    }}
+                  />
+                  <span>Winners only</span>
+                </label>
+              ) : null}
+            </div>
+
+            {selectedOnPage.length > 0 ? (
+              <div className="rs-bulk" role="group" aria-label="Bulk actions">
+                <span className="rs-bulk-count" aria-live="polite">
+                  {selectedOnPage.length} selected
+                </span>
                 <button
                   type="button"
-                  className="danger-button"
-                  style={{ padding: "8px 12px", fontSize: "0.82rem" }}
+                  className="rs-bulk-delete"
                   disabled={bulkDeleting}
                   onClick={() => setConfirmIds(selectedOnPage)}
                 >
-                  Delete selected ({selectedOnPage.length})
+                  <TrashIcon />
+                  <span>Delete selected ({selectedOnPage.length})</span>
                 </button>
-              ) : null}
-            </div>
-            {responses.map((response) => {
-              const manualPayment = getManualPayment(response.metadata);
-              return (
-              <div
-                key={response.id}
-                style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
-              >
-                <input
-                  type="checkbox"
-                  aria-label={`Select response ${response.id}`}
-                  checked={selectedIds.has(response.id)}
-                  onChange={() => toggleSelected(response.id)}
-                />
-                <button
-                  className="response-row"
-                  type="button"
-                  style={{ flex: 1 }}
-                  onClick={() => void openResponse(response.id)}
-                >
-                  <span>
-                    <strong>
-                      {new Date(response.submittedAt).toLocaleString()}
-                    </strong>
-                    <small>{response.id}</small>
-                  </span>
-                  {winnerSet.has(response.id) ? (
-                    <span className="winner-badge" title="Won a lucky draw">{"\u2605"} Winner</span>
-                  ) : null}
-                  <span className="response-arrow">View →</span>
+                <button type="button" className="rs-bulk-clear" onClick={() => setSelectedIds(new Set())}>
+                  Clear
                 </button>
-                <button
-                  type="button"
-                  className="danger-button"
-                  style={{ flexShrink: 0, padding: "8px 10px", fontSize: "0.78rem" }}
-                  disabled={deletingId === response.id}
-                  onClick={() => setConfirmIds([response.id])}
-                  title="Delete response"
-                >
-                  {deletingId === response.id ? "..." : "Delete"}
-                </button>
-                {manualPayment ? (
-                  <ManualPaymentCell
-                    compact
-                    payment={manualPayment}
-                    duplicate={
-                      manualPayment.status !== "rejected" &&
-                      manualReview.duplicateUtrs.includes(manualPayment.utr)
-                    }
-                    busy={manualReview.busyIds.has(response.id)}
-                    onStatusChange={(next) => void manualReview.changeStatus(response.id, next)}
-                  />
-                ) : null}
               </div>
-              );
-            })}
-          </div>
+            ) : null}
+
+            <ul className="rs-list">
+              {responses.map((response) => {
+                const manualPayment = getManualPayment(response.metadata);
+                const summary = respondentSummary(response, form);
+                return (
+                  <li key={response.id} className={`rs-row${selectedIds.has(response.id) ? " is-selected" : ""}`}>
+                    <div className="rs-row-main">
+                      <label className="rs-check">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${summary.label}`}
+                          checked={selectedIds.has(response.id)}
+                          onChange={() => toggleSelected(response.id)}
+                        />
+                      </label>
+                      <button
+                        className="rs-open"
+                        type="button"
+                        aria-label={`Open response from ${summary.label}`}
+                        onClick={() => void openResponse(response.id)}
+                      >
+                        <span className="rs-text">
+                          <span className="rs-primary">
+                            <span className={`rs-name${summary.anonymous ? " is-anonymous" : ""}`}>{summary.label}</span>
+                            {winnerSet.has(response.id) ? (
+                              <span className="winner-badge" title="Won a lucky draw">
+                                {"\u2605"} Winner
+                              </span>
+                            ) : null}
+                          </span>
+                          {summary.details.map((line) => (
+                            <span className="rs-detail" key={line}>
+                              {line}
+                            </span>
+                          ))}
+                          <span className="rs-meta">{formatSubmitted(response.submittedAt)}</span>
+                        </span>
+                        <ChevronRightIcon className="rs-chevron" />
+                      </button>
+                      <button
+                        type="button"
+                        className="rs-trash"
+                        aria-label={`Delete response from ${summary.label}`}
+                        title="Delete response"
+                        disabled={deletingId === response.id}
+                        onClick={() => setConfirmIds([response.id])}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </div>
+                    {manualPayment ? (
+                      <div className="rs-extra">
+                        <ManualPaymentCell
+                          compact
+                          payment={manualPayment}
+                          duplicate={
+                            manualPayment.status !== "rejected" &&
+                            manualReview.duplicateUtrs.includes(manualPayment.utr)
+                          }
+                          busy={manualReview.busyIds.has(response.id)}
+                          onStatusChange={(next) => void manualReview.changeStatus(response.id, next)}
+                        />
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
 
-        <nav className="pagination-controls" aria-label="Response pagination">
+        <nav className="rs-pager" aria-label="Response pagination">
           <button
-            className="secondary-button compact"
+            className="fp-btn rs-prev"
             type="button"
             disabled={cursorHistory.length === 0 || loadingMore}
             onClick={() => void goPrevious()}
           >
-            Previous
+            <ChevronRightIcon />
+            <span>Previous</span>
           </button>
-          <span className="muted">Page {cursorHistory.length + 1}</span>
+          <span className="rs-pager-status">
+            Page {pageNumber}
+            {totalPages ? ` of ${totalPages}` : ""}
+          </span>
           <button
-            className="secondary-button compact"
+            className="fp-btn"
             type="button"
             disabled={!nextCursor || loadingMore}
             onClick={() => void goNext()}
           >
-            {loadingMore ? "Loading..." : "Next"}
+            <span>{loadingMore ? "Loading..." : "Next"}</span>
+            <ChevronRightIcon />
           </button>
         </nav>
       </section>
@@ -638,7 +682,12 @@ export default function ResponseDashboardPage() {
             metadata:
               responses.find((r) => r.id === selectedResponse.id)?.metadata ??
               selectedResponse.metadata,
+            responseNumber:
+              responses.find((r) => r.id === selectedResponse.id)?.responseNumber ??
+              selectedResponse.responseNumber ??
+              null,
           }}
+          form={form}
           questions={questions}
           duplicateUtrs={manualReview.duplicateUtrs}
           busy={manualReview.busyIds.has(selectedResponse.id)}
@@ -649,15 +698,6 @@ export default function ResponseDashboardPage() {
         />
       ) : null}
 
-      {showDraw && formId ? (
-        <LuckyDrawDialog
-          formId={formId}
-          formTitle={form?.title ?? "form"}
-          questions={form?.schema?.sections?.flatMap((s) => s.questions) ?? []}
-          onClose={() => setShowDraw(false)}
-          onWinnersChanged={() => void loadWinners()}
-        />
-      ) : null}
       {confirmIds ? (
         <Modal
           title={confirmIds.length === 1 ? "Delete this response?" : `Delete ${confirmIds.length} responses?`}
@@ -698,6 +738,7 @@ export default function ResponseDashboardPage() {
 
 function ResponseDetail({
   response,
+  form,
   questions,
   duplicateUtrs,
   busy,
@@ -705,6 +746,7 @@ function ResponseDetail({
   onClose,
 }: {
   response: ResponseRecord;
+  form: FormRecord | null;
   questions: Question[];
   duplicateUtrs: string[];
   busy: boolean;
@@ -718,6 +760,18 @@ function ResponseDetail({
     questions.map((q) => [q.id, plainLabel(q.label, questions)]),
   );
   const answerEntries = Object.entries(response.answers);
+  const summary = respondentSummary(response, form);
+  const [copied, setCopied] = useState(false);
+
+  async function copyId() {
+    try {
+      await navigator.clipboard.writeText(response.id);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard can be blocked; the id stays selectable */
+    }
+  }
 
   return (
     <div className="response-overlay" role="presentation" onClick={onClose}>
@@ -731,12 +785,21 @@ function ResponseDetail({
         <div className="response-detail-header">
           <div>
             <p className="eyebrow">Response detail</p>
-            <h2 id="response-detail-title">
-              Submitted {new Date(response.submittedAt).toLocaleString()}
-            </h2>
-            {typeof response.metadata?.email === "string" ? (
+            <h2 id="response-detail-title">{summary.label}</h2>
+            <p className="muted">Submitted {formatSubmitted(response.submittedAt)}</p>
+            {typeof response.metadata?.email === "string" && response.metadata.email !== summary.label ? (
               <p className="muted">{response.metadata.email}</p>
             ) : null}
+            <div className="rs-id">
+              <span className="rs-id-label">ID</span>
+              <code>{response.id}</code>
+              <button type="button" className="rs-id-copy" aria-label="Copy response ID" onClick={() => void copyId()}>
+                {copied ? <CheckIcon /> : <CopyIcon />}
+              </button>
+              <span className="sr-only" role="status">
+                {copied ? "Response ID copied" : ""}
+              </span>
+            </div>
           </div>
           <button
             className="close-button"
@@ -744,7 +807,7 @@ function ResponseDetail({
             onClick={onClose}
             aria-label="Close response detail"
           >
-            ×
+            <CloseIcon />
           </button>
         </div>
 

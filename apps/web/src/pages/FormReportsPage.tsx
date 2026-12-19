@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   BarChart,
   Bar,
@@ -19,6 +19,9 @@ import { Chips } from "../components/Chips";
 import { FunnelChart } from "../components/FunnelChart";
 import { StatCards } from "../components/StatCards";
 import { SectionCompleteness } from "../components/SectionCompleteness";
+import LuckyDrawDialog from "../components/LuckyDrawDialog";
+import { FormPageHeader, ListIcon, PencilIcon, ToolbarLink } from "../components/FormPageHeader";
+import type { Question } from "../types";
 import {
   ReportsToolbar,
   type RangeState,
@@ -193,6 +196,10 @@ export default function FormReportsPage() {
   const navigate = useNavigate();
 
   const [formTitle, setFormTitle] = useState("");
+  const [formQuestions, setFormQuestions] = useState<Question[]>([]);
+  // Lucky draw: null until known; false for viewers (the draws API answers 403).
+  const [canDraw, setCanDraw] = useState<boolean | null>(null);
+  const [showDraw, setShowDraw] = useState(false);
   const [range, setRange] = useState<RangeState>(DEFAULT_RANGE);
   const [filter, setFilter] = useState<FilterState>(null);
 
@@ -207,12 +214,31 @@ export default function FormReportsPage() {
     if (!formId) return;
     let active = true;
     void api
-      .get<{ form: { title: string } }>(`/api/forms/${formId}`)
+      .get<{ form: { title: string; schema?: { sections?: Array<{ questions: Question[] }> } } }>(`/api/forms/${formId}`)
       .then((data) => {
-        if (active) setFormTitle(data.form.title);
+        if (!active) return;
+        setFormTitle(data.form.title);
+        setFormQuestions(data.form.schema?.sections?.flatMap((s) => s.questions) ?? []);
       })
       .catch(() => {
         /* title is non-critical; the report effect owns the error surface */
+      });
+    return () => {
+      active = false;
+    };
+  }, [formId]);
+
+  // The draws API answers 403 for viewers, so a successful call means the viewer may draw.
+  useEffect(() => {
+    if (!formId) return;
+    let active = true;
+    void api
+      .get(`/api/forms/${formId}/draws`)
+      .then(() => {
+        if (active) setCanDraw(true);
+      })
+      .catch(() => {
+        if (active) setCanDraw(false);
       });
     return () => {
       active = false;
@@ -307,7 +333,7 @@ export default function FormReportsPage() {
   // ── Fatal error (no data to show) ──
   if (error && !report) {
     return (
-      <main className="dashboard-shell">
+      <main className="dashboard-shell reports-page">
         <ReportsHeader
           formTitle={formTitle}
           totalResponses={0}
@@ -349,7 +375,7 @@ export default function FormReportsPage() {
   const unknownFilter = report.warnings.includes("UNKNOWN_FILTER_QUESTION");
 
   return (
-    <main className="dashboard-shell">
+    <main className="dashboard-shell reports-page">
       <ReportsHeader
         formTitle={formTitle}
         totalResponses={totalResponses}
@@ -364,7 +390,19 @@ export default function FormReportsPage() {
         scopeCount={scopeCount}
         onRangeChange={setRange}
         onFilterChange={setFilter}
+        {...(canDraw
+          ? { luckyDraw: { onOpen: () => setShowDraw(true), disabled: totalResponses === 0 } }
+          : {})}
       />
+
+      {showDraw && formId ? (
+        <LuckyDrawDialog
+          formId={formId}
+          formTitle={formTitle || "form"}
+          questions={formQuestions}
+          onClose={() => setShowDraw(false)}
+        />
+      ) : null}
 
       {unknownFilter ? (
         <p className="toolbar-error" role="alert" style={{ maxWidth: 980, margin: "0 auto 12px" }}>
@@ -535,29 +573,23 @@ function ReportsHeader({
   onBack: () => void;
 }) {
   return (
-    <header className="dashboard-header">
-      <div>
-        <button className="back-button" type="button" onClick={onBack}>
-          ← Dashboard
-        </button>
-        <p className="eyebrow">Reports</p>
-        <h1>{formTitle || "Reports"}</h1>
-        <p className="muted">Analytics insights across {totalResponses} total responses.</p>
-      </div>
-
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        {formId ? (
-          <>
-            <Link className="secondary-link" to={`/forms/${formId}/responses`}>
-              View responses
-            </Link>
-            <Link className="secondary-link" to={`/forms/${formId}/edit`}>
-              Edit form
-            </Link>
-          </>
-        ) : null}
-      </div>
-    </header>
+    <FormPageHeader
+      eyebrow="Reports"
+      title={formTitle || "Reports"}
+      subtitle={`Analytics insights across ${totalResponses} total responses.`}
+      onBack={onBack}
+    >
+      {formId ? (
+        <>
+          <ToolbarLink to={`/forms/${formId}/responses`} icon={<ListIcon />}>
+            Responses
+          </ToolbarLink>
+          <ToolbarLink to={`/forms/${formId}/edit`} icon={<PencilIcon />}>
+            Edit form
+          </ToolbarLink>
+        </>
+      ) : null}
+    </FormPageHeader>
   );
 }
 
@@ -571,7 +603,7 @@ function ReportsSkeleton({
   onBack: () => void;
 }) {
   return (
-    <main className="dashboard-shell">
+    <main className="dashboard-shell reports-page">
       <ReportsHeader formTitle={title} totalResponses={0} formId={formId} onBack={onBack} />
       <div style={{ maxWidth: 980, margin: "0 auto" }} aria-busy="true" aria-label="Loading reports">
         <section className="stat-hero" style={{ marginBottom: 18 }}>

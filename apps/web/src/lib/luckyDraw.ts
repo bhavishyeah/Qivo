@@ -4,6 +4,12 @@ import { answerableQuestions } from "./questionKinds";
 import { formatResponseValue } from "./responseFormat";
 import type { Question } from "../types";
 
+/** Shown under the dialog title. Accurate: draws are saved and several draws per form are allowed. */
+export const LUCKY_DRAW_INTRO =
+  "(Lucky draw picks winners at random from the eligible responses. Every draw is saved automatically. To pick again, run a new draw.)";
+/** Appended when the API reports the one-draw-per-form rule is on. */
+export const LUCKY_DRAW_ONE_DRAW_NOTE = " Only one draw is allowed per form.";
+
 export type DrawFilters = {
   verifiedPaymentOnly?: boolean;
   excludePreviousWinners?: boolean;

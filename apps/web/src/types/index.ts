@@ -248,6 +248,11 @@ export type ResponseRecord = {
   answers: Record<string, unknown>;
   metadata?: Record<string, unknown> | null;
   respondentId?: string | null;
+  /** Account email of a signed-in respondent, when the API provides it. */
+  respondentEmail?: string | null;
+  respondentName?: string | null;
+  /** Stable submission number (oldest = 1) from the list endpoint. */
+  responseNumber?: number | null;
   submittedAt: string;
 };
 
