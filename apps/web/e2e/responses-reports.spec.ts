@@ -59,7 +59,7 @@ test.describe('responses and reports (375px)', () => {
     const filters = page.getByRole('button', { name: /Filters/ })
     await expect(filters).toBeVisible()
     const bar = await page.locator('.rf-bar').boundingBox()
-    expect(bar!.height).toBeLessThan(56)
+    expect(bar!.height).toBeLessThanOrEqual(44)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
     // The heading below the bar is not covered by it.
     const heading = page.getByRole('heading', { name: /Views/ })
@@ -74,7 +74,7 @@ test.describe('responses and reports (375px)', () => {
     await page.screenshot({ path: 'c:/Qivo/.agents/tasks/qivo-fixes-jan/screens/b-reports-filters-375.png' })
     await sheet.getByRole('textbox', { name: 'Filter value' }).fill('Pune')
     await sheet.getByRole('button', { name: 'Apply filter' }).click()
-    await expect(page.getByLabel('1 active filter')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Filters \(1 active\)/ })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Remove filter' })).toBeVisible()
     await expect.poll(() => api.callsTo('GET', /\/report$/).at(-1)?.query.get('filterOperator')).toBe('equals')
   })

@@ -24,9 +24,8 @@ function seed(api: import('./helpers/mockApi.ts').MockApi) {
   return form
 }
 
-// The Lucky draw action lives in the Reports filter popover (bottom sheet on phones).
+// The Lucky draw action is an icon button in the slim Reports toolbar.
 async function openLuckyDraw(page: Page) {
-  await page.getByRole('button', { name: /Filters/ }).click()
   await page.getByRole('button', { name: 'Lucky draw' }).click()
 }
 
@@ -81,4 +80,40 @@ test('lucky draw dialog is a bottom sheet on a phone screen', async ({ page, api
   expect(box!.y + box!.height).toBeGreaterThan(730)
   expect(box!.height).toBeLessThanOrEqual(740 * 0.9 + 1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+})
+
+test('lucky draw: one-draw switch locks the result at 375px and can be turned off again', async ({ page, api }) => {
+  await page.setViewportSize({ width: 375, height: 740 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const form = seed(api)
+  await page.goto(`/forms/${form.id}/reports`)
+  await openLuckyDraw(page)
+  const dialog = page.getByRole('dialog', { name: 'Lucky draw' })
+  const sw = dialog.getByRole('switch', { name: 'Allow only one draw for this form' })
+  await expect(sw).toBeEnabled()
+  await expect(sw).toHaveAttribute('aria-checked', 'false')
+  await expect(dialog.getByText('When on, winners can be drawn once. The result stays saved and cannot be redrawn.')).toBeVisible()
+  await expect(dialog.getByText(/Every draw is saved\. You can run it again for a new draw\./)).toBeVisible()
+  await sw.click()
+  await expect(sw).toHaveAttribute('aria-checked', 'true')
+  await expect(dialog.getByText(/This form allows one draw: once drawn, the result is saved and cannot be redrawn\./)).toBeVisible()
+  expect(api.callsTo('PATCH', /\/draws\/settings$/).at(-1)?.body).toEqual({ mode: 'once' })
+  await dialog.getByRole('button', { name: 'Draw winners' }).click()
+  await expect(dialog.getByText(/^Response #\d+ \u00b7/)).toHaveCount(6)
+  await expect(dialog.getByRole('button', { name: 'Draw again' })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: /Redraw a replacement/ })).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Copy winners' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  await sw.click()
+  await expect(sw).toHaveAttribute('aria-checked', 'false')
+  await expect(dialog.getByRole('button', { name: 'Draw again' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /Redraw a replacement/ })).toHaveCount(6)
+})
+
+test('lucky draw: a viewer sees a read-only note and no switch', async ({ page, api }) => {
+  const form = seed(api)
+  api.drawsForbidden = true
+  await page.goto(`/forms/${form.id}/reports`)
+  await expect(page.getByRole('button', { name: /Filters/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Lucky draw' })).toHaveCount(0)
 })

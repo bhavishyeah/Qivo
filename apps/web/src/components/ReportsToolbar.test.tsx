@@ -36,7 +36,10 @@ describe("ReportsToolbar", () => {
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["All time", "7d", "30d", "Custom"]);
     expect(within(group).getByRole("button", { name: "All time" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: /Filters/ })).toBeTruthy();
-    expect(screen.getByText(/Showing/).textContent).toBe("Showing All time \u00b7 3 responses");
+    expect(screen.getByText("All time \u00b7 3 responses").className).toBe("rf-scope");
+    expect(screen.queryByText(/Showing/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Filters/ }).getAttribute("aria-label")).toBe("Filters. All time \u00b7 3 responses");
+    expect(document.querySelector(".rf-chips")).toBeNull();
     // The old always-open builder is gone: nothing is rendered until the popover opens.
     expect(screen.queryByRole("button", { name: "Apply filter" })).toBeNull();
   });
@@ -70,8 +73,9 @@ describe("ReportsToolbar", () => {
   it("shows a count badge and a removable chip for the active filter, and Clear removes it", async () => {
     const filter: FilterState = { questionId: "q2", operator: "contains", value: "pun" };
     const { onFilterChange } = setup({ filter });
-    expect(screen.getByLabelText("1 active filter")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Filters \(1 active\)/ })).toBeTruthy();
     expect(screen.getByText(/filtered to 3 responses/)).toBeTruthy();
+    expect(document.querySelector(".rf-chips")).toBeTruthy();
     expect(screen.getByText("City contains \u201cpun\u201d")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Remove filter" }));
     expect(onFilterChange).toHaveBeenCalledWith(null);
@@ -89,22 +93,24 @@ describe("ReportsToolbar", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("offers Lucky draw inside the popover only when the viewer may draw", async () => {
+  it("offers a Lucky draw icon button in the bar only when the viewer may draw, and it opens the draw", async () => {
     setup();
-    await userEvent.click(screen.getByRole("button", { name: /Filters/ }));
     expect(screen.queryByRole("button", { name: "Lucky draw" })).toBeNull();
     cleanup();
-
     const onOpen = vi.fn();
     setup({ luckyDraw: { onOpen } });
-    expect(screen.queryByRole("button", { name: "Lucky draw" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /Filters/ }));
+    expect(within(screen.getByRole("dialog", { name: "Filter responses" })).queryByRole("button", { name: "Lucky draw" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Lucky draw" }));
     expect(onOpen).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("dialog", { name: "Filter responses" })).toBeNull();
   });
-
-  it("shows From and To inputs for a custom range and flags an inverted range", () => {
+  it("closes the Filters panel on an outside click", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /Filters/ }));
+    expect(screen.getByRole("dialog", { name: "Filter responses" })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("dialog", { name: "Filter responses" })).toBeNull();
+  });  it("shows From and To inputs for a custom range and flags an inverted range", () => {
     setup({ range: { preset: "custom", from: "2026-02-10", to: "2026-02-01" } });
     expect(screen.getByLabelText("From date")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toMatch(/start date must be on or before/);

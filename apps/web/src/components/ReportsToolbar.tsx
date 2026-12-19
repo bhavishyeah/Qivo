@@ -1,11 +1,12 @@
 // Compact controls bar for the reports dashboard:
-//  - one row: a segmented date range (All time / 7d / 30d / Custom) on the left and a
-//    "Filters" button with a count badge on the right,
-//  - the Filters button opens a popover (a bottom sheet on phones) holding the
-//    cross-question condition builder (question, operator, value, Apply, Clear) and the
-//    Lucky draw action,
-//  - below the bar, one muted scope line ("Showing All time - 3 responses") with
-//    removable chips for the active range and filter.
+//  - one slim row: a segmented date range (All time / 7d / 30d / Custom), a "Filters"
+//    button with a count badge, a Lucky draw icon button (only when allowed) and a small
+//    muted scope label ("All time - 3 responses") on the right (desktop). On phones the
+//    scope label moves into the Filters button name,
+//  - the Filters button opens a floating overlay (popover on desktop, bottom sheet on
+//    phones) with the condition builder (question, operator, value, Apply, Clear); it
+//    never pushes the page down,
+//  - removable chips appear on one scrolling line only while a range or filter is active.
 //
 // The toolbar is controlled: it owns no fetch logic and no debounce. It emits
 // onRangeChange / onFilterChange and the page owns the ~300ms debounce. It is not
@@ -103,7 +104,12 @@ export function ReportsToolbar({
 
   const activeQuestionLabel = filter && questions.find((q) => q.id === filter.questionId)?.label;
   const filterCount = filter ? 1 : 0;
-
+  const scopeText =
+    presetLabel(range) +
+    (scopeCount !== null
+      ? ` \u00b7 ${filter ? "filtered to " : ""}${scopeCount.toLocaleString()} response${scopeCount === 1 ? "" : "s"}`
+      : "");
+  const filtersName = `Filters${filterCount > 0 ? ` (${filterCount} active)` : ""}. ${scopeText}`;
   return (
     <div className="rf">
       <div className="rf-bar">
@@ -121,21 +127,21 @@ export function ReportsToolbar({
             </button>
           ))}
         </div>
-
         <div className="rf-filters">
           <button
             ref={buttonRef}
             type="button"
             className="rf-filters-btn"
+            aria-label={filtersName}
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-controls={open ? panelId : undefined}
             onClick={() => setOpen((v) => !v)}
           >
             <FilterIcon />
-            <span>Filters</span>
+            <span className="rf-filters-text">Filters</span>
             {filterCount > 0 ? (
-              <span className="rf-badge" aria-label={`${filterCount} active filter`}>
+              <span className="rf-badge" aria-hidden="true">
                 {filterCount}
               </span>
             ) : null}
@@ -146,7 +152,6 @@ export function ReportsToolbar({
               anchor={buttonRef}
               questions={questions}
               filter={filter}
-              luckyDraw={luckyDraw}
               onApply={(next) => {
                 onFilterChange(next);
                 closePanel(true);
@@ -155,16 +160,30 @@ export function ReportsToolbar({
                 onFilterChange(null);
                 closePanel(true);
               }}
-              onLuckyDraw={() => {
-                closePanel(false);
-                luckyDraw?.onOpen();
-              }}
               onClose={closePanel}
             />
           ) : null}
         </div>
+        {luckyDraw ? (
+          <button
+            type="button"
+            className="rf-icon-btn"
+            aria-label="Lucky draw"
+            title="Lucky draw"
+            disabled={luckyDraw.disabled}
+            onClick={luckyDraw.onOpen}
+          >
+            <DiceIcon />
+          </button>
+        ) : null}
+        <span
+          className="rf-scope"
+          aria-live="polite"
+          title={range.preset !== "all" ? "Day boundaries are UTC" : undefined}
+        >
+          {scopeText}
+        </span>
       </div>
-
       {range.preset === "custom" ? (
         <div className="rf-custom">
           <label className="rf-date">
@@ -189,80 +208,63 @@ export function ReportsToolbar({
           </label>
         </div>
       ) : null}
-
       {customInvalid ? (
         <p className="toolbar-error" role="alert">
           The start date must be on or before the end date.
         </p>
       ) : null}
-
-      <p className="rf-scope" aria-live="polite">
-        <span>
-          Showing <strong>{presetLabel(range)}</strong>
-          {scopeCount !== null ? (
-            <>
-              {" \u00b7 "}
-              {filter ? "filtered to " : ""}
-              {scopeCount.toLocaleString()} response{scopeCount === 1 ? "" : "s"}
-            </>
-          ) : null}
-          {range.preset !== "all" ? " \u00b7 day boundaries are UTC" : null}
-        </span>
-        {range.preset !== "all" ? (
-          <span className="rf-chip">
-            {presetLabel(range)}
-            <button
-              type="button"
-              className="rf-chip-clear"
-              aria-label="Reset date range"
-              onClick={() => onRangeChange({ preset: "all", from: "", to: "" })}
-            >
-              <CloseIcon width={12} height={12} />
-            </button>
-          </span>
-        ) : null}
-        {filter ? (
-          <span className="rf-chip">
-            <span className="rf-chip-text">
-              {activeQuestionLabel ?? "Question"} {OPERATOR_LABELS[filter.operator]}
-              {filter.operator !== "not_empty" ? ` \u201c${filter.value}\u201d` : ""}
+      {range.preset !== "all" || filter ? (
+        <div className="rf-chips">
+          {range.preset !== "all" ? (
+            <span className="rf-chip">
+              {presetLabel(range)}
+              <button
+                type="button"
+                className="rf-chip-clear"
+                aria-label="Reset date range"
+                onClick={() => onRangeChange({ preset: "all", from: "", to: "" })}
+              >
+                <CloseIcon width={12} height={12} />
+              </button>
             </span>
-            <button
-              type="button"
-              className="rf-chip-clear"
-              aria-label="Remove filter"
-              onClick={() => onFilterChange(null)}
-            >
-              <CloseIcon width={12} height={12} />
-            </button>
-          </span>
-        ) : null}
-      </p>
+          ) : null}
+          {filter ? (
+            <span className="rf-chip">
+              <span className="rf-chip-text">
+                {activeQuestionLabel ?? "Question"} {OPERATOR_LABELS[filter.operator]}
+                {filter.operator !== "not_empty" ? ` \u201c${filter.value}\u201d` : ""}
+              </span>
+              <button
+                type="button"
+                className="rf-chip-clear"
+                aria-label="Remove filter"
+                onClick={() => onFilterChange(null)}
+              >
+                <CloseIcon width={12} height={12} />
+              </button>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
-}
-
-// The panel holds its own draft state, seeded from the committed filter every time it
+}// The panel holds its own draft state, seeded from the committed filter every time it
 // opens (it is unmounted on close). Apply bubbles the committed filter up.
 function FilterPanel({
   id,
   anchor,
   questions,
   filter,
-  luckyDraw,
   onApply,
   onClear,
-  onLuckyDraw,
   onClose,
 }: {
   id: string;
   anchor: RefObject<HTMLButtonElement | null>;
   questions: ToolbarQuestion[];
   filter: FilterState;
-  luckyDraw: LuckyDrawAction | undefined;
   onApply: (next: FilterState) => void;
   onClear: () => void;
-  onLuckyDraw: () => void;
   onClose: (returnFocus: boolean) => void;
 }) {
   const [questionId, setQuestionId] = useState(filter?.questionId ?? questions[0]?.id ?? "");
@@ -403,15 +405,6 @@ function FilterPanel({
           <p className="muted">No questions available to filter.</p>
         )}
 
-        {luckyDraw ? (
-          <div className="rf-draw">
-            <p className="rf-draw-text">Pick winners at random. The draw has its own eligibility options.</p>
-            <button type="button" className="rf-btn" disabled={luckyDraw.disabled} onClick={onLuckyDraw}>
-              <DiceIcon />
-              Lucky draw
-            </button>
-          </div>
-        ) : null}
       </div>
     </>
   );
