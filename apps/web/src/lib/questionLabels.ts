@@ -1,4 +1,6 @@
 import { stripRichText } from "./richText";
+import { displayNumber } from "./questionKinds";
+import type { Question } from "../types";
 
 /** Full plain-text label for a select option: rich-text markers stripped, never truncated. */
 export function questionOptionLabel(label: string | undefined, number?: number): string {
@@ -6,7 +8,7 @@ export function questionOptionLabel(label: string | undefined, number?: number):
   return number ? `Q${number}. ${plain}` : plain;
 }
 
-/** 1-based number of a question within the list the editor numbers (0 when absent). */
-export function questionNumber(list: Array<{ id: string }>, id: string): number {
-  return list.findIndex((q) => q.id === id) + 1;
+/** Card number of a question: same function the editor cards use (0 for blocks or unknown ids). */
+export function questionNumber(list: Array<{ id: string; type: string }>, id: string): number {
+  return displayNumber(list as Pick<Question, "id" | "type">[], id) ?? 0;
 }

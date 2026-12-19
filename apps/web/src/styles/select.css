@@ -159,6 +159,11 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-overflow: clip;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 .popover-menu.select-panel.is-wrap {
   max-width: 92vw;
@@ -171,6 +176,11 @@
 .select-panel.is-wrap .select-option-label {
   white-space: normal;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 .select-panel.is-wrap .select-option-check {
   margin-top: 2px;

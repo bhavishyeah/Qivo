@@ -319,6 +319,7 @@ export default function Select({
         aria-labelledby={ariaLabelledBy}
         aria-invalid={ariaInvalid || undefined}
         aria-describedby={ariaDescribedBy}
+        title={wrap && selected ? selected.label : undefined}
         aria-required={required || undefined}
         onClick={(e) => {
           e.stopPropagation();

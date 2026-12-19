@@ -3279,6 +3279,15 @@ form {
 .settings-note-warning { border-left-color: var(--color-warning-text, #92400e); }
 
 /* Condition + section logic rows */
+.cond-summary-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
 .editor-condition-row,
 .editor-logic-summary {
   display: flex;

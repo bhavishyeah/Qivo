@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ConditionEditor } from "./FormEditorPage";
 import type { Question } from "../types";
+import { displayNumber } from "../lib/questionKinds";
 
 afterEach(cleanup);
 
@@ -146,3 +147,28 @@ function SummaryOnly() {
   };
   return <ConditionEditor question={q} allQuestions={[choice, q]} onChange={() => {}} />;
 }
+
+describe("ConditionEditor long labels and numbering", () => {
+  it("shows a 200-character label in full in the trigger and listbox, numbered like the card", () => {
+    const label200 = ("L".repeat(40) + " " + "Which year are you currently studying in? ".repeat(4)).slice(0, 200);
+    const grid: Question = { id: "g", label: "Grid", type: "MULTIPLE_CHOICE_GRID", required: false };
+    const block: Question = { id: "blk", label: "Intro", type: "TEXT_BLOCK", required: false };
+    const image: Question = { id: "img", label: "Pic", type: "IMAGE_BLOCK", required: false };
+    const longQ: Question = { id: "lq", label: label200, type: "SHORT_TEXT", required: false, sectionId: "s2" };
+    const later: Question = { id: "tgt", label: "Target", type: "SHORT_TEXT", required: false, sectionId: "s2", conditionGroup: { match: "any", rules: [{ questionId: "lq", operator: "equals", value: "x" }] } };
+    const form: Question[] = [{ ...choice, sectionId: "s1" }, block, grid, image, longQ, later];
+    const numbering = form.filter((q) => q.type !== "TEXT_BLOCK" && q.type !== "IMAGE_BLOCK");
+    const nonGrid = numbering.filter((q) => q.type !== "MULTIPLE_CHOICE_GRID");
+    Element.prototype.scrollIntoView = () => {};
+    render(<ConditionEditor question={later} allQuestions={nonGrid} numberingList={numbering} onChange={() => {}} />);
+    expect(displayNumber(form, "lq")).toBe(3);
+    edit();
+    const trigger = screen.getByRole("button", { name: /Condition question/i });
+    expect(trigger.textContent).toBe(`Q3. ${label200}`);
+    expect(trigger.getAttribute("title")).toBe(`Q3. ${label200}`);
+    fireEvent.click(trigger);
+    const option = screen.getByRole("option", { name: /^Q3\. / });
+    expect(option.textContent).toContain(`Q3. ${label200}`);
+    expect(screen.getByRole("option", { name: /^Q1\. Pick one/ })).toBeTruthy();
+  });
+});

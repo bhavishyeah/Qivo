@@ -2424,7 +2424,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
                         <SectionJumpEditor
                           rules={section.jumpRules ?? []}
                           inSectionQuestions={inSectionQuestions}
-                          numberingList={answerableQuestions(questions).filter((q) => !isGridType(q.type))}
+                          numberingList={answerableQuestions(questions)}
                           laterSections={laterSections}
                           openSignal={jumpSignal?.sectionId === section.id ? jumpSignal.nonce : 0}
                           onChange={(nextRules) =>
@@ -3555,6 +3555,7 @@ function QuestionCard({
               <ConditionEditor
                 question={question}
                 allQuestions={answerableAll.filter((q) => !isGridType(q.type))}
+                numberingList={answerableAll}
                 onChange={onChange}
                 openSignal={conditionSignal}
               />
@@ -4135,11 +4136,14 @@ function SectionJumpEditor({
 export function ConditionEditor({
   question,
   allQuestions,
+  numberingList,
   onChange,
   openSignal = 0,
 }: {
   question: Question;
   allQuestions: Question[];
+  /** Answerable questions in form order (grids included) so the Q-number matches the card number. Defaults to allQuestions. */
+  numberingList?: Question[];
   onChange: (id: string, patch: Partial<Question>) => void;
   /** Bumped by the question menu to open the editor. */
   openSignal?: number;
@@ -4163,6 +4167,7 @@ export function ConditionEditor({
   );
   const labelOf = (q: Question | undefined, max: number) =>
     ((q ? stripRichText(q.label).trim() : "") || "Untitled question").slice(0, max);
+  const numbering = numberingList ?? allQuestions;
 
   // The editor always writes the new shape and clears the legacy array.
   function commit(next: ConditionGroup | null) {
@@ -4233,12 +4238,12 @@ export function ConditionEditor({
   if (group && rules.length > 0 && !editing) {
     const phrase = (rule: ConditionGroupRule) => {
       const ref = allQuestions.find((q) => q.id === rule.questionId);
-      return summarizeRule(rule, ref, labelOf(ref, 40));
+      return summarizeRule(rule, ref, labelOf(ref, Number.POSITIVE_INFINITY));
     };
     const issues = rules.map((r) => ruleIssue(r, ownIndex, allQuestions)).filter((i): i is "missing" | "later" => i !== null);
     return (
       <div className="editor-condition-row editor-condition-summary">
-        <span>
+        <span className="cond-summary-text">
           Shown if <strong>{summarizeConditions(group, phrase)}</strong>
           {issues.length > 0 ? <span className="cond-chip-error" role="alert">{issueText[issues[0]!]}</span> : null}
         </span>
@@ -4308,10 +4313,10 @@ export function ConditionEditor({
         const optionList = refQuestion ? choiceOptionsOf(refQuestion) : [];
         const checked = Array.isArray(rule.value) ? rule.value : [];
         const stale = checked.filter((v) => !optionList.some((o) => o.value === v));
-        const questionOptions = availableQuestions.map((q) => ({ value: q.id, label: questionOptionLabel(q.label, questionNumber(allQuestions, q.id)) }));
+        const questionOptions = availableQuestions.map((q) => ({ value: q.id, label: questionOptionLabel(q.label, questionNumber(numbering, q.id)) }));
         // A rule whose controller is gone or later stays visible so it can be fixed.
         if (refQuestion && !questionOptions.some((o) => o.value === refQuestion.id)) {
-          questionOptions.unshift({ value: refQuestion.id, label: questionOptionLabel(refQuestion.label, questionNumber(allQuestions, refQuestion.id)) });
+          questionOptions.unshift({ value: refQuestion.id, label: questionOptionLabel(refQuestion.label, questionNumber(numbering, refQuestion.id)) });
         }
         const operatorOptions = choice
           ? [
