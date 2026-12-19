@@ -60,6 +60,7 @@ import { useOnlineStatus } from "../lib/useOnlineStatus";
 import RichTextField from "../components/richtext/RichTextField";
 import { prefetchRichTextCore } from "../components/richtext/loadCore";
 import { stripRichText } from "../lib/richText";
+import { questionNumber, questionOptionLabel } from "../lib/questionLabels";
 import { useAutoGrow } from "../lib/useAutoGrow";
 import {
   MAX_CONDITION_RULES,
@@ -2423,6 +2424,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
                         <SectionJumpEditor
                           rules={section.jumpRules ?? []}
                           inSectionQuestions={inSectionQuestions}
+                          numberingList={answerableQuestions(questions).filter((q) => !isGridType(q.type))}
                           laterSections={laterSections}
                           openSignal={jumpSignal?.sectionId === section.id ? jumpSignal.nonce : 0}
                           onChange={(nextRules) =>
@@ -3298,7 +3300,8 @@ function QuestionCard({
                       const sep = question.label && !question.label.endsWith(" ") ? " " : "";
                       onChange(question.id, { label: `${question.label}${sep}{{${id}}}` });
                     }}
-                    options={earlierQuestions.map((q) => ({ value: q.id, label: stripRichText(q.label).slice(0, 30) || "Untitled question" }))}
+                    wrap
+                    options={earlierQuestions.map((q) => ({ value: q.id, label: questionOptionLabel(q.label, questionNumber(answerableAll, q.id)) }))}
                   />
                 </span>
                 {hasTokens ? (
@@ -3947,12 +3950,15 @@ function SaveStatusBadge({ status, reason = "", onRetry }: { status: string; rea
 function SectionJumpEditor({
   rules,
   inSectionQuestions,
+  numberingList,
   laterSections,
   openSignal = 0,
   onChange,
 }: {
   rules: SectionJumpRule[];
   inSectionQuestions: Question[];
+  /** Answerable questions in form order, used for the Q-number prefix. */
+  numberingList: Question[];
   laterSections: Array<{ id: string; title: string }>;
   /** Bumped by a question's menu to open this editor and scroll it into view. */
   openSignal?: number;
@@ -4048,7 +4054,8 @@ function SectionJumpEditor({
                 aria-label="Rule question"
                 value={rule.questionId}
                 onChange={(v) => updateRule(idx, { questionId: v })}
-                options={inSectionQuestions.map((q) => ({ value: q.id, label: stripRichText(q.label).slice(0, 30) || "Untitled question" }))}
+                wrap
+                options={inSectionQuestions.map((q) => ({ value: q.id, label: questionOptionLabel(q.label, questionNumber(numberingList, q.id)) }))}
               />
             </span>
             <span className="logic-select" style={{ width: 140 }}>
@@ -4091,8 +4098,9 @@ function SectionJumpEditor({
                 aria-label="Go to section"
                 value={rule.target}
                 onChange={(v) => updateRule(idx, { target: v })}
+                wrap
                 options={[
-                  ...laterSections.map((s) => ({ value: s.id, label: (s.title || "Untitled section").slice(0, 30) })),
+                  ...laterSections.map((s) => ({ value: s.id, label: s.title || "Untitled section" })),
                   { value: JUMP_TARGET_SUBMIT, label: "End of form (submit)" },
                 ]}
               />
@@ -4300,10 +4308,10 @@ export function ConditionEditor({
         const optionList = refQuestion ? choiceOptionsOf(refQuestion) : [];
         const checked = Array.isArray(rule.value) ? rule.value : [];
         const stale = checked.filter((v) => !optionList.some((o) => o.value === v));
-        const questionOptions = availableQuestions.map((q) => ({ value: q.id, label: labelOf(q, 30) }));
+        const questionOptions = availableQuestions.map((q) => ({ value: q.id, label: questionOptionLabel(q.label, questionNumber(allQuestions, q.id)) }));
         // A rule whose controller is gone or later stays visible so it can be fixed.
         if (refQuestion && !questionOptions.some((o) => o.value === refQuestion.id)) {
-          questionOptions.unshift({ value: refQuestion.id, label: labelOf(refQuestion, 30) });
+          questionOptions.unshift({ value: refQuestion.id, label: questionOptionLabel(refQuestion.label, questionNumber(allQuestions, refQuestion.id)) });
         }
         const operatorOptions = choice
           ? [
@@ -4321,6 +4329,7 @@ export function ConditionEditor({
                 <Select
                   size="sm"
                   aria-label="Condition question"
+                  wrap
                   value={rule.questionId}
                   onChange={(v) => {
                     const target = allQuestions.find((q) => q.id === v);
@@ -4395,6 +4404,7 @@ export function ConditionEditor({
                     size="sm"
                     aria-label="Condition value"
                     placeholder="Select..."
+                    wrap
                     value={typeof rule.value === "string" ? rule.value : ""}
                     onChange={(v) => updateRule(idx, { value: v })}
                     options={refQuestion.options.map((o) => ({ value: o.value, label: o.label }))}

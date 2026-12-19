@@ -145,6 +145,36 @@
   color: var(--color-nav-indicator);
 }
 
+/* wrap: long question labels show in full (trigger and rows wrap, panel up to 92vw). */
+.select-trigger.is-wrap {
+  align-items: flex-start;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  height: auto;
+}
+.select-trigger.is-wrap > svg {
+  margin-top: 2px;
+}
+.select-trigger.is-wrap .select-trigger-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+.popover-menu.select-panel.is-wrap {
+  max-width: 92vw;
+  max-height: min(380px, 60vh);
+}
+.select-panel.is-wrap .select-option {
+  align-items: flex-start;
+  padding: 11px var(--space-3);
+}
+.select-panel.is-wrap .select-option-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.select-panel.is-wrap .select-option-check {
+  margin-top: 2px;
+}
 /* Narrow screens: bottom sheet with larger tap targets */
 .select-backdrop {
   position: fixed;

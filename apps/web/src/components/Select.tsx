@@ -44,6 +44,8 @@ export type SelectProps = {
   inheritTheme?: boolean;
   /** Called whenever the list closes (after a choice or on dismiss). */
   onClose?: () => void;
+  /** Long labels: the trigger shows up to 3 lines and the panel is wide. No ellipsis. */
+  wrap?: boolean;
 };
 const THEME_VARS = ["--pf-accent", "--pf-accent-ink", "--pf-accent-text", "--pf-accent-c", "--pf-ink-c", "--pf-link-c", "--pf-tint", "--pf-tint-soft", "--pf-ring", "--pf-text", "--pf-muted", "--pf-line"];
 
@@ -126,6 +128,7 @@ export default function Select({
   "aria-labelledby": ariaLabelledBy,
   inheritTheme = false,
   onClose,
+  wrap = false,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -295,6 +298,7 @@ export default function Select({
     fullWidth ? "is-full" : "",
     ariaInvalid ? "is-invalid" : "",
     inheritTheme ? "pf-select" : "",
+    wrap ? "is-wrap" : "",
     className ?? "",
   ].filter(Boolean).join(" ");
 
@@ -339,7 +343,7 @@ export default function Select({
                 role="listbox"
                 aria-label={ariaLabel ?? "Options"}
                 data-sheet={sheet ? "true" : undefined}
-                className={`popover-menu select-panel${sheet ? " is-sheet" : ""}`}
+                className={`popover-menu select-panel${sheet ? " is-sheet" : ""}${wrap ? " is-wrap" : ""}`}
                 style={{
                   position: "fixed",
                   ...(sheet ? {} : { top: pos?.top ?? 0, left: pos?.left ?? 0, minWidth: pos?.minWidth }),
