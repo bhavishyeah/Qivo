@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { as, buildPublishedForm, getPrisma, publicApi, signupUser, type TestUser } from "./helpers.js";
+import { as, BASE_SETTINGS, buildPublishedForm, getPrisma, publicApi, signupUser, type TestUser } from "./helpers.js";
 
 async function formWithResponses(owner: TestUser, emails: string[]) {
   const form = await buildPublishedForm(owner, [
@@ -87,29 +87,113 @@ describe("lucky draw", () => {
     expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.draws).toHaveLength(1);
   });
 
-  it("one-draw-per-form flag: off by default, a friendly 409 on the second draw when on", async () => {
-    const { drawConfig } = await import("../../src/modules/forms/draw.service.js");
+  it("draw mode: defaults to multiple, once blocks a second draw and a replace (409), multiple re-enables", async () => {
     const owner = await signupUser();
     const api = await as(owner);
     const form = await formWithResponses(owner, ["a@it.test", "b@it.test", "c@it.test"]);
-    expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.oneDrawPerForm).toBe(false);
+    expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.mode).toBe("multiple");
     expect((await api.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(201);
     expect((await api.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(201);
-    drawConfig.oneDrawPerForm = true;
-    try {
-      expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.oneDrawPerForm).toBe(true);
-      const blocked = await api.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} });
-      expect(blocked.status).toBe(409);
-      expect(blocked.body.error.code).toBe("DRAW_ALREADY_DONE");
-      const fresh = await formWithResponses(owner, ["d@it.test"]);
-      expect((await api.post(`/api/forms/${fresh.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(201);
-      expect((await api.post(`/api/forms/${fresh.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(409);
-    } finally {
-      drawConfig.oneDrawPerForm = false;
-    }
+    // Switching to once after draws exist is allowed and locks further draws.
+    const set = await api.patch(`/api/forms/${form.id}/draws/settings`, { mode: "once" });
+    expect(set.status).toBe(200);
+    expect(set.body.data).toEqual({ mode: "once" });
+    const list = await api.get(`/api/forms/${form.id}/draws`);
+    expect(list.body.data.mode).toBe("once");
+    const blocked = await api.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe("DRAW_ALREADY_DONE");
+    const drawId = list.body.data.draws[0].id as string;
+    const winner = (await api.get(`/api/forms/${form.id}/draws/${drawId}`)).body.data.winners[0].responseId as string;
+    const replace = await api.post(`/api/forms/${form.id}/draws/${drawId}/replace`, { responseId: winner });
+    expect(replace.status).toBe(409);
+    expect(replace.body.error.code).toBe("DRAW_ALREADY_DONE");
+    // The saved draw is still readable.
+    expect((await api.get(`/api/forms/${form.id}/draws/${drawId}`)).status).toBe(200);
+    // Back to multiple: drawing works again.
+    expect((await api.patch(`/api/forms/${form.id}/draws/settings`, { mode: "multiple" })).status).toBe(200);
+    expect((await api.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(201);
+    // A fresh form in once mode allows exactly one draw.
+    const fresh = await formWithResponses(owner, ["d@it.test"]);
+    expect((await api.patch(`/api/forms/${fresh.id}/draws/settings`, { mode: "once" })).status).toBe(200);
+    expect((await api.post(`/api/forms/${fresh.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(201);
+    expect((await api.post(`/api/forms/${fresh.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(409);
+    // Bad bodies are rejected; the audit log holds ids and values only.
+    expect((await api.patch(`/api/forms/${fresh.id}/draws/settings`, { mode: "twice" })).status).toBe(400);
+    const prisma = await getPrisma();
+    const logs = await prisma.auditLog.findMany({ where: { entityId: fresh.id, action: "FORM_DRAW_MODE_CHANGED" } });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.metadata).toEqual({ from: "multiple", to: "once" });
   });
-
-  it("one entry per email dedupes repeat submitters", async () => {
+  it("draw mode role matrix: owner, admin, editor and editor share may change it; viewers and strangers may not", async () => {
+    const owner = await signupUser();
+    const admin = await signupUser();
+    const editor = await signupUser();
+    const viewer = await signupUser();
+    const shareEditor = await signupUser();
+    const shareViewer = await signupUser();
+    const stranger = await signupUser();
+    const form = await formWithResponses(owner, ["m@it.test"]);
+    const prisma = await getPrisma();
+    await prisma.workspaceMember.create({ data: { workspaceId: owner.workspaceId, userId: admin.id, role: "ADMIN" } });
+    await prisma.workspaceMember.create({ data: { workspaceId: owner.workspaceId, userId: editor.id, role: "EDITOR" } });
+    await prisma.workspaceMember.create({ data: { workspaceId: owner.workspaceId, userId: viewer.id, role: "VIEWER" } });
+    const ownerApi = await as(owner);
+    expect((await ownerApi.post(`/api/forms/${form.id}/shares`, { email: shareEditor.email, role: "EDITOR" })).status).toBe(201);
+    expect((await ownerApi.post(`/api/forms/${form.id}/shares`, { email: shareViewer.email, role: "VIEWER" })).status).toBe(201);
+    for (const u of [owner, admin, editor, shareEditor]) {
+      const a = await as(u);
+      const res = await a.patch(`/api/forms/${form.id}/draws/settings`, { mode: "once" });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect((await a.patch(`/api/forms/${form.id}/draws/settings`, { mode: "multiple" })).status).toBe(200);
+    }
+    for (const u of [viewer, shareViewer]) {
+      const a = await as(u);
+      expect((await a.patch(`/api/forms/${form.id}/draws/settings`, { mode: "once" })).status).toBe(403);
+      expect((await a.post(`/api/forms/${form.id}/draws`, { winnerCount: 1, filters: {} })).status).toBe(403);
+      expect((await a.get(`/api/forms/${form.id}/draws`)).status).toBe(403);
+    }
+    expect((await (await as(stranger)).patch(`/api/forms/${form.id}/draws/settings`, { mode: "once" })).status).toBe(404);
+    // Nothing changed for the refused callers.
+    expect((await ownerApi.get(`/api/forms/${form.id}/draws`)).body.data.mode).toBe("multiple");
+  });
+  it("draw mode is kept by settings saves, duplicates and version restores, hidden from the public payload, and reset for template instances", async () => {
+    const owner = await signupUser();
+    const api = await as(owner);
+    const form = await formWithResponses(owner, ["k@it.test"]);
+    expect((await api.patch(`/api/forms/${form.id}/draws/settings`, { mode: "once" })).status).toBe(200);
+    // Saving other settings keeps it.
+    const save = await api.patch(`/api/forms/${form.id}/settings`, { ...BASE_SETTINGS, collectEmail: true });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.mode).toBe("once");
+    // The owner payload carries it; the public payload does not.
+    const owned = await api.get(`/api/forms/${form.id}`);
+    expect(JSON.stringify(owned.body)).toContain('"luckyDraw":{"mode":"once"}');
+    const pub = await (await publicApi()).get(`/api/forms/public/${form.slug}`);
+    expect(pub.status).toBe(200);
+    expect(JSON.stringify(pub.body)).not.toContain("luckyDraw");
+    // A duplicate keeps the mode.
+    const dup = await api.post(`/api/forms/${form.id}/duplicate`, {});
+    expect(dup.status, JSON.stringify(dup.body)).toBe(201);
+    const dupId = dup.body.data.form.id as string;
+    expect((await api.get(`/api/forms/${dupId}/draws`)).body.data.mode).toBe("once");
+    // A version restore brings back the snapshot's mode.
+    const prisma = await getPrisma();
+    const row = await prisma.form.findUniqueOrThrow({ where: { id: form.id } });
+    await prisma.formVersion.create({
+      data: { formId: form.id, versionNumber: 9001, schema: row.schema as object, title: row.title, createdBy: owner.id },
+    });
+    expect((await api.patch(`/api/forms/${form.id}/draws/settings`, { mode: "multiple" })).status).toBe(200);
+    const restored = await api.post(`/api/forms/${form.id}/versions/9001/restore`, {});
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect((await api.get(`/api/forms/${form.id}/draws`)).body.data.mode).toBe("once");
+    // A custom template made from it starts new forms in the default mode.
+    const tpl = await api.post(`/api/forms/${form.id}/save-as-template`, { name: "Draw template" });
+    expect(tpl.status, JSON.stringify(tpl.body)).toBe(201);
+    const inst = await api.post(`/api/forms/from-template`, { workspaceId: owner.workspaceId, title: "From template", templateId: tpl.body.data.template.id });
+    expect(inst.status, JSON.stringify(inst.body)).toBe(201);
+    expect((await api.get(`/api/forms/${inst.body.data.form.id}/draws`)).body.data.mode).toBe("multiple");
+  });  it("one entry per email dedupes repeat submitters", async () => {
     const owner = await signupUser();
     const api = await as(owner);
     const form = await formWithResponses(owner, ["a@it.test", "A@it.test", "b@it.test", "b@it.test", "c@it.test"]);

@@ -6,8 +6,9 @@ import type { Question } from "../types";
 
 const apiGet = vi.hoisted(() => vi.fn());
 const apiPost = vi.hoisted(() => vi.fn());
+const apiPatch = vi.hoisted(() => vi.fn());
 vi.mock("../lib/api", () => ({
-  api: { get: apiGet, post: apiPost, delete: vi.fn() },
+  api: { get: apiGet, post: apiPost, patch: apiPatch, delete: vi.fn() },
   ApiRequestError: class ApiRequestError extends Error {
     code = "X";
     details: unknown;
@@ -20,6 +21,7 @@ vi.mock("../lib/api", () => ({
 }));
 
 import LuckyDrawDialog from "./LuckyDrawDialog";
+import { ApiRequestError } from "../lib/api";
 
 const questions: Question[] = [
   { id: "q1", label: "**Full** name", type: "SHORT_TEXT", required: true },
@@ -136,22 +138,62 @@ describe("LuckyDrawDialog", () => {
     expect(screen.queryByRole("button", { name: /Saved/ })).toBeNull();
   });
 
-  it("with one draw per form on: shows the existing draw and hides Draw again", async () => {
-    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
+  const pastDraw = { id: "d1", winnerCount: 2, eligibleCount: 40, filters: {}, winnerResponseIds: [], createdAt: "2026-12-01T10:00:00.000Z", drawnBy: "Asha" };
+  function serve(mode: "once" | "multiple", draws: unknown[] = [pastDraw]) {
     apiGet.mockImplementation(async (path: string) => {
       if (path.includes("/eligible")) return { eligibleCount: 40 };
       if (path.endsWith("/draws/d1")) return details(2);
-      return {
-        draws: [{ id: "d1", winnerCount: 2, eligibleCount: 40, filters: {}, winnerResponseIds: [], createdAt: "2026-12-01T10:00:00.000Z", drawnBy: "Asha" }],
-        collectsEmail: true,
-        collectsPayment: false,
-        oneDrawPerForm: true,
-      };
+      return { draws, collectsEmail: true, collectsPayment: false, mode };
     });
+  }
+  it("once mode: shows the existing draw, hides Draw again and Redraw, and says so in the intro", async () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
+    serve("once");
     render(<LuckyDrawDialog formId="f1" formTitle="Fest" questions={questions} onClose={() => undefined} />);
     await waitFor(() => expect(screen.getAllByText(/^Response #/)).toHaveLength(2));
     expect(screen.queryByRole("button", { name: "Draw again" })).toBeNull();
-    expect(screen.getByText(/Only one draw is allowed per form/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Redraw a replacement/ })).toBeNull();
+    expect(screen.getByText(/This form allows one draw: once drawn, the result is saved and cannot be redrawn/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy winners" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Allow only one draw for this form" }).getAttribute("aria-checked")).toBe("true");
+  });
+  it("multiple mode: intro says it can be run again; Draw again and Redraw are offered", async () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
+    serve("multiple");
+    render(<LuckyDrawDialog formId="f1" formTitle="Fest" questions={questions} onClose={() => undefined} />);
+    expect(await screen.findByText(/Every draw is saved\. You can run it again for a new draw\./)).toBeTruthy();
+    fireEvent.click(await screen.findByText("2 of 40"));
+    expect(await screen.findByRole("button", { name: "Draw again" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Redraw a replacement/ })).toHaveLength(2);
+  });
+  it("editors see an enabled, labelled switch with helper text that saves the mode and changes the text", async () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
+    serve("multiple", []);
+    apiPatch.mockResolvedValue({ mode: "once" });
+    render(<LuckyDrawDialog formId="f1" formTitle="Fest" questions={questions} onClose={() => undefined} />);
+    const sw = (await screen.findByRole("switch", { name: "Allow only one draw for this form" })) as HTMLButtonElement;
+    expect(sw.disabled).toBe(false);
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("When on, winners can be drawn once. The result stays saved and cannot be redrawn.")).toBeTruthy();
+    expect(sw.getAttribute("aria-describedby")).toBe("lucky-mode-help");
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("true"));
+    expect(apiPatch).toHaveBeenCalledWith("/api/forms/f1/draws/settings", { mode: "once" });
+    expect(screen.getByText(/This form allows one draw/)).toBeTruthy();
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw.getAttribute("aria-checked")).toBe("false"));
+    expect(apiPatch).toHaveBeenLastCalledWith("/api/forms/f1/draws/settings", { mode: "multiple" });
+    expect(screen.getByText(/You can run it again for a new draw/)).toBeTruthy();
+  });
+  it("viewers get a read-only note and no switch, setup or redraw controls", async () => {
+    apiGet.mockImplementation(async (path: string) => {
+      if (path.includes("/eligible")) throw new ApiRequestError("FORBIDDEN", "Only owners and editors can run a lucky draw.");
+      throw new ApiRequestError("FORBIDDEN", "Only owners and editors can run a lucky draw.");
+    });
+    render(<LuckyDrawDialog formId="f1" formTitle="Fest" questions={questions} onClose={() => undefined} />);
+    expect(await screen.findByText("Only the form owner and editors can run draws")).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Draw winners" })).toBeNull();
+    expect(apiPatch).not.toHaveBeenCalled();
   });
 });

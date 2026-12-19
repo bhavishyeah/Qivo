@@ -4,11 +4,16 @@ import { answerableQuestions } from "./questionKinds";
 import { formatResponseValue } from "./responseFormat";
 import type { Question } from "../types";
 
-/** Shown under the dialog title. Accurate: draws are saved and several draws per form are allowed. */
-export const LUCKY_DRAW_INTRO =
-  "(Lucky draw picks winners at random from the eligible responses. Every draw is saved automatically. To pick again, run a new draw.)";
-/** Appended when the API reports the one-draw-per-form rule is on. */
-export const LUCKY_DRAW_ONE_DRAW_NOTE = " Only one draw is allowed per form.";
+export type DrawMode = "multiple" | "once";
+/** Shown under the dialog title; depends on the form's draw mode. */
+export function luckyDrawIntro(mode: DrawMode): string {
+  return mode === "once"
+    ? "(Lucky draw picks winners at random from the eligible responses. This form allows one draw: once drawn, the result is saved and cannot be redrawn.)"
+    : "(Lucky draw picks winners at random from the eligible responses. Every draw is saved. You can run it again for a new draw.)";
+}
+export const DRAW_MODE_LABEL = "Allow only one draw for this form";
+export const DRAW_MODE_HELP = "When on, winners can be drawn once. The result stays saved and cannot be redrawn.";
+export const DRAW_READ_ONLY_NOTE = "Only the form owner and editors can run draws";
 
 export type DrawFilters = {
   verifiedPaymentOnly?: boolean;

@@ -12,6 +12,8 @@ import {
   listDraws,
   replaceWinner,
   replaceWinnerSchema,
+  drawSettingsSchema,
+  setDrawMode,
 } from "./draw.service.js";
 
 /** Mounted at /api/forms/:formId/draws. Webhooks are never fired for draws. */
@@ -27,6 +29,15 @@ const drawLimiter = rateLimit({
   message: { success: false, error: { code: "RATE_LIMITED", message: "Too many draws. Try again in an hour." } },
 });
 
+const drawSettingsLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 60,
+  keyGenerator: (req: AuthenticatedRequest) => `draw-settings:${req.user?.id ?? "anon"}`,
+  validate: { keyGeneratorIpFallback: false },
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { success: false, error: { code: "RATE_LIMITED", message: "Too many changes. Try again in an hour." } },
+});
 function ids(req: AuthenticatedRequest): { userId: string; formId: string } {
   if (!req.user) throw new HttpError(401, "UNAUTHENTICATED", "Authentication is required.");
   const formId = (req.params as Record<string, string | undefined>)["formId"];
@@ -71,6 +82,15 @@ drawRouter.post("/", requireAuth, drawLimiter, async (req: AuthenticatedRequest,
   }
 });
 
+drawRouter.patch("/settings", requireAuth, drawSettingsLimiter, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { userId, formId } = ids(req);
+    const input = drawSettingsSchema.parse(req.body);
+    res.json({ success: true, data: await setDrawMode(formId, userId, input.mode) });
+  } catch (error) {
+    next(error);
+  }
+});
 drawRouter.get("/:drawId", requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const { userId, formId } = ids(req);

@@ -3,9 +3,9 @@ import {
   assertDrawAllowed,
   createDrawSchema,
   drawCapabilities,
-  drawConfig,
+  drawModeOf,
+  drawSettingsSchema,
   drawFiltersQuerySchema,
-  LUCKY_DRAW_ONE_DRAW_PER_FORM,
   pickRandom,
   MAX_DRAW_WINNERS,
 } from "./draw.service.js";
@@ -84,17 +84,27 @@ describe("draw schemas", () => {
   });
 });
 
-describe("one draw per form flag", () => {
-  it("ships switched off", () => {
-    expect(LUCKY_DRAW_ONE_DRAW_PER_FORM).toBe(false);
-    expect(drawConfig.oneDrawPerForm).toBe(false);
-    expect(() => assertDrawAllowed(3)).not.toThrow();
+describe("per-form draw mode", () => {
+  it("defaults to multiple for a missing, empty or unknown setting", () => {
+    expect(drawModeOf({ settings: {} })).toBe("multiple");
+    expect(drawModeOf({})).toBe("multiple");
+    expect(drawModeOf(null)).toBe("multiple");
+    expect(drawModeOf({ settings: { luckyDraw: { mode: "weird" } } })).toBe("multiple");
+    expect(drawModeOf({ settings: { luckyDraw: { mode: "once" } } })).toBe("once");
   });
-
-  it("rejects a second draw with a friendly 409 when on", () => {
-    expect(() => assertDrawAllowed(0, true)).not.toThrow();
+  it("validates the settings body strictly", () => {
+    expect(drawSettingsSchema.safeParse({ mode: "once" }).success).toBe(true);
+    expect(drawSettingsSchema.safeParse({ mode: "multiple" }).success).toBe(true);
+    expect(drawSettingsSchema.safeParse({ mode: "twice" }).success).toBe(false);
+    expect(drawSettingsSchema.safeParse({ mode: "once", extra: 1 }).success).toBe(false);
+  });
+  it("multiple mode never blocks", () => {
+    expect(() => assertDrawAllowed(3, "multiple")).not.toThrow();
+  });
+  it("once mode rejects a second draw with a friendly 409", () => {
+    expect(() => assertDrawAllowed(0, "once")).not.toThrow();
     try {
-      assertDrawAllowed(1, true);
+      assertDrawAllowed(1, "once");
       expect.unreachable();
     } catch (err) {
       expect(err).toMatchObject({ status: 409, code: "DRAW_ALREADY_DONE" });

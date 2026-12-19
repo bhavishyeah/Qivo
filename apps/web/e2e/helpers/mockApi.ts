@@ -154,8 +154,10 @@ export class MockApi {
   responses = new Map<string, Json[]>()
   /** Saved lucky draws per form (newest first). Winners are the first N eligible responses (deterministic). */
   draws = new Map<string, Json[]>()
-  /** GET /draws oneDrawPerForm flag (the API ships it off). */
-  oneDrawPerForm = false
+  /** GET /draws mode (the API default is multiple). */
+  drawMode: 'multiple' | 'once' = 'multiple'
+  /** When true the draws API answers 403 (viewer). */
+  drawsForbidden = false
   reports: Json[] = []
   /** GET /api/me/entitlements payload; tests override per scenario. */
   entitlements: Json = freeEntitlements()
@@ -550,12 +552,18 @@ export class MockApi {
         }),
       })
       const [, , drawId, action] = m
-      if (!drawId && method === 'GET') return ok({ draws: drawList, oneDrawPerForm: this.oneDrawPerForm, ...caps })
+      if (this.drawsForbidden) return fail(403, 'FORBIDDEN', 'Only owners and editors can run a lucky draw.')
+      if (drawId === 'settings' && method === 'PATCH') {
+        this.drawMode = body?.mode === 'once' ? 'once' : 'multiple'
+        return ok({ mode: this.drawMode })
+      }
+      if (!drawId && method === 'GET') return ok({ draws: drawList, mode: this.drawMode, ...caps })
       if (drawId === 'eligible' && method === 'GET') {
         const filters = Object.fromEntries([...url.searchParams.keys()].map((k) => [k, true]))
         return ok({ eligibleCount: eligibleFor(filters).length, ...caps })
       }
       if (!drawId && method === 'POST') {
+        if (this.drawMode === 'once' && drawList.length > 0) return fail(409, 'DRAW_ALREADY_DONE', 'This form already has a lucky draw.')
         const filters = (body?.filters as Json) ?? {}
         const pool = eligibleFor(filters)
         const n = Number(body?.winnerCount ?? 1)

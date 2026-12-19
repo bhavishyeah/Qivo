@@ -358,6 +358,11 @@ type FormSchema = {
       enabled: boolean;
       limit: number;
     };
+    // Lucky draw mode. Absent = "multiple" (draw as often as you like). "once"
+    // locks further draws once a draw exists. Set only via PATCH /draws/settings.
+    luckyDraw?: {
+      mode: "multiple" | "once";
+    };
     // Manual UPI (owner-collected payments). Absent = off. See manualPayment.ts.
     manualUpi?: {
       enabled: boolean;
@@ -495,6 +500,12 @@ function getFormSchema(value: unknown): FormSchema {
               },
             }
           : {};
+      })(),
+      // Carry the lucky draw mode only when it is a known value; anything else
+      // reads as the default ("multiple").
+      ...(() => {
+        const mode = (candidate?.settings?.luckyDraw as { mode?: unknown } | null | undefined)?.mode;
+        return mode === "once" || mode === "multiple" ? { luckyDraw: { mode } } : {};
       })(),
       // Carry manualUpi through only when well-formed; each optional field is
       // spread only when it passes its validator, so a corrupt block degrades
@@ -2031,8 +2042,10 @@ export async function getPublicForm(
     payment,
     capacity,
     manualUpi,
+    luckyDraw,
     ...publicSettings
   } = schema.settings;
+  void luckyDraw;
   void responseNotification;
   void sendConfirmationEmail;
   void payment;
@@ -4805,11 +4818,14 @@ export async function createFormFromCustomTemplate(input: {
     scheduledPublishAt,
     scheduledCloseAt,
     manualUpi,
+    luckyDraw,
     ...carriedSettings
   } = rebuilt.settings;
   void scheduledPublishAt;
   void scheduledCloseAt;
   void manualUpi;
+  // A fresh form from a template starts in the default draw mode ("multiple").
+  void luckyDraw;
 
   const templateAllowance = await getGatedAllowance(prisma, input.workspaceId, { id: input.ownerId });
   const rebuiltSchema: FormSchema = {

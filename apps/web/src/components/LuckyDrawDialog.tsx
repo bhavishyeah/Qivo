@@ -5,12 +5,15 @@ import { api, ApiRequestError } from "../lib/api";
 import {
   dayToIso,
   filtersQuery,
-  LUCKY_DRAW_INTRO,
-  LUCKY_DRAW_ONE_DRAW_NOTE,
+  DRAW_MODE_HELP,
+  DRAW_MODE_LABEL,
+  DRAW_READ_ONLY_NOTE,
+  luckyDrawIntro,
   winnersCsv,
   winnersText,
   type DrawDetails,
   type DrawFilters,
+  type DrawMode,
   type DrawSummary,
   type DrawWinner,
 } from "../lib/luckyDraw";
@@ -64,7 +67,10 @@ export default function LuckyDrawDialog({
   const [toDay, setToDay] = useState("");
   const [eligible, setEligible] = useState<number | null>(null);
   const [caps, setCaps] = useState({ collectsEmail: false, collectsPayment: false });
-  const [oneDrawPerForm, setOneDrawPerForm] = useState(false);
+  const [mode, setMode] = useState<DrawMode>("multiple");
+  const [readOnly, setReadOnly] = useState(false);
+  const [savingMode, setSavingMode] = useState(false);
+  const oneDrawPerForm = mode === "once";
   const [past, setPast] = useState<DrawSummary[]>([]);
   const [details, setDetails] = useState<DrawDetails | null>(null);
   const [error, setError] = useState("");
@@ -86,12 +92,31 @@ export default function LuckyDrawDialog({
 
   async function loadPast() {
     try {
-      const data = await api.get<{ draws: DrawSummary[]; collectsEmail: boolean; collectsPayment: boolean; oneDrawPerForm?: boolean }>(`/api/forms/${formId}/draws`);
+      const data = await api.get<{ draws: DrawSummary[]; collectsEmail: boolean; collectsPayment: boolean; mode?: DrawMode }>(`/api/forms/${formId}/draws`);
       setPast(data.draws);
-      setOneDrawPerForm(data.oneDrawPerForm === true);
+      setMode(data.mode === "once" ? "once" : "multiple");
+      setReadOnly(false);
       setCaps({ collectsEmail: data.collectsEmail, collectsPayment: data.collectsPayment });
     } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "FORBIDDEN") {
+        setReadOnly(true);
+        return;
+      }
       setError(err instanceof ApiRequestError ? err.message : "Could not load past draws.");
+    }
+  }
+  async function changeMode(next: DrawMode) {
+    if (savingMode || next === mode) return;
+    setError("");
+    setSavingMode(true);
+    try {
+      await api.patch(`/api/forms/${formId}/draws/settings`, { mode: next });
+      setMode(next);
+      setAnnounce(next === "once" ? "Only one draw is allowed for this form" : "More than one draw is allowed for this form");
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : "Could not change the draw setting.");
+    } finally {
+      setSavingMode(false);
     }
   }
 
@@ -107,7 +132,7 @@ export default function LuckyDrawDialog({
       void openDraw(past[0]!.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [oneDrawPerForm, past]);
+  }, [mode, past]);
 
   // Live eligible count, computed on the server for the current filters.
   useEffect(() => {
@@ -234,13 +259,34 @@ export default function LuckyDrawDialog({
     <Modal title="Lucky draw" onClose={onClose} wide sheet>
       <div className="lucky-draw">
         <p className="lucky-intro">
-          {LUCKY_DRAW_INTRO}
-          {oneDrawPerForm ? LUCKY_DRAW_ONE_DRAW_NOTE : ""}
+          {luckyDrawIntro(mode)}
         </p>
+        {readOnly ? (
+          <p className="lucky-note" data-testid="lucky-readonly">{DRAW_READ_ONLY_NOTE}</p>
+        ) : view !== "drawing" ? (
+          <div className="lucky-mode">
+            <div className="lucky-mode-text">
+              <span id="lucky-mode-label" className="lucky-mode-label">{DRAW_MODE_LABEL}</span>
+              <small id="lucky-mode-help" className="lucky-mode-help">{DRAW_MODE_HELP}</small>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              className="lucky-switch"
+              aria-checked={oneDrawPerForm}
+              aria-labelledby="lucky-mode-label"
+              aria-describedby="lucky-mode-help"
+              disabled={savingMode || busy}
+              onClick={() => void changeMode(oneDrawPerForm ? "multiple" : "once")}
+            >
+              <span className="lucky-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
         <p className="sr-only" role="status" aria-live="polite">{announce}</p>
         {error ? <p className="submit-error" role="alert">{error}</p> : null}
 
-        {view === "setup" ? (
+        {view === "setup" && !readOnly ? (
           <div className="lucky-setup">
             <div className="lucky-field">
               <label htmlFor="lucky-count">Number of winners</label>
@@ -355,15 +401,17 @@ export default function LuckyDrawDialog({
                         ) : null}
                       </span>
                     )}
-                    <button
-                      type="button"
-                      className="lucky-btn is-small"
-                      disabled={replacing !== null}
-                      aria-label={`Redraw a replacement for winner ${w.position}`}
-                      onClick={() => void replace(w.responseId)}
-                    >
-                      {replacing === w.responseId ? "…" : "Redraw"}
-                    </button>
+                    {oneDrawPerForm ? null : (
+                      <button
+                        type="button"
+                        className="lucky-btn is-small"
+                        disabled={replacing !== null}
+                        aria-label={`Redraw a replacement for winner ${w.position}`}
+                        onClick={() => void replace(w.responseId)}
+                      >
+                        {replacing === w.responseId ? "…" : "Redraw"}
+                      </button>
+                    )}
                   </li>
                 );
               })}

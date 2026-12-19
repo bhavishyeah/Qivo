@@ -10,15 +10,19 @@ import { getEditableForm } from "./form.service.js";
 
 export const MAX_DRAW_WINNERS = 1000;
 
-/** Set true to allow only one lucky draw per form. A second draw is then rejected with a 409. */
-export const LUCKY_DRAW_ONE_DRAW_PER_FORM = false;
+export const drawModeSchema = z.enum(["multiple", "once"]);
+export type DrawMode = z.infer<typeof drawModeSchema>;
+export const drawSettingsSchema = z.strictObject({ mode: drawModeSchema });
 
-/** Read through `drawConfig` so tests can flip the flag without touching the constant. */
-export const drawConfig = { oneDrawPerForm: LUCKY_DRAW_ONE_DRAW_PER_FORM };
+/** The form's draw mode. Absent or unknown reads as "multiple" (draw as often as you like). */
+export function drawModeOf(schema: unknown): DrawMode {
+  const mode = (schema as { settings?: { luckyDraw?: { mode?: unknown } } } | null)?.settings?.luckyDraw?.mode;
+  return mode === "once" ? "once" : "multiple";
+}
 
-/** Throws a friendly 409 when the one-draw-per-form rule is on and the form already has a draw. */
-export function assertDrawAllowed(existingDraws: number, oneDrawPerForm: boolean = drawConfig.oneDrawPerForm): void {
-  if (oneDrawPerForm && existingDraws > 0) {
+/** Throws a friendly 409 when the form is in "once" mode and already has a draw. */
+export function assertDrawAllowed(existingDraws: number, mode: DrawMode): void {
+  if (mode === "once" && existingDraws > 0) {
     throw new HttpError(
       409,
       "DRAW_ALREADY_DONE",
@@ -216,7 +220,8 @@ export async function createDraw(
   const draw = await prisma.$transaction(
     async (tx) => {
       await lockDraws(tx, formId);
-      if (drawConfig.oneDrawPerForm) assertDrawAllowed(await tx.formDraw.count({ where: { formId } }));
+      const fresh = await tx.form.findUnique({ where: { id: formId }, select: { schema: true } });
+      assertDrawAllowed(await tx.formDraw.count({ where: { formId } }), drawModeOf(fresh?.schema));
       const rows = await eligibleRows(tx, form, input.filters);
       if (rows.length === 0) {
         throw new HttpError(400, "DRAW_NO_ELIGIBLE", "No responses match these filters, so there is no one to draw.", {
@@ -265,7 +270,30 @@ export async function listDraws(formId: string, userId: string) {
     take: 100,
     include: { createdBy: { select: { name: true } } },
   });
-  return { draws: draws.map(drawSummary), oneDrawPerForm: drawConfig.oneDrawPerForm, ...drawCapabilities(form.schema) };
+  return { draws: draws.map(drawSummary), mode: drawModeOf(form.schema), ...drawCapabilities(form.schema) };
+}
+/** Sets the form's draw mode. Same access as running a draw (owner, admin, editor). */
+export async function setDrawMode(formId: string, userId: string, mode: DrawMode) {
+  const form = await getDrawableForm(formId, userId);
+  await prisma.$transaction(
+    async (tx) => {
+      await lockDraws(tx, formId);
+      const row = await tx.form.findUnique({ where: { id: formId }, select: { schema: true } });
+      const schema = (row?.schema ?? {}) as { settings?: Record<string, unknown> };
+      const next = { ...schema, settings: { ...(schema.settings ?? {}), luckyDraw: { mode } } };
+      await tx.form.update({ where: { id: formId }, data: { schema: next as Prisma.InputJsonValue } });
+    },
+    { timeout: 20_000, maxWait: 10_000 },
+  );
+  void logAction({
+    workspaceId: form.workspaceId,
+    userId,
+    action: "FORM_DRAW_MODE_CHANGED",
+    entityType: "form",
+    entityId: formId,
+    metadata: { from: drawModeOf(form.schema), to: mode },
+  }).catch(() => undefined);
+  return { mode };
 }
 
 async function getDrawDetails(form: { id: string; schema: unknown }, drawId: string) {
@@ -344,6 +372,8 @@ export async function replaceWinner(formId: string, drawId: string, userId: stri
       await lockDraws(tx, formId);
       const draw = await tx.formDraw.findFirst({ where: { id: drawId, formId } });
       if (!draw) throw new HttpError(404, "DRAW_NOT_FOUND", "Draw not found.");
+      const fresh = await tx.form.findUnique({ where: { id: formId }, select: { schema: true } });
+      assertDrawAllowed(1, drawModeOf(fresh?.schema));
       const winners = Array.isArray(draw.winnerResponseIds) ? (draw.winnerResponseIds as string[]) : [];
       const at = winners.indexOf(responseId);
       if (at < 0) throw new HttpError(400, "NOT_A_WINNER", "That response is not a winner of this draw.");
