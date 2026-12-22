@@ -18,6 +18,7 @@ import app from "./app.js";
 import { publishDueForms, closeDueForms, sendResponseDigests, deleteExpiredDrafts } from "./modules/forms/form.service.js";
 import { deliverDueWebhooks } from "./services/webhookDelivery.js";
 import { throttledBillingNoticeSweep } from "./modules/entitlements/billingNotice.service.js";
+import { throttledWeeklyAdminDigest } from "./modules/admin/adminDigest.service.js";
 
 const port = Number(process.env.PORT ?? 3000);
 
@@ -50,6 +51,12 @@ async function runPublishSweep() {
       if (notices > 0) console.log(`[scheduler] sent ${notices} billing notice(s)`);
     } catch (noticeErr) {
       console.error("[scheduler] billing notice sweep failed:", noticeErr);
+    }
+    try {
+      const digests = await throttledWeeklyAdminDigest();
+      if (digests > 0) console.log(`[scheduler] sent ${digests} admin billing digest(s)`);
+    } catch (digestErr) {
+      console.error("[scheduler] admin digest failed:", digestErr);
     }
   } catch (err) {
     console.error("[scheduler] publish/close sweep failed:", err);

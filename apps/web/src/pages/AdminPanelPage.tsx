@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Select from "../components/Select";
 import AdminReports from "../components/AdminReports";
+import AdminBilling from "../components/AdminBilling";
 import Modal from "../components/Modal";
 import { api, ApiRequestError } from "../lib/api";
 import { useEntitlements } from "../lib/entitlements";
@@ -88,7 +89,7 @@ type AdminUserRow = {
   lastSession: string | null;
 };
 
-type AdminTab = "overview" | "organisations" | "users" | "reports" | "workspace";
+type AdminTab = "overview" | "organisations" | "users" | "billing" | "reports" | "workspace";
 
 const ORG_TABS: { id: AdminOrgRow["status"]; label: string }[] = [
   { id: "PENDING", label: "Pending" },
@@ -159,7 +160,7 @@ export default function AdminPanelPage() {
       </header>
 
       <nav className="admin-tabs" aria-label="Admin sections">
-        {(["overview", "organisations", "users", "reports", "workspace"] as AdminTab[]).map((id) => (
+        {(["overview", "organisations", "users", "billing", "reports", "workspace"] as AdminTab[]).map((id) => (
           <button
             key={id}
             type="button"
@@ -175,6 +176,7 @@ export default function AdminPanelPage() {
       {tab === "overview" ? <PlatformOverview /> : null}
       {tab === "organisations" ? <AdminOrganisations /> : null}
       {tab === "users" ? <AdminUsers /> : null}
+      {tab === "billing" ? <AdminBilling /> : null}
       {tab === "reports" ? (
         <div className="page-col">
           <AdminReports />

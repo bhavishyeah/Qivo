@@ -1,0 +1,120 @@
+/* Admin Billing tab. Tables collapse into cards on phones. */
+.admin-billing-grid {
+  margin-bottom: 1.5rem;
+}
+.admin-billing-mrr {
+  grid-column: span 2;
+}
+.admin-billing-note {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.admin-billing-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+.admin-billing-heading {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+  color: var(--color-text);
+}
+.admin-billing-sub {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+}
+.admin-billing section + section {
+  margin-top: 2rem;
+}
+.admin-billing-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+.admin-billing-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.admin-billing-email {
+  overflow-wrap: anywhere;
+}
+.admin-billing-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.admin-billing-confirm {
+  display: grid;
+  gap: 1rem;
+  color: var(--color-text);
+}
+.admin-billing-confirm p {
+  margin: 0;
+}
+.admin-billing-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+@media (max-width: 600px) {
+  .admin-billing-mrr {
+    grid-column: 1 / -1;
+  }
+  .admin-billing-scroll {
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+  .admin-billing-table,
+  .admin-billing-table tbody,
+  .admin-billing-table tr,
+  .admin-billing-table td {
+    display: block;
+    width: 100%;
+  }
+  .admin-billing-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .admin-billing-table tr {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-surface);
+  }
+  .admin-billing-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.4rem 0;
+    border-bottom: 0;
+    text-align: right;
+  }
+  .admin-billing-table td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--color-text-muted);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    text-align: left;
+  }
+  .admin-billing-table tr:hover td {
+    background: transparent;
+  }
+  .admin-billing-actions {
+    justify-content: flex-end;
+  }
+}

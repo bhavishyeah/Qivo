@@ -491,3 +491,56 @@ export async function sendBillingNoticeEmail(
     text: `${body.replace(/<[^>]+>/g, "")}\n\nView status: ${link}`,
   });
 }
+
+/**
+ * True only when a real provider is configured and the sender is not the shared
+ * Resend test address (onboarding@resend.dev can only reach the account owner).
+ * Used to make optional emails a silent no-op until the domain is verified.
+ */
+export function isEmailDomainVerified(): boolean {
+  if (!getResendKey()) return false;
+  const from = getEmailFrom().toLowerCase();
+  return !from.includes("resend.dev");
+}
+
+/**
+ * Weekly platform admin billing digest. Best-effort: a no-op until the email
+ * domain is verified, and it never throws.
+ */
+export async function sendAdminBillingDigestEmail(
+  to: string,
+  c: {
+    summary: {
+      states: Record<"TRIAL" | "ACTIVE" | "GRACE" | "LAPSED" | "WAIVED", number>;
+      estimatedMrrInr: number;
+      newPassPurchases30d: number;
+      passHolders: number;
+    };
+    renewals: number;
+    lapsed: number;
+  },
+): Promise<void> {
+  try {
+    if (!isEmailDomainVerified()) return;
+    const s = c.summary.states;
+    const link = `${getWebUrl()}/admin?tab=billing`;
+    const lines = [
+      `Renewals due in the next 14 days: ${c.renewals}`,
+      `In grace or lapsed: ${s.GRACE + s.LAPSED} (${s.GRACE} grace, ${s.LAPSED} lapsed)`,
+      `Active institutions: ${s.ACTIVE} (estimated Rs ${c.summary.estimatedMrrInr} per month)`,
+      `New Pass purchases in the last 30 days: ${c.summary.newPassPurchases30d}`,
+    ];
+    await sendEmail({
+      to,
+      subject: "Qivo weekly billing digest",
+      html: layout(
+        "Weekly billing digest",
+        `<ul style="color:#475569;font-size:15px;line-height:1.7;padding-left:20px;">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>
+       ${button(link, "Open the Billing tab")}`,
+      ),
+      text: `Weekly billing digest\n\n${lines.join("\n")}\n\nOpen the Billing tab: ${link}`,
+    });
+  } catch (error) {
+    console.error("[email] Admin digest failed:", error);
+  }
+}

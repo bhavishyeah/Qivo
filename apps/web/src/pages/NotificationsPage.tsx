@@ -27,6 +27,7 @@ const TYPE_ICONS: Record<string, PageIconName> = {
   ORGANISATION_STATUS: "check",
   BILLING_NOTICE: "calendar",
   PUBLISH_BLOCKED: "lock",
+  ADMIN_DIGEST: "chart",
 };
 
 function groupByDate(notifications: NotificationRecord[]) {

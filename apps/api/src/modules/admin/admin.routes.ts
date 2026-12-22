@@ -25,6 +25,7 @@ import {
   grantPass,
   revokePass,
 } from "../organisations/organisation.admin.service.js";
+import { getBillingOverview } from "./adminBilling.service.js";
 
 /**
  * Platform admin API. Middleware order is fixed: requireAuth (rejects
@@ -56,6 +57,13 @@ adminRouter.get("/overview", async (_req, res, next) => {
   }
 });
 
+adminRouter.get("/billing", async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await getBillingOverview() });
+  } catch (error) {
+    next(error);
+  }
+});
 adminRouter.get("/organisations", async (req, res, next) => {
   try {
     const query = listOrganisationsQuerySchema.parse(req.query);

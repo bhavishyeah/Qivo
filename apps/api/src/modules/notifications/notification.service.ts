@@ -16,12 +16,13 @@ type NotificationType =
   | "ORGANISATION_APPLICATION"
   | "ORGANISATION_STATUS"
   | "BILLING_NOTICE"
-  | "PUBLISH_BLOCKED";
+  | "PUBLISH_BLOCKED"
+  | "ADMIN_DIGEST";
 
 /** Types emitted through notifyFormEvent (the form-centred helper). */
 type FormEventNotificationType = Exclude<
   NotificationType,
-  "ORGANISATION_APPLICATION" | "ORGANISATION_STATUS" | "BILLING_NOTICE" | "PUBLISH_BLOCKED"
+  "ORGANISATION_APPLICATION" | "ORGANISATION_STATUS" | "BILLING_NOTICE" | "PUBLISH_BLOCKED" | "ADMIN_DIGEST"
 >;
 
 export async function createNotification(input: {

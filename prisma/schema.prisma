@@ -383,6 +383,7 @@ enum NotificationType {
   ORGANISATION_STATUS
   BILLING_NOTICE
   PUBLISH_BLOCKED
+  ADMIN_DIGEST
 }
 
 model Notification {
