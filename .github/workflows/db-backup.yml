@@ -1,0 +1,106 @@
+name: db-backup
+
+# Nightly encrypted pg_dump of the production database, kept as a workflow artifact.
+# 20:30 UTC is 02:00 IST. No pull_request trigger: forks and PRs can never run this.
+on:
+  schedule:
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PG_MAJOR: "16"
+      MIN_DUMP_BYTES: "10240"
+    steps:
+      - name: Mask secrets
+        env:
+          DATABASE_BACKUP_URL: ${{ secrets.DATABASE_BACKUP_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DATABASE_BACKUP_URL" ] || [ -z "$BACKUP_AGE_PUBLIC_KEY" ]; then
+            echo "::error::Secrets DATABASE_BACKUP_URL and BACKUP_AGE_PUBLIC_KEY must both be set."
+            exit 1
+          fi
+          echo "::add-mask::$DATABASE_BACKUP_URL"
+          echo "::add-mask::$BACKUP_AGE_PUBLIC_KEY"
+          # Also mask the password and host parts on their own, so partial echoes are hidden.
+          rest="${DATABASE_BACKUP_URL#*://}"
+          creds="${rest%%@*}"
+          hostpart="${rest#*@}"
+          hostpart="${hostpart%%/*}"
+          password="${creds#*:}"
+          [ -n "$password" ] && echo "::add-mask::$password"
+          [ -n "$hostpart" ] && echo "::add-mask::$hostpart"
+          echo "::add-mask::${hostpart%%:*}"
+
+      - name: Install PostgreSQL client and age
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq "postgresql-client-${PG_MAJOR}" age
+          "/usr/lib/postgresql/${PG_MAJOR}/bin/pg_dump" --version
+          age --version
+
+      - name: Dump, check size and encrypt
+        env:
+          DATABASE_BACKUP_URL: ${{ secrets.DATABASE_BACKUP_URL }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          stamp="$(date -u +%Y-%m-%d)"
+          echo "BACKUP_DATE=$stamp" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/backup"
+          dump="$RUNNER_TEMP/backup/qivo-db-$stamp.dump"
+          out="$RUNNER_TEMP/backup/qivo-db-$stamp.dump.age"
+          errlog="$RUNNER_TEMP/backup/pg_dump.err"
+
+          # Custom format is already compressed (level 9). Nothing is written with owners or grants.
+          if ! "/usr/lib/postgresql/${PG_MAJOR}/bin/pg_dump" \
+              --format=custom --compress=9 --no-owner --no-privileges \
+              --file="$dump" "$DATABASE_BACKUP_URL" 2> "$errlog"; then
+            echo "::error::pg_dump failed. Output with connection strings removed:"
+            sed -E 's#postgres(ql)?://[^[:space:]]+#[redacted-url]#g' "$errlog" | head -n 20
+            rm -f "$dump"
+            exit 1
+          fi
+
+          size="$(stat -c %s "$dump")"
+          echo "Dump size: $size bytes"
+          if [ "$size" -lt "$MIN_DUMP_BYTES" ]; then
+            echo "::error::Dump is $size bytes, below the $MIN_DUMP_BYTES byte minimum. Refusing to upload."
+            rm -f "$dump"
+            exit 1
+          fi
+
+          age -r "$BACKUP_AGE_PUBLIC_KEY" -o "$out" "$dump"
+          rm -f "$dump" "$errlog"
+          encrypted="$(stat -c %s "$out")"
+          echo "Encrypted size: $encrypted bytes"
+          if [ "$encrypted" -lt "$MIN_DUMP_BYTES" ]; then
+            echo "::error::Encrypted file is smaller than the minimum. Refusing to upload."
+            exit 1
+          fi
+          echo "BACKUP_FILE=$out" >> "$GITHUB_ENV"
+
+      - name: Upload encrypted dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: qivo-db-${{ env.BACKUP_DATE }}.dump.age
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0

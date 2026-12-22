@@ -32,3 +32,8 @@ pwa-search-results.txt
 # Playwright
 test-results/
 playwright-report/
+
+# Database backups (contain personal data, never commit)
+*.dump
+*.dump.age
+*.sql.gz
