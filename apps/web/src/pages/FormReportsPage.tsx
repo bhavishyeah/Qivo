@@ -28,6 +28,7 @@ import {
   type FilterState,
   type ToolbarQuestion,
 } from "../components/ReportsToolbar";
+import { filterToParams } from "../lib/reportFilters";
 
 // ─── Report shapes (strict superset of the API's getFormReport output) ──────
 
@@ -169,13 +170,7 @@ function buildReportQuery(range: RangeState, filter: FilterState): string {
   const { from, to } = rangeToParams(range);
   if (from) parts.set("from", from);
   if (to) parts.set("to", to);
-  if (filter) {
-    parts.set("filterQuestionId", filter.questionId);
-    parts.set("filterOperator", filter.operator);
-    if (filter.operator !== "not_empty" && filter.value) {
-      parts.set("filterValue", filter.value);
-    }
-  }
+  for (const [key, value] of Object.entries(filterToParams(filter))) parts.set(key, value);
   const qs = parts.toString();
   return qs ? `?${qs}` : "";
 }
@@ -314,11 +309,17 @@ export default function FormReportsPage() {
       id: q.questionId,
       label: q.label,
     })) as unknown as Parameters<typeof plainLabel>[1];
-    return report.questions.map((q) => ({
-      id: q.questionId,
-      label: plainLabel(q.label, resolution),
-    }));
-  }, [report]);
+    return report.questions.map((q) => {
+      const options = formQuestions.find((f) => f.id === q.questionId)?.options;
+      const isChoice =
+        q.type === "SINGLE_CHOICE" || q.type === "MULTIPLE_CHOICE" || q.type === "DROPDOWN" || q.type === "YES_NO";
+      return {
+        id: q.questionId,
+        label: plainLabel(q.label, resolution),
+        ...(isChoice && options && options.length > 0 ? { options } : {}),
+      };
+    });
+  }, [report, formQuestions]);
 
   function handleClearFilters() {
     setRange(DEFAULT_RANGE);
@@ -400,6 +401,7 @@ export default function FormReportsPage() {
           formId={formId}
           formTitle={formTitle || "form"}
           questions={formQuestions}
+          reportFilter={filter}
           onClose={() => setShowDraw(false)}
         />
       ) : null}

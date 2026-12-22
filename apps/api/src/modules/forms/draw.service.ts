@@ -5,6 +5,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { HttpError } from "../../utils/httpError.js";
 import { logAction } from "../audit/audit.service.js";
 import { getEditableForm } from "./form.service.js";
+import { assertRulesMatchQuestions, parseRuleFilterParams, rulesToSql, ruleFilterSchema } from "./answerRules.js";
 
 /** Lucky draw: fair, auditable random winners among a form's responses. */
 
@@ -37,6 +38,8 @@ export const drawFiltersSchema = z.strictObject({
   oneEntryPerEmail: z.boolean().optional(),
   from: z.iso.datetime().optional(),
   to: z.iso.datetime().optional(),
+  /** Reports-style answer rules (max 5, all/any); same shape as the report filter. */
+  rules: ruleFilterSchema.optional(),
 });
 export type DrawFilters = z.infer<typeof drawFiltersSchema>;
 
@@ -60,6 +63,8 @@ export const drawFiltersQuerySchema = z
     oneEntryPerEmail: flag,
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
+    rules: z.string().max(20_000).optional(),
+    match: z.enum(["all", "any"]).optional(),
   })
   .transform((q): DrawFilters => {
     const out: DrawFilters = {};
@@ -68,6 +73,8 @@ export const drawFiltersQuerySchema = z
     if (q.oneEntryPerEmail) out.oneEntryPerEmail = true;
     if (q.from) out.from = q.from;
     if (q.to) out.to = q.to;
+    const rules = parseRuleFilterParams(q.rules, q.match);
+    if (rules) out.rules = rules;
     return out;
   });
 
@@ -148,6 +155,10 @@ async function eligibleRows(
   const where: Prisma.Sql[] = [Prisma.sql`r."formId" = ${form.id}`];
   if (filters.from) where.push(Prisma.sql`r."submittedAt" >= ${new Date(filters.from)}`);
   if (filters.to) where.push(Prisma.sql`r."submittedAt" <= ${new Date(filters.to)}`);
+  if (filters.rules) {
+    assertRulesMatchQuestions(filters.rules, questionsOf(form.schema));
+    where.push(rulesToSql(filters.rules, "r"));
+  }
   if (filters.verifiedPaymentOnly) {
     where.push(Prisma.sql`(
       EXISTS (SELECT 1 FROM "Payment" p WHERE p."responseId" = r."id" AND p."status"::text IN ('verified', 'paid'))

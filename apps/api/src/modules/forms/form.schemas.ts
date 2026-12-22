@@ -430,6 +430,11 @@ export const responseListQuerySchema = z.object({
   manualStatus: z.enum(["pending", "verified", "rejected"]).optional(),
   // Only responses that won a saved lucky draw.
   winnersOnly: z.enum(["1", "true"]).optional(),
+  // Same multi-rule filter and date range the Reports page uses.
+  rules: z.string().max(20_000).optional(),
+  match: z.enum(["all", "any"]).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
 });
 
 // Public "track" endpoint (POST /public/:slug/track) accepts ONLY a start
@@ -494,6 +499,9 @@ export const reportQuerySchema = z
       .enum(["equals", "not_equals", "contains", "not_empty"])
       .optional(),
     filterValue: z.string().max(10_000).optional(),
+    // Multi-rule filter: `rules` is a JSON array (max 5), `match` is all (AND) or any (OR).
+    rules: z.string().max(20_000).optional(),
+    match: z.enum(["all", "any"]).optional(),
   })
   .refine(
     (q) => !(q.from && q.to) || new Date(q.from) <= new Date(q.to),

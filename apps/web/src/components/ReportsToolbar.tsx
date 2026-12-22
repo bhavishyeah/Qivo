@@ -4,9 +4,10 @@
 //    muted scope label ("All time - 3 responses") on the right (desktop). On phones the
 //    scope label moves into the Filters button name,
 //  - the Filters button opens a floating overlay (popover on desktop, bottom sheet on
-//    phones) with the condition builder (question, operator, value, Apply, Clear); it
-//    never pushes the page down,
-//  - removable chips appear on one scrolling line only while a range or filter is active.
+//    phones) with the rule builder (up to 5 rules, Any/All, Apply, Clear); it never
+//    pushes the page down,
+//  - removable chips (one per rule) appear on one scrolling line only while a range or
+//    filter is active.
 //
 // The toolbar is controlled: it owns no fetch logic and no debounce. It emits
 // onRangeChange / onFilterChange and the page owns the ~300ms debounce. It is not
@@ -14,9 +15,25 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import Select from "./Select";
-import { CloseIcon, DiceIcon, FilterIcon } from "./FormPageHeader";
+import { CloseIcon, DiceIcon, FilterIcon, TrashIcon } from "./FormPageHeader";
 import { stripRichText } from "../lib/richText";
+import {
+  MAX_FILTER_RULES,
+  OPERATOR_LABELS,
+  describeRule,
+  isListOperator,
+  isRuleComplete,
+  newRule,
+  operatorsFor,
+  type FilterOperator,
+  type FilterRule,
+  type FilterState,
+  type MatchMode,
+  type ToolbarQuestion,
+} from "../lib/reportFilters";
 import "../styles/reports-filter.css";
+
+export type { FilterOperator, FilterRule, FilterState, MatchMode, ToolbarQuestion };
 
 export type RangePreset = "7d" | "30d" | "all" | "custom";
 
@@ -26,24 +43,6 @@ export type RangeState = {
   from: string;
   to: string;
 };
-
-export type FilterOperator = "equals" | "not_equals" | "contains" | "not_empty";
-
-export type FilterState = {
-  questionId: string;
-  operator: FilterOperator;
-  value: string;
-} | null;
-
-export type ToolbarQuestion = { id: string; label: string };
-
-const OPERATOR_LABELS: Record<FilterOperator, string> = {
-  equals: "equals",
-  not_equals: "does not equal",
-  contains: "contains",
-  not_empty: "is not empty",
-};
-
 const PRESETS: Array<{ key: RangePreset; label: string; name: string }> = [
   { key: "all", label: "All time", name: "All time" },
   { key: "7d", label: "7d", name: "Last 7 days" },
@@ -102,12 +101,11 @@ export function ReportsToolbar({
     if (returnFocus) buttonRef.current?.focus();
   }
 
-  const activeQuestionLabel = filter && questions.find((q) => q.id === filter.questionId)?.label;
-  const filterCount = filter ? 1 : 0;
+  const filterCount = filter?.rules.length ?? 0;
   const scopeText =
     presetLabel(range) +
     (scopeCount !== null
-      ? ` \u00b7 ${filter ? "filtered to " : ""}${scopeCount.toLocaleString()} response${scopeCount === 1 ? "" : "s"}`
+      ? ` \u00b7 ${filterCount > 0 ? "filtered to " : ""}${scopeCount.toLocaleString()} response${scopeCount === 1 ? "" : "s"}`
       : "");
   const filtersName = `Filters${filterCount > 0 ? ` (${filterCount} active)` : ""}. ${scopeText}`;
   return (
@@ -213,7 +211,7 @@ export function ReportsToolbar({
           The start date must be on or before the end date.
         </p>
       ) : null}
-      {range.preset !== "all" || filter ? (
+      {range.preset !== "all" || filterCount > 0 ? (
         <div className="rf-chips">
           {range.preset !== "all" ? (
             <span className="rf-chip">
@@ -228,22 +226,30 @@ export function ReportsToolbar({
               </button>
             </span>
           ) : null}
-          {filter ? (
-            <span className="rf-chip">
-              <span className="rf-chip-text">
-                {activeQuestionLabel ?? "Question"} {OPERATOR_LABELS[filter.operator]}
-                {filter.operator !== "not_empty" ? ` \u201c${filter.value}\u201d` : ""}
-              </span>
-              <button
-                type="button"
-                className="rf-chip-clear"
-                aria-label="Remove filter"
-                onClick={() => onFilterChange(null)}
-              >
-                <CloseIcon width={12} height={12} />
-              </button>
+          {filter && filter.rules.length > 1 ? (
+            <span className="rf-chip rf-chip-mode">
+              <span className="rf-chip-text">{filter.match === "any" ? "Match any" : "Match all"}</span>
             </span>
           ) : null}
+          {filter?.rules.map((rule) => {
+            const text = describeRule(rule, questions.find((q) => q.id === rule.questionId));
+            return (
+              <span className="rf-chip" key={rule.key}>
+                <span className="rf-chip-text">{text}</span>
+                <button
+                  type="button"
+                  className="rf-chip-clear"
+                  aria-label={`Remove filter: ${text}`}
+                  onClick={() => {
+                    const rest = filter.rules.filter((r) => r.key !== rule.key);
+                    onFilterChange(rest.length > 0 ? { match: filter.match, rules: rest } : null);
+                  }}
+                >
+                  <CloseIcon width={12} height={12} />
+                </button>
+              </span>
+            );
+          })}
         </div>
       ) : null}
     </div>
@@ -267,9 +273,10 @@ function FilterPanel({
   onClear: () => void;
   onClose: (returnFocus: boolean) => void;
 }) {
-  const [questionId, setQuestionId] = useState(filter?.questionId ?? questions[0]?.id ?? "");
-  const [operator, setOperator] = useState<FilterOperator>(filter?.operator ?? "equals");
-  const [value, setValue] = useState(filter?.value ?? "");
+  const [match, setMatch] = useState<MatchMode>(filter?.match ?? "all");
+  const [rules, setRules] = useState<FilterRule[]>(() =>
+    filter && filter.rules.length > 0 ? filter.rules.map((r) => ({ ...r })) : [newRule(questions[0])],
+  );
   const [problem, setProblem] = useState("");
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = `${id}-title`;
@@ -301,7 +308,8 @@ function FilterPanel({
           }
         }
         return;
-      }      if (event.key !== "Escape" || inList(event.target)) return;
+      }
+      if (event.key !== "Escape" || inList(event.target)) return;
       event.stopPropagation();
       onCloseRef.current(true);
     }
@@ -319,14 +327,25 @@ function FilterPanel({
     };
   }, [anchor]);
 
+  function patchRule(key: string, patch: Partial<FilterRule>) {
+    setRules((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    setProblem("");
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!questionId) return;
-    if (operator !== "not_empty" && value.trim() === "") {
-      setProblem("Enter a value to filter by.");
+    if (rules.some((r) => !isRuleComplete(r))) {
+      setProblem("Fill in every rule before applying, or remove the ones you do not need.");
       return;
     }
-    onApply({ questionId, operator, value: operator === "not_empty" ? "" : value });
+    onApply({
+      match,
+      rules: rules.map((r) => ({
+        ...r,
+        value: isListOperator(r.operator) || r.operator === "not_empty" ? "" : r.value,
+        values: isListOperator(r.operator) ? r.values : [],
+      })),
+    });
   }
 
   return (
@@ -342,51 +361,110 @@ function FilterPanel({
 
         {questions.length > 0 ? (
           <form className="rf-form" onSubmit={submit}>
-            <div className="rf-field">
-              <span className="rf-field-label" id={`${id}-q`}>Question</span>
-              <Select
-                name="filterQuestion"
-                aria-labelledby={`${id}-q`}
-                size="sm"
-                value={questionId}
-                onChange={setQuestionId}
-                options={questions.map((q) => ({ value: q.id, label: stripRichText(q.label) }))}
-              />
+            <div className="rf-match" role="group" aria-label="Match mode">
+              <span className="rf-field-label">Show responses that match</span>
+              <div className="rf-seg">
+                {(["all", "any"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className="rf-range"
+                    aria-pressed={match === m}
+                    onClick={() => setMatch(m)}
+                  >
+                    {m === "all" ? "All rules" : "Any rule"}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="rf-field">
-              <span className="rf-field-label" id={`${id}-o`}>Condition</span>
-              <Select
-                name="filterOperator"
-                aria-labelledby={`${id}-o`}
-                size="sm"
-                value={operator}
-                onChange={(v) => {
-                  setOperator(v as FilterOperator);
-                  setProblem("");
-                }}
-                options={(Object.keys(OPERATOR_LABELS) as FilterOperator[]).map((op) => ({
-                  value: op,
-                  label: OPERATOR_LABELS[op],
-                }))}
-              />
-            </div>
-            {operator !== "not_empty" ? (
-              <label className="rf-field">
-                <span className="rf-field-label">Value</span>
-                <input
-                  type="text"
-                  name="filterValue"
-                  className="rf-input"
-                  value={value}
-                  onChange={(e) => {
-                    setValue(e.target.value);
-                    setProblem("");
-                  }}
-                  placeholder="Value"
-                  aria-label="Filter value"
-                />
-              </label>
-            ) : null}
+            <ol className="rf-rules">
+              {rules.map((rule, index) => {
+                const question = questions.find((q) => q.id === rule.questionId);
+                const operators = operatorsFor(question);
+                return (
+                  <li key={rule.key} className="rf-rule" aria-label={`Rule ${index + 1}`}>
+                    <div className="rf-rule-head">
+                      <span className="rf-field-label">Rule {index + 1}</span>
+                      <button
+                        type="button"
+                        className="rf-rule-remove"
+                        aria-label={`Remove rule ${index + 1}`}
+                        disabled={rules.length === 1}
+                        onClick={() => {
+                          setRules((list) => list.filter((r) => r.key !== rule.key));
+                          setProblem("");
+                        }}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </div>
+                    <Select
+                      name={`filterQuestion${index}`}
+                      aria-label={`Rule ${index + 1} question`}
+                      size="sm"
+                      value={rule.questionId}
+                      onChange={(v) => {
+                        const next = questions.find((q) => q.id === v);
+                        patchRule(rule.key, {
+                          questionId: v,
+                          operator: operatorsFor(next)[0] ?? "equals",
+                          value: "",
+                          values: [],
+                        });
+                      }}
+                      options={questions.map((q) => ({ value: q.id, label: stripRichText(q.label) }))}
+                    />
+                    <Select
+                      name={`filterOperator${index}`}
+                      aria-label={`Rule ${index + 1} condition`}
+                      size="sm"
+                      value={rule.operator}
+                      onChange={(v) => patchRule(rule.key, { operator: v as FilterOperator })}
+                      options={operators.map((op) => ({ value: op, label: OPERATOR_LABELS[op] }))}
+                    />
+                    {isListOperator(rule.operator) && question?.options ? (
+                      <fieldset className="rf-options">
+                        <legend className="sr-only">Rule {index + 1} options</legend>
+                        {question.options.map((option) => (
+                          <label key={option.value} className="rf-option">
+                            <input
+                              type="checkbox"
+                              checked={rule.values.includes(option.value)}
+                              onChange={(e) =>
+                                patchRule(rule.key, {
+                                  values: e.target.checked
+                                    ? [...rule.values, option.value]
+                                    : rule.values.filter((v) => v !== option.value),
+                                })
+                              }
+                            />
+                            <span>{stripRichText(option.label)}</span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    ) : rule.operator !== "not_empty" ? (
+                      <input
+                        type="text"
+                        name={`filterValue${index}`}
+                        className="rf-input"
+                        value={rule.value}
+                        onChange={(e) => patchRule(rule.key, { value: e.target.value })}
+                        placeholder="Value"
+                        aria-label={`Rule ${index + 1} value`}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+            <button
+              type="button"
+              className="rf-add"
+              disabled={rules.length >= MAX_FILTER_RULES}
+              onClick={() => setRules((list) => [...list, newRule(questions[0])])}
+            >
+              {rules.length >= MAX_FILTER_RULES ? `Rule limit reached (${MAX_FILTER_RULES})` : "+ Add rule"}
+            </button>
             {problem ? (
               <p className="toolbar-error" role="alert">
                 {problem}
@@ -404,7 +482,6 @@ function FilterPanel({
         ) : (
           <p className="muted">No questions available to filter.</p>
         )}
-
       </div>
     </>
   );

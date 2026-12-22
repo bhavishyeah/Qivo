@@ -3,6 +3,7 @@ import { plainLabel } from "./piping";
 import { answerableQuestions } from "./questionKinds";
 import { formatResponseValue } from "./responseFormat";
 import type { Question } from "../types";
+import type { ApiRuleFilter } from "./reportFilters";
 
 export type DrawMode = "multiple" | "once";
 /** Shown under the dialog title; depends on the form's draw mode. */
@@ -19,6 +20,8 @@ export type DrawFilters = {
   verifiedPaymentOnly?: boolean;
   excludePreviousWinners?: boolean;
   oneEntryPerEmail?: boolean;
+  /** Reports-style answer rules (max 5, all/any) carried over from the Reports filter. */
+  rules?: ApiRuleFilter;
   from?: string;
   to?: string;
 };
@@ -55,6 +58,10 @@ export function filtersQuery(filters: DrawFilters): string {
   if (filters.oneEntryPerEmail) q.set("oneEntryPerEmail", "1");
   if (filters.from) q.set("from", filters.from);
   if (filters.to) q.set("to", filters.to);
+  if (filters.rules) {
+    q.set("rules", JSON.stringify(filters.rules.rules));
+    q.set("match", filters.rules.match);
+  }
   const s = q.toString();
   return s ? `?${s}` : "";
 }

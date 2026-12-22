@@ -2,14 +2,30 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ReportsToolbar, type FilterState, type RangeState } from "./ReportsToolbar";
+import { ReportsToolbar, type FilterRule, type FilterState, type RangeState } from "./ReportsToolbar";
 
 afterEach(cleanup);
 
 const questions = [
   { id: "q1", label: "Favourite snack" },
   { id: "q2", label: "City" },
+  {
+    id: "q3",
+    label: "Plan",
+    options: [
+      { value: "a", label: "Basic" },
+      { value: "b", label: "Pro" },
+      { value: "c", label: "Team" },
+    ],
+  },
 ];
+const rule = (over: Partial<FilterRule> & { questionId: string }): FilterRule => ({
+  key: `k-${over.questionId}-${over.operator ?? "equals"}`,
+  operator: "equals",
+  value: "",
+  values: [],
+  ...over,
+});
 const allTime: RangeState = { preset: "all", from: "", to: "" };
 
 function setup(over: Partial<{ range: RangeState; filter: FilterState; luckyDraw: { onOpen: () => void; disabled?: boolean } }> = {}) {
@@ -56,9 +72,13 @@ describe("ReportsToolbar", () => {
     await userEvent.click(trigger);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const dialog = screen.getByRole("dialog", { name: "Filter responses" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "Filter value" }), "Samosa");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Rule 1 value" }), "Samosa");
     await userEvent.click(within(dialog).getByRole("button", { name: "Apply filter" }));
-    expect(onFilterChange).toHaveBeenCalledWith({ questionId: "q1", operator: "equals", value: "Samosa" });
+    expect(onFilterChange).toHaveBeenCalledOnce();
+    const applied = onFilterChange.mock.calls[0]![0] as NonNullable<FilterState>;
+    expect(applied.match).toBe("all");
+    expect(applied.rules).toHaveLength(1);
+    expect(applied.rules[0]).toMatchObject({ questionId: "q1", operator: "equals", value: "Samosa" });
     expect(screen.queryByRole("dialog", { name: "Filter responses" })).toBeNull();
   });
 
@@ -66,24 +86,72 @@ describe("ReportsToolbar", () => {
     const { onFilterChange } = setup();
     await userEvent.click(screen.getByRole("button", { name: /Filters/ }));
     await userEvent.click(screen.getByRole("button", { name: "Apply filter" }));
-    expect(screen.getByRole("alert").textContent).toBe("Enter a value to filter by.");
+    expect(screen.getByRole("alert").textContent).toMatch(/Fill in every rule/);
     expect(onFilterChange).not.toHaveBeenCalled();
   });
 
   it("shows a count badge and a removable chip for the active filter, and Clear removes it", async () => {
-    const filter: FilterState = { questionId: "q2", operator: "contains", value: "pun" };
+    const filter: FilterState = { match: "all", rules: [rule({ questionId: "q2", operator: "contains", value: "pun" })] };
     const { onFilterChange } = setup({ filter });
     expect(screen.getByRole("button", { name: /Filters \(1 active\)/ })).toBeTruthy();
     expect(screen.getByText(/filtered to 3 responses/)).toBeTruthy();
     expect(document.querySelector(".rf-chips")).toBeTruthy();
     expect(screen.getByText("City contains \u201cpun\u201d")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Remove filter" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove filter: City contains \u201cpun\u201d" }));
     expect(onFilterChange).toHaveBeenCalledWith(null);
     await userEvent.click(screen.getByRole("button", { name: /Filters/ }));
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(onFilterChange).toHaveBeenLastCalledWith(null);
   });
 
+  it("adds rules up to 5, removes a rule, and switches between All and Any", async () => {
+    const { onFilterChange } = setup();
+    await userEvent.click(screen.getByRole("button", { name: /Filters/ }));
+    const dialog = screen.getByRole("dialog", { name: "Filter responses" });
+    // One rule: its remove button is disabled.
+    expect((within(dialog).getByRole("button", { name: "Remove rule 1" }) as HTMLButtonElement).disabled).toBe(true);
+    for (let i = 0; i < 4; i++) await userEvent.click(within(dialog).getByRole("button", { name: "+ Add rule" }));
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(5);
+    const limit = within(dialog).getByRole("button", { name: /Rule limit reached/ }) as HTMLButtonElement;
+    expect(limit.disabled).toBe(true);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove rule 5" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove rule 4" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove rule 3" }));
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(dialog).getByRole("button", { name: "All rules" }).getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Any rule" }));
+    expect(within(dialog).getByRole("button", { name: "Any rule" }).getAttribute("aria-pressed")).toBe("true");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Rule 1 value" }), "Samosa");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Rule 2 value" }), "Tea");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Apply filter" }));
+    const applied = onFilterChange.mock.calls[0]![0] as NonNullable<FilterState>;
+    expect(applied.match).toBe("any");
+    expect(applied.rules.map((r) => r.value)).toEqual(["Samosa", "Tea"]);
+  });
+  it("shows an options checklist for choice questions and applies an in rule", async () => {
+    const filter: FilterState = { match: "all", rules: [rule({ questionId: "q3", operator: "in", values: ["a"] })] };
+    const { onFilterChange } = setup({ filter });
+    expect(screen.getByText("Plan is one of Basic")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /Filters/ }));
+    const dialog = screen.getByRole("dialog", { name: "Filter responses" });
+    const basic = within(dialog).getByRole("checkbox", { name: "Basic" }) as HTMLInputElement;
+    expect(basic.checked).toBe(true);
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Pro" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Apply filter" }));
+    const applied = onFilterChange.mock.calls[0]![0] as NonNullable<FilterState>;
+    expect(applied.rules[0]).toMatchObject({ questionId: "q3", operator: "in", values: ["a", "b"] });
+  });
+  it("renders one chip per rule plus a match chip, and removing one keeps the rest", async () => {
+    const filter: FilterState = {
+      match: "any",
+      rules: [rule({ questionId: "q1", value: "Samosa" }), rule({ questionId: "q2", operator: "not_empty" })],
+    };
+    const { onFilterChange } = setup({ filter });
+    expect(screen.getByRole("button", { name: /Filters \(2 active\)/ })).toBeTruthy();
+    expect(screen.getByText("Match any")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Remove filter: Favourite snack equals \u201cSamosa\u201d" }));
+    expect(onFilterChange).toHaveBeenCalledWith({ match: "any", rules: [filter.rules[1]] });
+  });
   it("closes on Escape and returns focus to the Filters button", async () => {
     setup();
     const trigger = screen.getByRole("button", { name: /Filters/ });

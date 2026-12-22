@@ -56,6 +56,12 @@ describe("lucky draw helpers", () => {
     expect(filtersQuery({ oneEntryPerEmail: true, excludePreviousWinners: true })).toBe("?excludePreviousWinners=1&oneEntryPerEmail=1");
   });
 
+  it("carries the Reports rules into the eligible query", () => {
+    const rules = { match: "any" as const, rules: [{ questionId: "q3", operator: "equals" as const, value: "Pune" }] };
+    const qs = new URLSearchParams(filtersQuery({ rules }));
+    expect(JSON.parse(qs.get("rules")!)).toEqual(rules.rules);
+    expect(qs.get("match")).toBe("any");
+  });
   it("previews the first two answers with plain labels", () => {
     expect(answerPreview({ q1: "Asha", q2: "a@x.in", q3: "Pune" }, questions)).toBe("Full name: Asha · Email: a@x.in");
   });

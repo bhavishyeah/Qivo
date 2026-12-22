@@ -37,6 +37,8 @@ import {
 
 import { TEMPLATES } from "./templates.js";
 import drawRouter from "./draw.routes.js";
+import { HttpError } from "../../utils/httpError.js";
+import { parseRuleFilterParams } from "./answerRules.js";
 
 import {
   createWebhookSchema,
@@ -1080,6 +1082,7 @@ formRouter.get(
         req.query,
       );
 
+      const listRules = parseRuleFilterParams(input.rules, input.match);
       const result = await listFormResponses(
         formId,
         req.user.id,
@@ -1092,6 +1095,9 @@ formRouter.get(
             ? { manualStatus: input.manualStatus }
             : {}),
           ...(input.winnersOnly !== undefined ? { winnersOnly: true } : {}),
+          ...(input.from ? { from: new Date(input.from) } : {}),
+          ...(input.to ? { to: new Date(new Date(input.to).setUTCHours(23, 59, 59, 999)) } : {}),
+          ...(listRules ? { ruleFilter: listRules } : {}),
         },
       );
 
@@ -1304,10 +1310,19 @@ formRouter.get(
             }
           : undefined;
 
+      const ruleFilter = parseRuleFilterParams(q.rules, q.match);
+      if (ruleFilter && filter) {
+        throw new HttpError(
+          400,
+          "INVALID_FILTER_RULES",
+          "Use either the filter rules or the single filter, not both.",
+        );
+      }
       const report = await getFormReport(formId, req.user.id, {
         ...(q.from ? { from: new Date(q.from) } : {}),
         ...(toDate ? { to: toDate } : {}),
         ...(filter ? { filter } : {}),
+        ...(ruleFilter ? { ruleFilter } : {}),
       });
       res.json({ success: true, data: report });
     } catch (error) {

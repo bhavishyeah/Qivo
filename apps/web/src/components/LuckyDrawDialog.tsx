@@ -19,6 +19,7 @@ import {
 } from "../lib/luckyDraw";
 import { formatSubmitted, respondentSummaryForQuestions } from "../lib/respondent";
 import type { Question } from "../types";
+import { filterToApi, type FilterState } from "../lib/reportFilters";
 import "../styles/luckyDraw.css";
 
 const SUSPENSE_MS = 1500;
@@ -48,12 +49,15 @@ export default function LuckyDrawDialog({
   formId,
   formTitle,
   questions,
+  reportFilter,
   onClose,
   onWinnersChanged,
 }: {
   formId: string;
   formTitle: string;
   questions: Question[];
+  /** Rules applied on the Reports page; the eligible pool uses the same rules. */
+  reportFilter?: FilterState;
   onClose: () => void;
   /** Called after a draw is created, replaced or deleted (refresh the Winners badges). */
   onWinnersChanged?: () => void;
@@ -87,6 +91,7 @@ export default function LuckyDrawDialog({
     ...(onePerEmail && caps.collectsEmail ? { oneEntryPerEmail: true } : {}),
     ...(dayToIso(fromDay) ? { from: dayToIso(fromDay) } : {}),
     ...(dayToIso(toDay, true) ? { to: dayToIso(toDay, true) } : {}),
+    ...(filterToApi(reportFilter ?? null) ? { rules: filterToApi(reportFilter ?? null)! } : {}),
   };
   const query = filtersQuery(filters);
 

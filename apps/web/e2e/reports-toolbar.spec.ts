@@ -66,7 +66,7 @@ for (const c of cases) {
     const panel = page.getByRole('dialog', { name: 'Filter responses' })
     await expect(panel).toBeVisible()
     const pb = await panel.boundingBox()
-    if (c.width >= 641) expect(pb!.width).toBeLessThanOrEqual(360)
+    if (c.width >= 641) expect(pb!.width).toBeLessThanOrEqual(400)
     else expect(pb!.height).toBeLessThanOrEqual(c.height * 0.7 + 1)
     expect((await heading.boundingBox())!.y).toBe(closedY)
     const inputs = await panel.locator('input[type="text"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))
@@ -84,7 +84,7 @@ for (const c of cases) {
 
     // Active filter: removable chips sit on one scrolling line.
     await filters.click()
-    await panel.getByRole('textbox', { name: 'Filter value' }).fill('Pune')
+    await panel.getByRole('textbox', { name: 'Rule 1 value' }).fill('Pune')
     await panel.getByRole('button', { name: 'Apply filter' }).click()
     const chips = page.locator('.rf-chips')
     await expect(chips).toBeVisible()

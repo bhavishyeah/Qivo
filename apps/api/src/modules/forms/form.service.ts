@@ -81,6 +81,13 @@ import {
 } from "./manualPayment.js";
 import { TEMPLATES } from "./templates.js";
 import { winnerIds as drawWinnerIds } from "./draw.service.js";
+import {
+  assertRulesMatchQuestions,
+  matchesRules,
+  rulesToSql,
+  schemaRuleQuestions,
+  type RuleFilter,
+} from "./answerRules.js";
 import { CLOUDINARY_DELIVERY_HOSTS } from "./questionImage.js";
 import { answerableQuestions, isAnswerableQuestion } from "./questionKinds.js";
 import {
@@ -213,51 +220,8 @@ function matchesJumpRule(
   return matchesAnswerFilter(answers[rule.questionId], rule.operator, rule.value);
 }
 
-export type AnswerFilterOperator =
-  | "equals"
-  | "not_equals"
-  | "contains"
-  | "not_empty";
-
-/**
- * Evaluate a single answer against an operator/value. This is the array-aware
- * operator engine shared verbatim by section jumps, visibility conditions, and
- * the report cross-question filter: for an array answer `equals` means
- * array-contains (not exact-set), `not_equals` array-excludes, `contains`
- * some-element substring, `not_empty` length>0; for a scalar they are
- * string-equality / substring (case-insensitive) / non-empty. Keeping one copy
- * guarantees the three callers never drift.
- */
-export function matchesAnswerFilter(
-  answer: unknown,
-  operator: AnswerFilterOperator,
-  value: string | undefined,
-): boolean {
-  const answerIsArray = Array.isArray(answer);
-  switch (operator) {
-    case "equals":
-      return answerIsArray
-        ? (answer as unknown[]).includes(value ?? "")
-        : String(answer ?? "") === (value ?? "");
-    case "not_equals":
-      return answerIsArray
-        ? !(answer as unknown[]).includes(value ?? "")
-        : String(answer ?? "") !== (value ?? "");
-    case "contains":
-      return answerIsArray
-        ? (answer as string[]).some((a) => a.includes(value ?? ""))
-        : String(answer ?? "")
-            .toLowerCase()
-            .includes((value ?? "").toLowerCase());
-    case "not_empty":
-      return answerIsArray
-        ? (answer as unknown[]).length > 0
-        : answer !== undefined && answer !== null && answer !== "";
-    default:
-      return true;
-  }
-}
-
+import { matchesAnswerFilter, type AnswerFilterOperator } from "./answerMatch.js";
+export { matchesAnswerFilter, type AnswerFilterOperator };
 /**
  * Full replay: walk from section 0 following nextSectionAfter until submit,
  * collecting every reached section id. Pure, terminating, loop-free (forward
@@ -4409,6 +4373,9 @@ export async function listFormResponses(
     cursor?: string;
     manualStatus?: ManualPaymentStatus;
     winnersOnly?: boolean;
+    from?: Date;
+    to?: Date;
+    ruleFilter?: RuleFilter;
   },
 ) {
   const form = await getFormForResponseAccess(
@@ -4418,12 +4385,49 @@ export async function listFormResponses(
 
   const pageSize = input.limit + 1;
   const winnerFilter = input.winnersOnly ? await drawWinnerIds(form.id) : null;
+  // Rule filter: one SQL query picks the matching ids for this page (keyset paging),
+  // then the normal findMany loads the rows by id.
+  let ruleIds: string[] | null = null;
+  if (input.ruleFilter) {
+    assertRulesMatchQuestions(input.ruleFilter, schemaRuleQuestions(form.schema));
+    const where: Prisma.Sql[] = [Prisma.sql`r."formId" = ${form.id}`, rulesToSql(input.ruleFilter, "r")];
+    if (input.from) where.push(Prisma.sql`r."submittedAt" >= ${input.from}`);
+    if (input.to) where.push(Prisma.sql`r."submittedAt" <= ${input.to}`);
+    if (input.manualStatus !== undefined) {
+      where.push(Prisma.sql`r."metadata" #>> '{manualPayment,status}' = ${input.manualStatus}`);
+    }
+    if (winnerFilter) {
+      where.push(winnerFilter.length > 0 ? Prisma.sql`r."id" IN (${Prisma.join(winnerFilter)})` : Prisma.sql`FALSE`);
+    }
+    if (input.cursor !== undefined) {
+      where.push(
+        Prisma.sql`(r."submittedAt", r."id") < ((SELECT c."submittedAt" FROM "FormResponse" c WHERE c."id" = ${input.cursor} AND c."formId" = ${form.id}), ${input.cursor})`,
+      );
+    }
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`SELECT r."id" FROM "FormResponse" r WHERE ${Prisma.join(where, " AND ")}
+        ORDER BY r."submittedAt" DESC, r."id" DESC LIMIT ${pageSize}`,
+    );
+    ruleIds = rows.map((r) => r.id);
+  }
 
   const responses =
     await prisma.formResponse.findMany({
       where: {
         formId: form.id,
-        ...(winnerFilter ? { id: { in: winnerFilter } } : {}),
+        ...(ruleIds
+          ? { id: { in: ruleIds } }
+          : winnerFilter
+            ? { id: { in: winnerFilter } }
+            : {}),
+        ...(!ruleIds && (input.from || input.to)
+          ? {
+              submittedAt: {
+                ...(input.from ? { gte: input.from } : {}),
+                ...(input.to ? { lte: input.to } : {}),
+              },
+            }
+          : {}),
         ...(input.manualStatus !== undefined
           ? {
               metadata: {
@@ -4440,7 +4444,7 @@ export async function listFormResponses(
         { id: "desc" },
       ],
       take: pageSize,
-      ...(input.cursor !== undefined
+      ...(input.cursor !== undefined && !ruleIds
         ? {
             cursor: {
               id: input.cursor,
@@ -5398,6 +5402,8 @@ export type GetFormReportOptions = {
   from?: Date;
   to?: Date;
   filter?: { questionId: string; operator: AnswerFilterOperator; value?: string };
+  /** Up to 5 rules combined with all (AND) or any (OR). Unknown question ids are a 400. */
+  ruleFilter?: RuleFilter;
 };
 
 export async function getFormReport(
@@ -5423,7 +5429,9 @@ export async function getFormReport(
     warnings.push("UNKNOWN_FILTER_QUESTION");
     filter = undefined;
   }
-  const filterApplied = Boolean(filter);
+  const ruleFilter = options?.ruleFilter;
+  if (ruleFilter) assertRulesMatchQuestions(ruleFilter, questions);
+  const filterApplied = Boolean(filter) || Boolean(ruleFilter);
 
   // Date-range where fragments (index-backed). Spread conditionally so
   // exactOptionalPropertyTypes doesn't choke on undefined bounds.
@@ -5472,15 +5480,14 @@ export async function getFormReport(
   // completions, per-question charts, completion rate, avg time, and section
   // completeness all reflect only matching responses. Views/starts stay
   // unfiltered (they have no answers to match).
-  const scopedResponses = filter
-    ? responses.filter((r) =>
-        matchesAnswerFilter(
-          ((r.answers ?? {}) as Record<string, unknown>)[filter!.questionId],
-          filter!.operator,
-          filter!.value,
-        ),
-      )
-    : responses;
+  const scopedResponses =
+    filter || ruleFilter
+      ? responses.filter((r) => {
+          const row = (r.answers ?? {}) as Record<string, unknown>;
+          if (filter && !matchesAnswerFilter(row[filter.questionId], filter.operator, filter.value)) return false;
+          return !ruleFilter || matchesRules(row, ruleFilter);
+        })
+      : responses;
 
   const sampledResponses = scopedResponses.length;
 
@@ -5706,6 +5713,7 @@ export async function getFormReport(
           ...(filter.value !== undefined ? { value: filter.value } : {}),
         }
       : null,
+    ruleFilter: ruleFilter ?? null,
     warnings,
     timeSeries,
     questions: questionReports,
