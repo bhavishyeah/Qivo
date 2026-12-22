@@ -805,7 +805,7 @@ function ResponseDetail({
             </div>
           </div>
           <div className="response-detail-actions">
-            <button type="button" className="fp-btn" onClick={() => window.print()}>
+            <button type="button" className="fp-btn" aria-label="Print / save as PDF" onClick={() => window.print()}>
               <PrinterIcon />
               <span>Print / save as PDF</span>
             </button>

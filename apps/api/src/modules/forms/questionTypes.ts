@@ -97,6 +97,9 @@ export function validateBlockImages(images: unknown): string | null {
 /** Largest per-question upload size an owner may set (MB). Default stays 5. */
 export const MAX_FILE_UPLOAD_MB = 10;
 
+/** Legacy ceiling the old editor allowed; stored values up to this still save. */
+export const LEGACY_MAX_FILE_UPLOAD_MB = 50;
+
 /** MIME vocabulary a FILE_UPLOAD question may allow (empty list = any of these). */
 export const FILE_UPLOAD_MIME_TYPES: readonly string[] = [
   "image/*",
@@ -115,8 +118,8 @@ export function validateFileUploadSettings(
 ): string | null {
   const size = settings?.["maxFileSizeMB"];
   if (size !== undefined) {
-    if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > MAX_FILE_UPLOAD_MB) {
-      return `The maximum file size must be a whole number from 1 to ${MAX_FILE_UPLOAD_MB} MB.`;
+    if (typeof size !== "number" || !Number.isFinite(size) || size < 1 || size > LEGACY_MAX_FILE_UPLOAD_MB) {
+      return `The maximum file size must be between 1 and ${LEGACY_MAX_FILE_UPLOAD_MB} MB.`;
     }
   }
   const types = settings?.["allowedFileTypes"];

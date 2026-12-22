@@ -14,9 +14,14 @@ describe("FILE_UPLOAD settings validation", () => {
     }
   });
 
-  it("rejects sizes above the global maximum, below 1 or not whole numbers", () => {
+  it("still saves legacy sizes up to the old 50 MB ceiling", () => {
     expect(MAX_FILE_UPLOAD_MB).toBe(10);
-    for (const size of [0, -1, 11, 50, 2.5, "5", null, Number.NaN]) {
+    for (const size of [11, 20, 50, 2.5]) {
+      expect(validateQuestionSettings("FILE_UPLOAD", { maxFileSizeMB: size })).toBeNull();
+    }
+  });
+  it("rejects sizes above the legacy ceiling, below 1 or non-numeric", () => {
+    for (const size of [0, -1, 51, "5", null, Number.NaN]) {
       expect(validateQuestionSettings("FILE_UPLOAD", { maxFileSizeMB: size })).not.toBeNull();
     }
   });
