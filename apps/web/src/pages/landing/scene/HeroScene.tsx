@@ -1,8 +1,8 @@
 ﻿import { Canvas, useFrame } from "@react-three/fiber";
-import { useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { MathUtils, type Group } from "three";
 import Confetti from "./Confetti";
-import { isCompactDevice, prefersReducedMotion } from "./env";
+import { isCompactDevice, isLowEndDevice, maxPixelRatio, prefersReducedMotion } from "./env";
 import { HERO_LAYOUT } from "./layouts";
 import { OBJ, OBJECT_COUNT } from "./objects";
 import SceneObjects from "./SceneObjects";
@@ -12,10 +12,13 @@ import { useWindowPointer } from "./useWindowPointer";
 
 const easeOutCubic = (x: number) => 1 - Math.pow(1 - MathUtils.clamp(x, 0, 1), 3);
 
-type RigProps = { scroll: RefObject<number>; reduced: boolean; compact: boolean };
+type RigProps = { scroll: RefObject<number>; reduced: boolean; compact: boolean; onReady: () => void };
 
-function HeroRig({ scroll, reduced, compact }: RigProps) {
+function HeroRig({ scroll, reduced, compact, onReady }: RigProps) {
   const textures = useCardTextures();
+  useEffect(() => {
+    if (textures) onReady();
+  }, [textures, onReady]);
   const pointer = useWindowPointer();
   const tilt = useRef<Group>(null);
   const set = useRef<Group>(null);
@@ -84,24 +87,26 @@ function HeroRig({ scroll, reduced, compact }: RigProps) {
   );
 }
 
-export default function HeroScene({ scroll }: { scroll: RefObject<number> }) {
+export default function HeroScene({ scroll, onReady }: { scroll: RefObject<number>; onReady: () => void }) {
   const [wrap, inView] = useInView<HTMLDivElement>();
   const [reduced] = useState(prefersReducedMotion);
   const [compact] = useState(isCompactDevice);
+  const [lowEnd] = useState(isLowEndDevice);
+  const [dpr] = useState(maxPixelRatio);
 
   return (
     <div className="l-canvas" ref={wrap}>
       <Canvas
         flat
         frameloop={reduced ? "demand" : inView ? "always" : "never"}
-        dpr={[1, compact ? 1.5 : 2]}
+        dpr={[1, dpr]}
         camera={{ position: [0, 0, 6.6], fov: 35 }}
-        gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
+        gl={{ antialias: !lowEnd, alpha: true, powerPreference: "high-performance" }}
       >
         <ambientLight intensity={1.5} />
         <directionalLight position={[3, 4, 5]} intensity={2.4} />
         <directionalLight position={[-4, -2, 2]} intensity={0.6} />
-        <HeroRig scroll={scroll} reduced={reduced} compact={compact} />
+        <HeroRig scroll={scroll} reduced={reduced} compact={compact || lowEnd} onReady={onReady} />
       </Canvas>
     </div>
   );

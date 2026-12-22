@@ -1,8 +1,8 @@
 ﻿import { Canvas, useFrame } from "@react-three/fiber";
-import { useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { MathUtils, type Group } from "three";
 import Confetti from "./Confetti";
-import { isCompactDevice, prefersReducedMotion } from "./env";
+import { isCompactDevice, isLowEndDevice, maxPixelRatio, prefersReducedMotion } from "./env";
 import { blendPose, layoutPosition, newPose, STORY_LAYOUTS } from "./layouts";
 import { OBJ, OBJECT_COUNT } from "./objects";
 import SceneObjects from "./SceneObjects";
@@ -10,10 +10,13 @@ import { useCardTextures } from "./useCardTextures";
 import { useInView } from "./useInView";
 import { useWindowPointer } from "./useWindowPointer";
 
-type RigProps = { progress: RefObject<number>; reduced: boolean; compact: boolean };
+type RigProps = { progress: RefObject<number>; reduced: boolean; compact: boolean; onReady: () => void };
 
-function StoryRig({ progress, reduced, compact }: RigProps) {
+function StoryRig({ progress, reduced, compact, onReady }: RigProps) {
   const textures = useCardTextures();
+  useEffect(() => {
+    if (textures) onReady();
+  }, [textures, onReady]);
   const pointer = useWindowPointer();
   const tilt = useRef<Group>(null);
   const set = useRef<Group>(null);
@@ -68,24 +71,26 @@ function StoryRig({ progress, reduced, compact }: RigProps) {
   );
 }
 
-export default function StoryScene({ progress }: { progress: RefObject<number> }) {
+export default function StoryScene({ progress, onReady }: { progress: RefObject<number>; onReady: () => void }) {
   const [wrap, inView] = useInView<HTMLDivElement>();
   const [reduced] = useState(prefersReducedMotion);
   const [compact] = useState(isCompactDevice);
+  const [lowEnd] = useState(isLowEndDevice);
+  const [dpr] = useState(maxPixelRatio);
 
   return (
     <div className="l-canvas" ref={wrap}>
       <Canvas
         flat
         frameloop={reduced ? "demand" : inView ? "always" : "never"}
-        dpr={[1, compact ? 1.5 : 2]}
+        dpr={[1, dpr]}
         camera={{ position: [0, 0, 6.8], fov: 35 }}
-        gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
+        gl={{ antialias: !lowEnd, alpha: true, powerPreference: "high-performance" }}
       >
         <ambientLight intensity={1.5} />
         <directionalLight position={[3, 4, 5]} intensity={2.4} />
         <directionalLight position={[-4, -2, 2]} intensity={0.6} />
-        <StoryRig progress={progress} reduced={reduced} compact={compact} />
+        <StoryRig progress={progress} reduced={reduced} compact={compact || lowEnd} onReady={onReady} />
       </Canvas>
     </div>
   );

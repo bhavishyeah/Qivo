@@ -40,6 +40,19 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: 'es2020',
+      rolldownOptions: {
+        output: {
+          // The landing page loads gsap and anime.js after first paint (dynamic imports); naming them keeps each
+          // in its own lazy chunk. three.js is not grouped: a group also captures shared deps (React's jsx
+          // runtime), which turned the three chunk into an entry preload. It already sits in the lazy scene chunk.
+          codeSplitting: {
+            groups: [
+              { name: 'gsap', test: /[\\/]node_modules[\\/]gsap[\\/]/ },
+              { name: 'anime', test: /[\\/]node_modules[\\/]animejs[\\/]/ },
+            ],
+          },
+        },
+      },
     },
   }
 })

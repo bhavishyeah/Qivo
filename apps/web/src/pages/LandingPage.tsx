@@ -8,7 +8,6 @@ import LandingDemo from "./landing/LandingDemo";
 import {
   useCardPops,
   useFooterReveal,
-  useHeroIntro,
   useHeroScroll,
   useMagnetic,
   useMarquee,
@@ -86,7 +85,6 @@ export default function LandingPage() {
   useCardPops(rootRef);
   usePopWords(rootRef);
   useFooterReveal(rootRef);
-  useHeroIntro(heroRef);
   useMagnetic(rootRef);
 
   return (

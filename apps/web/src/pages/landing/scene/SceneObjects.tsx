@@ -3,6 +3,7 @@ import type { Ref } from "react";
 import type { Group } from "three";
 import { CARD_EDGE, CARD_KINDS } from "./cardKinds";
 import type { CardTextures } from "./cardTextures";
+import { isLowEndDevice } from "./env";
 import { getSlab } from "./geometry";
 import { PALETTE as C, SOFT } from "./palette";
 
@@ -37,6 +38,8 @@ function stroke(a: [number, number], b: [number, number]) {
 
 const TICK = [stroke([-0.26, 0.02], [-0.08, -0.2]), stroke([-0.08, -0.2], [0.28, 0.24])];
 
+/** Segment counts for round parts: half as many on low-end devices. */
+const detail = (segments: number) => (isLowEndDevice() ? Math.max(8, Math.round(segments / 2)) : segments);
 export default function SceneObjects({ ref, textures, onHover, onPress }: SceneObjectsProps) {
   const card = getSlab(CARD.w, CARD.h, CARD.r, CARD.depth);
   const qr = getSlab(QR.w, QR.h, QR.r, QR.depth);
@@ -74,7 +77,7 @@ export default function SceneObjects({ ref, textures, onHover, onPress }: SceneO
       {/* Rupee coin */}
       <group {...take()}>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.46, 0.46, 0.09, 64]} />
+          <cylinderGeometry args={[0.46, 0.46, 0.09, detail(64)]} />
           <meshStandardMaterial attach="material-0" color={SOFT.forest} roughness={0.35} metalness={0.25} />
           <meshBasicMaterial attach="material-1" map={textures.coin} toneMapped={false} />
           <meshStandardMaterial attach="material-2" color={SOFT.forest} roughness={0.35} metalness={0.25} />
@@ -94,12 +97,12 @@ export default function SceneObjects({ ref, textures, onHover, onPress }: SceneO
       {/* Tick badge */}
       <group {...take()}>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.5, 0.5, 0.1, 48]} />
+          <cylinderGeometry args={[0.5, 0.5, 0.1, detail(48)]} />
           <meshStandardMaterial color={SOFT.forest} roughness={0.4} metalness={0.1} />
         </mesh>
         {TICK.map((s) => (
           <mesh key={s.rotationZ} position={s.position} rotation={[0, 0, s.rotationZ]}>
-            <capsuleGeometry args={[0.065, s.length, 6, 16]} />
+            <capsuleGeometry args={[0.065, s.length, detail(6), detail(16)]} />
             <meshStandardMaterial color={C.leaf} roughness={0.35} />
           </mesh>
         ))}
@@ -122,11 +125,11 @@ export default function SceneObjects({ ref, textures, onHover, onPress }: SceneO
       {/* Seat progress ring */}
       <group {...take()}>
         <mesh>
-          <torusGeometry args={[0.55, 0.09, 16, 64]} />
+          <torusGeometry args={[0.55, 0.09, detail(16), detail(64)]} />
           <meshStandardMaterial color={C.sand} roughness={0.6} />
         </mesh>
         <mesh rotation={[0, 0, Math.PI / 2]}>
-          <torusGeometry args={[0.55, 0.115, 16, 64, Math.PI * 1.4]} />
+          <torusGeometry args={[0.55, 0.115, detail(16), detail(64), Math.PI * 1.4]} />
           <meshStandardMaterial color={SOFT.cherry} roughness={0.4} metalness={0.1} />
         </mesh>
       </group>
@@ -137,7 +140,7 @@ export default function SceneObjects({ ref, textures, onHover, onPress }: SceneO
           <meshStandardMaterial color={SOFT.forest} roughness={0.45} metalness={0.1} />
         </mesh>
         <mesh position={[0.28, 0, 0.1]}>
-          <sphereGeometry args={[0.2, 32, 24]} />
+          <sphereGeometry args={[0.2, detail(32), detail(24)]} />
           <meshStandardMaterial color={C.leaf} roughness={0.3} />
         </mesh>
       </group>

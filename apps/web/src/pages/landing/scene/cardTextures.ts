@@ -1,6 +1,7 @@
 ﻿import { CanvasTexture, SRGBColorSpace } from "three";
 import { DEMO_FEE_RUPEES, DEMO_SEATS_START, DEMO_SEATS_TOTAL, formatRupees } from "../../../lib/landingDemo";
 import { CARD_ACCENT, CARD_KINDS, type CardKind } from "./cardKinds";
+import { nextFrame } from "./env";
 import { PALETTE as C } from "./palette";
 
 export type CardTextures = { cards: CanvasTexture[]; coin: CanvasTexture; qr: CanvasTexture };
@@ -233,14 +234,28 @@ function drawCoin(): HTMLCanvasElement {
   return canvas;
 }
 
-export function buildTextures(scale: number, anisotropy: number): CardTextures {
-  return {
-    cards: CARD_KINDS.map((kind) => toTexture(drawCard(kind, scale), anisotropy)),
-    coin: toCoinTexture(drawCoin(), anisotropy),
-    qr: toTexture(drawQr(), anisotropy),
-  };
+/** Draws the faces one per animation frame, so no single task is long. Stops early if `cancelled()` turns true. */
+export async function buildTextures(
+  scale: number,
+  anisotropy: number,
+  cancelled: () => boolean,
+): Promise<CardTextures | null> {
+  const cards: CanvasTexture[] = [];
+  for (const kind of CARD_KINDS) {
+    await nextFrame();
+    if (cancelled()) return disposeAll(cards);
+    cards.push(toTexture(drawCard(kind, scale), anisotropy));
+  }
+  await nextFrame();
+  if (cancelled()) return disposeAll(cards);
+  const coin = toCoinTexture(drawCoin(), anisotropy);
+  const qr = toTexture(drawQr(), anisotropy);
+  return { cards, coin, qr };
 }
-
+function disposeAll(textures: CanvasTexture[]): null {
+  textures.forEach((texture) => texture.dispose());
+  return null;
+}
 /** Resolves once the faces used on the cards are ready (or after a short timeout, so the scene never hangs). */
 export function loadCardFonts(): Promise<void> {
   if (typeof document === "undefined" || !document.fonts) return Promise.resolve();

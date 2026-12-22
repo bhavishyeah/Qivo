@@ -1,7 +1,7 @@
 import { useThree } from "@react-three/fiber";
 import { useEffect, useState } from "react";
 import { buildTextures, loadCardFonts, type CardTextures } from "./cardTextures";
-import { isCompactDevice } from "./env";
+import { isCompactDevice, isLowEndDevice } from "./env";
 
 /** Draws the card faces once fonts are ready. Returns null until then. Disposes the textures on unmount. */
 export function useCardTextures(): CardTextures | null {
@@ -11,13 +11,21 @@ export function useCardTextures(): CardTextures | null {
   useEffect(() => {
     let cancelled = false;
     let made: CardTextures | null = null;
-    const scale = isCompactDevice() ? 1.5 : 2;
+    const scale = isLowEndDevice() ? 1 : isCompactDevice() ? 1.5 : 2;
     const anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
-    void loadCardFonts().then(() => {
-      if (cancelled) return;
-      made = buildTextures(scale, anisotropy);
-      setTextures(made);
-    });
+    void loadCardFonts()
+      .then(() => buildTextures(scale, anisotropy, () => cancelled))
+      .then((built) => {
+        if (!built) return;
+        if (cancelled) {
+          built.cards.forEach((texture) => texture.dispose());
+          built.coin.dispose();
+          built.qr.dispose();
+          return;
+        }
+        made = built;
+        setTextures(built);
+      });
     return () => {
       cancelled = true;
       made?.cards.forEach((texture) => texture.dispose());

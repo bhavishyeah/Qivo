@@ -20,3 +20,25 @@ export function hasWebGL(): boolean {
     return false;
   }
 }
+/** Few cores or little memory: lighter geometry, no antialiasing, smaller textures. 3D still renders. */
+export function isLowEndDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const { hardwareConcurrency, deviceMemory } = navigator as Navigator & { deviceMemory?: number };
+  return (
+    (typeof hardwareConcurrency === "number" && hardwareConcurrency > 0 && hardwareConcurrency <= 4) ||
+    (typeof deviceMemory === "number" && deviceMemory <= 4)
+  );
+}
+
+/** Pixel ratio ceiling for the canvas: 1.5 on touch screens and low-end devices, 2 elsewhere. */
+export function maxPixelRatio(): number {
+  return isCompactDevice() || isLowEndDevice() ? 1.5 : 2;
+}
+
+/** Resolves on the next animation frame, so long set-up work can be split across frames. */
+export function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 16);
+  });
+}

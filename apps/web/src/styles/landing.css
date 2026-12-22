@@ -242,16 +242,73 @@
 .l-canvas canvas {
   display: block;
 }
-
-/* Entrance: hidden only while the intro hook is about to animate it. */
-.l-hero[data-intro="pending"] [data-intro-item] {
+/* Static SVG poster painted with the page. The 3D canvas loads after first paint into the
+   same absolutely positioned slot and cross-fades over it, so nothing moves. */
+.l-poster {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+.l-poster svg {
+  width: min(78%, 360px);
+  height: auto;
+  max-height: 88%;
+}
+.l-hero-stage .l-canvas,
+.l-story-stage .l-canvas {
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.l-live > .l-poster {
   opacity: 0;
 }
-
-.l-hero[data-intro="pending"] [data-intro-line] {
-  transform: translateY(110%);
+.l-live .l-canvas {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .l-poster,
+  .l-hero-stage .l-canvas,
+  .l-story-stage .l-canvas {
+    transition: none;
+  }
 }
 
+/* Entrance: pure CSS so the headline paints without waiting for any script. Transform only, never
+   opacity 0 or fully clipped, so the text counts as painted (LCP) on the first frame. */
+@keyframes l-intro-line {
+  from {
+    transform: translateY(55%);
+  }
+}
+@keyframes l-intro-item {
+  from {
+    transform: translateY(18px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .l-hero [data-intro-line] {
+    animation: l-intro-line 1s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .l-hero .l-h1-line:nth-child(2) [data-intro-line] {
+    animation-delay: 110ms;
+  }
+  .l-hero .l-h1-line:nth-child(3) [data-intro-line] {
+    animation-delay: 220ms;
+  }
+  .l-hero [data-intro-item] {
+    animation: l-intro-item 0.8s ease-out backwards;
+    animation-delay: 350ms;
+  }
+  .l-hero .l-lede[data-intro-item] {
+    animation-delay: 440ms;
+  }
+  .l-hero .l-actions[data-intro-item] {
+    animation-delay: 530ms;
+  }
+}
 /* Marquee */
 .l-marquee {
   overflow: hidden;
