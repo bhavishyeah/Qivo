@@ -1575,7 +1575,12 @@ formRouter.post(
         });
         return;
       }
-      const signature = await getUploadSignatureForForm(slug);
+      const rawQuestionId: unknown = req.body?.questionId;
+      const questionId =
+        typeof rawQuestionId === "string" && rawQuestionId.length > 0 && rawQuestionId.length <= 100
+          ? rawQuestionId
+          : undefined;
+      const signature = await getUploadSignatureForForm(slug, questionId);
       // Never cache signatures (they are short-lived + per-request) and stop
       // any proxy/edge from caching this path's responses.
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { api, ApiRequestError } from "../lib/api";
@@ -25,6 +26,7 @@ import {
   DownloadIcon,
   FormPageHeader,
   PencilIcon,
+  PrinterIcon,
   ToolbarButton,
   ToolbarLink,
   TrashIcon,
@@ -442,7 +444,7 @@ export default function ResponseDashboardPage() {
   }
 
   return (
-    <main className="responses-shell">
+    <main className="responses-shell print:hidden">
       <FormPageHeader
         eyebrow="Responses"
         title={form?.title ?? "Form responses"}
@@ -774,7 +776,8 @@ function ResponseDetail({
   }
 
   return (
-    <div className="response-overlay" role="presentation" onClick={onClose}>
+    <>
+    <div className="response-overlay print:hidden" role="presentation" onClick={onClose}>
       <section
         className="response-detail"
         role="dialog"
@@ -801,14 +804,20 @@ function ResponseDetail({
               </span>
             </div>
           </div>
-          <button
-            className="close-button"
-            type="button"
-            onClick={onClose}
-            aria-label="Close response detail"
-          >
-            <CloseIcon />
-          </button>
+          <div className="response-detail-actions">
+            <button type="button" className="fp-btn" onClick={() => window.print()}>
+              <PrinterIcon />
+              <span>Print / save as PDF</span>
+            </button>
+            <button
+              className="close-button"
+              type="button"
+              onClick={onClose}
+              aria-label="Close response detail"
+            >
+              <CloseIcon />
+            </button>
+          </div>
         </div>
 
         <div className="answer-list">
@@ -843,6 +852,97 @@ function ResponseDetail({
           </div>
         ) : null}
       </section>
+    </div>
+    {createPortal(
+      <PrintableResponse response={response} form={form} questions={questions} label={summary.label} />,
+      document.body,
+    )}
+    </>
+  );
+}
+
+const PAYMENT_STATUS_LABEL: Record<ManualPaymentStatus, string> = {
+  pending: "Pending verification",
+  verified: "Verified",
+  rejected: "Rejected",
+};
+
+function printAnswer(value: unknown, question?: Question) {
+  if (question && isGridType(question.type)) return formatGridAnswer(question, value);
+  if (Array.isArray(value)) {
+    return value
+      .map((v) => (isOtherAnswer(v) ? formatOtherAnswer(v) : String(v).trim()))
+      .filter(Boolean)
+      .join(", ");
+  }
+  if (typeof value === "string" && /^https?:\/\//.test(value)) {
+    return (
+      <a className="print-file-link" href={value}>
+        View file
+      </a>
+    );
+  }
+  return formatResponseValue(value);
+}
+
+/**
+ * Print-only view of one response (A4, black on white). Rendered into <body> so the
+ * print stylesheet can hide the whole app and show just this block; on screen it
+ * is display:none.
+ */
+function PrintableResponse({
+  response,
+  form,
+  questions,
+  label,
+}: {
+  response: ResponseRecord;
+  form: FormRecord | null;
+  questions: Question[];
+  label: string;
+}) {
+  const manualPayment = getManualPayment(response.metadata);
+  const known = new Set(questions.map((q) => q.id));
+  const rows: Array<{ id: string; label: string; question?: Question }> = [
+    ...questions.map((q) => ({ id: q.id, label: plainLabel(q.label, questions), question: q })),
+    ...Object.keys(response.answers)
+      .filter((id) => !known.has(id))
+      .map((id) => ({ id, label: id })),
+  ];
+  return (
+    <div className="print-response" data-testid="print-response">
+      <h1>{form?.title ?? "Form response"}</h1>
+      <dl className="print-meta">
+        <div>
+          <dt>Respondent</dt>
+          <dd>{label}</dd>
+        </div>
+        <div>
+          <dt>Submitted</dt>
+          <dd>{formatSubmitted(response.submittedAt)}</dd>
+        </div>
+        {manualPayment ? (
+          <div>
+            <dt>Payment status</dt>
+            <dd>
+              {PAYMENT_STATUS_LABEL[manualPayment.status]}
+              {manualPayment.utr ? ` (UTR ${manualPayment.utr})` : ""}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      <ol className="print-answers">
+        {rows.map((row) => {
+          const answer = response.answers[row.id];
+          const empty = answer === undefined || answer === null || answer === "" || (Array.isArray(answer) && answer.length === 0);
+          return (
+            <li className="print-q" key={row.id}>
+              <p className="print-q-label">{row.label}</p>
+              <div className="print-q-answer">{empty ? "No answer" : printAnswer(answer, row.question)}</div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

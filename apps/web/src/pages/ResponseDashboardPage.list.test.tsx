@@ -106,6 +106,63 @@ describe("ResponseDashboardPage list", () => {
     expect(within(dialog).getByRole("button", { name: "Copy response ID" })).toBeTruthy();
   });
 
+  it("offers Print / save as PDF with a print-only block and print:hidden chrome", async () => {
+    const user = userEvent.setup();
+    const print = vi.fn();
+    vi.stubGlobal("print", print);
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path.includes("/responses-count")) return { count: 45 };
+      if (path.includes("/draws")) return { draws: [] };
+      if (path.endsWith(`/responses/${CUIDS[0]}`)) return { response: responses[0] };
+      if (path.includes("/responses")) return { responses };
+      return { form };
+    });
+    const { container } = await renderPage();
+    expect(document.body.querySelector(".print-response")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open response from asha@x.in" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Print / save as PDF" }));
+    expect(print).toHaveBeenCalledTimes(1);
+
+    const block = screen.getByTestId("print-response");
+    expect(block.parentElement).toBe(document.body);
+    expect(within(block).getByRole("heading", { name: "Survey" })).toBeTruthy();
+    expect(within(block).getByText("Respondent").nextElementSibling?.textContent).toBe("asha@x.in");
+    expect(within(block).getByText(/^15 Oct 2026, /)).toBeTruthy();
+    const labels = [...block.querySelectorAll(".print-q-label")].map((n) => n.textContent);
+    expect(labels).toEqual(["Your name", "Email", "City"]);
+    expect(within(block).getByText("Pune")).toBeTruthy();
+    // Page chrome and the on-screen dialog are hidden when printing.
+    expect(container.querySelector("main.print\\:hidden")).toBeTruthy();
+    expect(document.querySelector(".response-overlay.print\\:hidden")).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
+  it("prints file answers as links and the payment status", async () => {
+    const user = userEvent.setup();
+    const withFile = {
+      ...responses[0]!,
+      answers: { qn: "Asha Rao", qc: "https://res.cloudinary.com/demo/raw/upload/v1/cv.pdf" },
+      metadata: { manualPayment: { utr: "123456789012", status: "verified", submittedAt: "2026-10-15T00:00:00.000Z" } },
+    };
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path.includes("/responses-count")) return { count: 1 };
+      if (path.includes("/draws")) return { draws: [] };
+      if (path.endsWith(`/responses/${CUIDS[0]}`)) return { response: withFile };
+      if (path.includes("/responses")) return { responses: [withFile] };
+      return { form };
+    });
+    await renderPage();
+    await user.click(screen.getByRole("button", { name: /^Open response from / }));
+    await screen.findByRole("dialog");
+    const block = screen.getByTestId("print-response");
+    const link = block.querySelector("a.print-file-link") as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("https://res.cloudinary.com/demo/raw/upload/v1/cv.pdf");
+    expect(within(block).getByText("Payment status")).toBeTruthy();
+    expect(within(block).getByText(/Verified/)).toBeTruthy();
+    expect(within(block).getByText("No answer")).toBeTruthy();
+  });
+
   it("shows a compact three-column stat strip, the page count and no Lucky draw button", async () => {
     await renderPage();
     const strip = screen.getByLabelText("Response summary");

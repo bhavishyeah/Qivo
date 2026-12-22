@@ -48,6 +48,7 @@ import { plainPipedLabel, resolvePipedLabel } from "../lib/piping";
 import { stripRichText } from "../lib/richText";
 import RichText from "../components/RichText";
 import { isImageUrl, uploadToCloudinary } from "../lib/upload";
+import { allowedGroupLabels, buildAccept, validateUploadFile } from "../lib/fileUpload";
 import SignaturePad, { type SignaturePadHandle } from "../components/SignaturePad";
 import { useForceLightScheme } from "../lib/useForceLightScheme";
 import ManualUpiPayment from "../components/ManualUpiPayment";
@@ -85,16 +86,6 @@ import { loadRazorpayCheckout } from "../lib/razorpay";
 
 // ─── File type helpers ────────────────────────────────────────────────────────
 
-/** Maps known MIME types to their file extensions for the accept attribute. */
-const MIME_TO_EXT: Record<string, string> = {
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
-  "application/msword": ".doc",
-  "application/vnd.ms-excel": ".xls",
-  "application/vnd.ms-powerpoint": ".ppt",
-};
-
 /** Theme variables + font for a form's own page background, accent and font (end screens). */
 function themedShell(form: PublicForm): CSSProperties & Record<string, string> {
   const resolved = resolveTheme(form.schema.settings.theme, form.branding?.primaryColor);
@@ -103,31 +94,6 @@ function themedShell(form: PublicForm): CSSProperties & Record<string, string> {
     ...publicFormVars(resolved),
     ...(resolved.fontFamily ? { fontFamily: resolved.fontFamily } : {}),
   } as CSSProperties & Record<string, string>;
-}
-
-function buildAcceptString(mimeTypes: string[]): string {
-  const parts: string[] = [];
-  for (const mime of mimeTypes) {
-    parts.push(mime);
-    const ext = MIME_TO_EXT[mime];
-    if (ext) parts.push(ext);
-  }
-  return parts.join(",");
-}
-
-const MIME_FRIENDLY: Record<string, string> = {
-  "image/*": "Images",
-  "application/pdf": "PDF",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word (.docx)",
-  "application/msword": "Word (.doc)",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel (.xlsx)",
-  "application/vnd.ms-excel": "Excel (.xls)",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint (.pptx)",
-  "application/vnd.ms-powerpoint": "PowerPoint (.ppt)",
-};
-
-function friendlyFileTypes(mimeTypes: string[]): string {
-  return mimeTypes.map((m) => MIME_FRIENDLY[m] ?? m).join(", ");
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
@@ -1676,7 +1642,7 @@ export function QuestionField({
         slug,
         rawFile,
         (percent) => setUploadProgress(percent),
-        opts,
+        question.type === "FILE_UPLOAD" ? { ...opts, questionId: question.id } : opts,
       );
       // Store the delivered URL as the answer.
       onChange(question.id, secureUrl);
@@ -2068,15 +2034,16 @@ export function QuestionField({
           <input
             id={inputId}
             type="file"
-            accept={buildAcceptString(allowedTypes)}
+            accept={buildAccept(allowedTypes)}
             style={{ display: "none" }}
             disabled={uploading}
             aria-required={question.required ? true : undefined}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (!file) return;
-              if (file.size > maxSize * 1024 * 1024) {
-                setUploadError(`File too large. Maximum ${maxSize}MB allowed.`);
+              const problem = validateUploadFile(file, question.settings);
+              if (problem) {
+                setUploadError(problem);
                 return;
               }
               void uploadFileToCloudinary(file);
@@ -2132,7 +2099,7 @@ export function QuestionField({
               </p>
               <p className="upload-hint" style={{ margin: 0 }}>
                 Max {maxSize}MB
-                {allowedTypes.length > 0 ? ` · ${friendlyFileTypes(allowedTypes)}` : ""}
+                {allowedTypes.length > 0 ? ` · ${allowedGroupLabels(allowedTypes).join(", ")}` : ""}
               </p>
             </>
           )}

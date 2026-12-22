@@ -2540,6 +2540,20 @@ const MIME_EXTENSIONS: Record<string, string[]> = {
   "application/vnd.ms-powerpoint": ["ppt"],
 };
 
+/**
+ * Comma-separated extension list for Cloudinary's `allowed_formats` from a
+ * question's allowed MIME list, or undefined when no restriction applies.
+ */
+export function allowedFormatsForTypes(types: unknown): string | undefined {
+  if (!Array.isArray(types)) return undefined;
+  const exts = new Set<string>();
+  for (const mime of types) {
+    if (typeof mime !== "string") continue;
+    for (const e of MIME_EXTENSIONS[mime] ?? []) exts.add(e);
+  }
+  return exts.size > 0 ? [...exts].join(",") : undefined;
+}
+
 // Extensions treated as a valid signature image (strict subset of image/*).
 const SIGNATURE_EXTENSIONS = new Set(["png", "jpg", "jpeg"]);
 
@@ -3341,10 +3355,11 @@ export async function sendResponseDigests(now: Date = new Date()): Promise<numbe
  */
 export async function getUploadSignatureForForm(
   slug: string,
+  questionId?: string,
 ): Promise<CloudinarySignature> {
   const form = await prisma.form.findFirst({
     where: { slug, status: "PUBLISHED", deletedAt: null },
-    select: { id: true, workspace: { select: { organisation: { select: { status: true } } } } },
+    select: { id: true, schema: true, workspace: { select: { organisation: { select: { status: true } } } } },
   });
 
   if (!form) {
@@ -3356,7 +3371,19 @@ export async function getUploadSignatureForForm(
     throw new HttpError(403, "FORM_UNAVAILABLE", "This form is temporarily unavailable.");
   }
 
-  return signUpload(`qivo/forms/${form.id}`);
+  // When the upload is for a FILE_UPLOAD question with an allow-list, sign
+  // allowed_formats so Cloudinary itself rejects other file types.
+  let allowedFormats: string | undefined;
+  if (questionId) {
+    const question = getFormSchema(form.schema)
+      .sections.flatMap((s) => s.questions)
+      .find((q) => q.id === questionId);
+    if (question?.type === "FILE_UPLOAD") {
+      allowedFormats = allowedFormatsForTypes(question.settings?.allowedFileTypes);
+    }
+  }
+
+  return signUpload(`qivo/forms/${form.id}`, allowedFormats ? { allowedFormats } : undefined);
 }
 
 /**

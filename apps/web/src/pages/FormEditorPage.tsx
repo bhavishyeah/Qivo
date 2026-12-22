@@ -39,6 +39,7 @@ import { answerableQuestions, displayNumber, isAnswerable } from "../lib/questio
 import PopoverMenu, { type PopoverMenuItem } from "../components/PopoverMenu";
 import Logo from "../components/Logo";
 import QuestionTypeSelect from "../components/QuestionTypeSelect";
+import FileUploadSettings from "../components/FileUploadSettings";
 import { GridEditor } from "../components/GridEditor";
 import { IMAGE_SIZES } from "../components/QuestionImage";
 import { BlockGalleryEditor } from "../components/BlockGalleryEditor";
@@ -3403,59 +3404,7 @@ function QuestionCard({
             {isGridType(question.type) ? <GridEditor question={question} onChange={onChange} /> : null}
             {/* File upload settings */}
             {question.type === "FILE_UPLOAD" ? (
-              <div style={{marginTop: 14}}>
-                <label style={{display: "block", fontSize: "0.82rem", fontWeight: 750, marginBottom: 8}}>File upload settings</label>
-                <div style={{display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start"}}>
-                  <div>
-                    <label style={{display: "block", fontSize: "0.75rem", color: "var(--color-text-subtle)", marginBottom: 4}}>Max size (MB)</label>
-                    <input
-                      type="number"
-                      value={question.settings?.maxFileSizeMB ?? 5}
-                      min={1}
-                      max={50}
-                      onChange={(e) => onChange(question.id, { settings: { ...question.settings, maxFileSizeMB: Number(e.target.value) } })}
-                      style={{width: 80, border: "1px solid var(--color-border-strong)", borderRadius: 8, padding: "8px 10px"}}
-                    />
-                  </div>
-                  <div>
-                    <label style={{display: "block", fontSize: "0.75rem", color: "var(--color-text-subtle)", marginBottom: 4}}>Allowed file types</label>
-                    <div style={{display: "flex", flexDirection: "column", gap: 6}}>
-                      {([
-                        { label: "Images (jpg, png, gif, webp\u2026)", mime: "image/*" },
-                        { label: "PDF", mime: "application/pdf" },
-                        { label: "Word (.docx)", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
-                        { label: "Word legacy (.doc)", mime: "application/msword" },
-                        { label: "Excel (.xlsx)", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
-                        { label: "Excel legacy (.xls)", mime: "application/vnd.ms-excel" },
-                        { label: "PowerPoint (.pptx)", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
-                        { label: "PowerPoint legacy (.ppt)", mime: "application/vnd.ms-powerpoint" },
-                      ]).map(({ label, mime }) => {
-                        const allowed = question.settings?.allowedFileTypes ?? [];
-                        const checked = allowed.includes(mime);
-                        return (
-                          <label key={mime} style={{display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", cursor: "pointer"}}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => {
-                                const current = question.settings?.allowedFileTypes ?? [];
-                                const next = e.target.checked
-                                  ? [...current, mime]
-                                  : current.filter((t) => t !== mime);
-                                onChange(question.id, { settings: { ...question.settings, allowedFileTypes: next } });
-                              }}
-                            />
-                            {label}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-                <p className="muted" style={{marginTop: 6, fontSize: "0.75rem"}}>
-                  Select which file types respondents may upload.
-                </p>
-              </div>
+              <FileUploadSettings question={question} onChange={onChange} />
             ) : null}
 
             {/* Multi-entry preview */}

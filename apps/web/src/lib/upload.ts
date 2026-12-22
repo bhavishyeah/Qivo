@@ -101,7 +101,7 @@ export async function uploadToCloudinary(
   slug: string,
   rawFile: File,
   onProgress?: (percent: number) => void,
-  opts?: { skipCompression?: boolean },
+  opts?: { skipCompression?: boolean; questionId?: string },
 ): Promise<string> {
   // 0) For images, downscale + recompress in the browser before sending.
   // Signatures opt out: maybeCompressImage would re-encode a wide/high-DPI
@@ -120,8 +120,10 @@ export async function uploadToCloudinary(
         timestamp: number;
         signature: string;
         folder: string;
+        allowedFormats?: string;
       }>(`/api/forms/public/${slug}/upload-signature?t=${Date.now()}`, {
         ...(token ? { turnstileToken: token } : {}),
+        ...(opts?.questionId ? { questionId: opts.questionId } : {}),
       }),
     turnstileToken,
   );
@@ -143,6 +145,7 @@ type CloudinaryUploadSignature = {
   timestamp: number;
   signature: string;
   folder: string;
+  allowedFormats?: string;
 };
 
 /** POST a file to Cloudinary with a server signature; resolves to secure_url. */
@@ -157,6 +160,7 @@ function sendToCloudinary(
   body.append("timestamp", String(sig.timestamp));
   body.append("signature", sig.signature);
   body.append("folder", sig.folder);
+  if (sig.allowedFormats) body.append("allowed_formats", sig.allowedFormats);
 
   const resourceType = file.type.startsWith("image/") ? "image" : "raw";
   return new Promise<string>((resolve, reject) => {

@@ -108,6 +108,26 @@ test.describe('responses and reports (1280px)', () => {
     await expect(page.getByRole('dialog', { name: 'Filter responses' })).toHaveCount(0)
   })
 
+  test('response detail has a Print / save as PDF button and a print-only block', async ({ page, api }) => {
+    const form = seed(api)
+    const first = (api.responses.get(form.id) ?? [])[1]!
+    await page.route(`**/api/forms/${form.id}/responses/${first.id as string}`, (route) =>
+      route.fulfill({
+        headers: { 'access-control-allow-origin': '*' },
+        json: { success: true, data: { response: first } },
+      }),
+    )
+    await page.goto(`/forms/${form.id}/responses`)
+    await page.getByRole('button', { name: /Open response from person1@example.com/ }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: 'Print / save as PDF' })).toBeVisible()
+    await expect(page.getByTestId('print-response')).toBeHidden()
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.getByTestId('print-response')).toBeVisible()
+    await expect(dialog).toBeHidden()
+    await page.emulateMedia({ media: 'screen' })
+    await expect(dialog).toBeVisible()
+  })
   test('dark mode keeps the list and filter readable', async ({ page, api }) => {
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.addInitScript(() => document.documentElement.setAttribute('data-color-scheme', 'dark'))

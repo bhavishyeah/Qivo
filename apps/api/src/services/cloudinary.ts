@@ -15,6 +15,8 @@ export type CloudinarySignature = {
   timestamp: number;
   signature: string;
   folder: string;
+  /** Comma-separated formats Cloudinary will accept (signed); absent = any. */
+  allowedFormats?: string;
 };
 
 export function isCloudinaryConfigured(): boolean {
@@ -30,7 +32,10 @@ export function isCloudinaryConfigured(): boolean {
  * are signed, so the client must send exactly these (plus file + api_key +
  * timestamp + signature) to Cloudinary.
  */
-export function signUpload(folder: string): CloudinarySignature {
+export function signUpload(
+  folder: string,
+  opts?: { allowedFormats?: string },
+): CloudinarySignature {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   const apiKey = process.env.CLOUDINARY_API_KEY;
   const apiSecret = process.env.CLOUDINARY_API_SECRET;
@@ -48,6 +53,7 @@ export function signUpload(folder: string): CloudinarySignature {
     folder,
     timestamp,
   };
+  if (opts?.allowedFormats) paramsToSign["allowed_formats"] = opts.allowedFormats;
   const toSign = Object.keys(paramsToSign)
     .sort()
     .map((key) => `${key}=${paramsToSign[key]}`)
@@ -57,7 +63,14 @@ export function signUpload(folder: string): CloudinarySignature {
     .update(toSign + apiSecret)
     .digest("hex");
 
-  return { cloudName, apiKey, timestamp, signature, folder };
+  return {
+    cloudName,
+    apiKey,
+    timestamp,
+    signature,
+    folder,
+    ...(opts?.allowedFormats ? { allowedFormats: opts.allowedFormats } : {}),
+  };
 }
 
 const CLOUDINARY_URL_RE =

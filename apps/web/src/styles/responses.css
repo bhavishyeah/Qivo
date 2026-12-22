@@ -363,3 +363,97 @@
     padding: 0 12px;
   }
 }
+
+/* Response detail header actions: print button next to the close button. */
+.response-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+@media (max-width: 520px) {
+  .response-detail-actions .fp-btn span {
+    display: none;
+  }
+}
+
+/* Print / save as PDF: the block is rendered into <body> and is screen-hidden. */
+.print-response {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  body:has(> .print-response) > :not(.print-response) {
+    display: none !important;
+  }
+  .print-response {
+    display: block;
+    color: #000;
+    background: #fff;
+    font: 11pt/1.45 system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    overflow-wrap: anywhere;
+  }
+  .print-response h1 {
+    margin: 0 0 8mm;
+    font-size: 18pt;
+    line-height: 1.25;
+    color: #000;
+  }
+  .print-meta {
+    display: grid;
+    gap: 2mm;
+    margin: 0 0 8mm;
+    padding-bottom: 5mm;
+    border-bottom: 1px solid #000;
+  }
+  .print-meta div {
+    display: flex;
+    gap: 4mm;
+  }
+  .print-meta dt {
+    min-width: 32mm;
+    font-weight: 700;
+  }
+  .print-meta dd {
+    margin: 0;
+  }
+  .print-answers {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .print-q {
+    margin: 0 0 5mm;
+    padding-bottom: 3mm;
+    border-bottom: 1px solid #bbb;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-q-label {
+    margin: 0 0 1mm;
+    font-weight: 700;
+  }
+  .print-q-answer {
+    white-space: pre-wrap;
+  }
+  .print-response a {
+    color: #000;
+    text-decoration: underline;
+  }
+  .print-response a.print-file-link::after {
+    content: " (" attr(href) ")";
+    font-size: 9pt;
+  }
+}

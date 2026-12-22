@@ -94,6 +94,44 @@ export function validateBlockImages(images: unknown): string | null {
   return null;
 }
 
+/** Largest per-question upload size an owner may set (MB). Default stays 5. */
+export const MAX_FILE_UPLOAD_MB = 10;
+
+/** MIME vocabulary a FILE_UPLOAD question may allow (empty list = any of these). */
+export const FILE_UPLOAD_MIME_TYPES: readonly string[] = [
+  "image/*",
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.ms-powerpoint",
+];
+
+/** Validate FILE_UPLOAD settings: size cap and allow-list vocabulary. */
+export function validateFileUploadSettings(
+  settings: Record<string, unknown> | undefined,
+): string | null {
+  const size = settings?.["maxFileSizeMB"];
+  if (size !== undefined) {
+    if (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > MAX_FILE_UPLOAD_MB) {
+      return `The maximum file size must be a whole number from 1 to ${MAX_FILE_UPLOAD_MB} MB.`;
+    }
+  }
+  const types = settings?.["allowedFileTypes"];
+  if (types !== undefined) {
+    if (
+      !Array.isArray(types) ||
+      types.length > FILE_UPLOAD_MIME_TYPES.length ||
+      types.some((t) => typeof t !== "string" || !FILE_UPLOAD_MIME_TYPES.includes(t))
+    ) {
+      return "Allowed file types must come from the supported list.";
+    }
+  }
+  return null;
+}
+
 /**
  * Check the settings a question of `type` needs. Returns a message, or null
  * when valid (or when the type has no structured settings).
@@ -103,6 +141,7 @@ export function validateQuestionSettings(
   settings: Record<string, unknown> | undefined,
 ): string | null {
   if (type === "TEXT_BLOCK") return validateBlockImages(settings?.["images"]);
+  if (type === "FILE_UPLOAD") return validateFileUploadSettings(settings);
   if (type === "LINEAR_SCALE") {
     const { min, max } = scaleBounds(type, settings);
     if (!Number.isInteger(min) || (min !== 0 && min !== 1)) {

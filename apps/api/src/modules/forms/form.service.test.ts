@@ -18,6 +18,7 @@ import {
   computeQuizScore,
   computePeakDay,
   isAllowedUploadUrl,
+  allowedFormatsForTypes,
 } from "./form.service.js";
 
 // Minimal FormSchema builder for the shared answer-validation gate. We only
@@ -708,6 +709,46 @@ describe("computePeakDay", () => {
         { date: "2024-01-02", submissions: 0 },
       ]),
     ).toBeNull();
+  });
+});
+
+describe("FILE_UPLOAD per-question limits", () => {
+  const upload = (settings?: Record<string, unknown>) =>
+    schemaWith([{ id: "f", label: "CV", type: "FILE_UPLOAD", required: false, settings }]);
+  const url = (name: string) =>
+    `https://res.cloudinary.com/demo/raw/upload/v1/qivo/forms/f1/${name}`;
+
+  it("rejects a file whose type is outside the question's allowed groups", () => {
+    const schema = upload({ allowedFileTypes: ["application/pdf"] });
+    expect(() => validateSubmission(schema, { f: url("cv.pdf") })).not.toThrow();
+    expect(() => validateSubmission(schema, { f: url("cv.docx") })).toThrow();
+    expect(() => validateSubmission(schema, { f: url("photo.png") })).toThrow();
+  });
+
+  it("accepts every extension of a selected group and nothing else", () => {
+    const schema = upload({
+      allowedFileTypes: [
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-excel",
+      ],
+    });
+    expect(() => validateSubmission(schema, { f: url("a.xlsx") })).not.toThrow();
+    expect(() => validateSubmission(schema, { f: url("a.xls") })).not.toThrow();
+    expect(() => validateSubmission(schema, { f: url("a.pptx") })).toThrow();
+  });
+
+  it("accepts any supported type when the allow-list is empty or missing", () => {
+    expect(() => validateSubmission(upload({ allowedFileTypes: [] }), { f: url("a.docx") })).not.toThrow();
+    expect(() => validateSubmission(upload(), { f: url("a.png") })).not.toThrow();
+  });
+
+  it("maps allowed MIME types to a signed Cloudinary allowed_formats list", () => {
+    expect(allowedFormatsForTypes(undefined)).toBeUndefined();
+    expect(allowedFormatsForTypes([])).toBeUndefined();
+    expect(allowedFormatsForTypes(["application/pdf"])).toBe("pdf");
+    expect(allowedFormatsForTypes(["application/pdf", "application/msword"])).toBe("pdf,doc");
+    expect(allowedFormatsForTypes(["image/*"])).toContain("jpg");
+    expect(allowedFormatsForTypes(["bogus/type", 5])).toBeUndefined();
   });
 });
 
