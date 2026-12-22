@@ -40,6 +40,8 @@ jobs:
           hostpart="${rest#*@}"
           hostpart="${hostpart%%/*}"
           password="${creds#*:}"
+          dbuser="${creds%%:*}"
+          [ -n "$dbuser" ] && echo "::add-mask::$dbuser"
           [ -n "$password" ] && echo "::add-mask::$password"
           [ -n "$hostpart" ] && echo "::add-mask::$hostpart"
           echo "::add-mask::${hostpart%%:*}"
@@ -73,7 +75,7 @@ jobs:
               --format=custom --compress=9 --no-owner --no-privileges \
               --file="$dump" "$DATABASE_BACKUP_URL" 2> "$errlog"; then
             echo "::error::pg_dump failed. Output with connection strings removed:"
-            sed -E 's#postgres(ql)?://[^[:space:]]+#[redacted-url]#g' "$errlog" | head -n 20
+            sed -E 's#postgres(ql)?://[^[:space:]]+#[redacted-url]#g; s#postgres\.[A-Za-z0-9]+#[redacted-user]#g' "$errlog" | head -n 20
             rm -f "$dump"
             exit 1
           fi

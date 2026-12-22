@@ -31,6 +31,12 @@ export function assertSafeRestoreTarget(raw) {
   if (!/^postgres(ql)?:$/.test(url.protocol)) {
     throw new Error("Restore target must be a postgres:// URL.");
   }
+  // libpq and node-postgres let these query parameters override the host in the URL.
+  for (const key of url.searchParams.keys()) {
+    if (/^(host|hostaddr|service|options|servicefile|sslrootcert)$/i.test(key)) {
+      throw new Error(`Refusing restore target with the "${key}" query parameter.`);
+    }
+  }
   if (REFUSED_HOSTS.test(url.hostname) || REFUSED_HOSTS.test(raw)) {
     throw new Error(`Refusing hosted database host "${url.hostname}".`);
   }
@@ -98,6 +104,7 @@ export async function runDrill({ dump, target, keep }, log = console.log) {
   await admin.connect();
   const drillUrl = new URL(base.toString());
   drillUrl.pathname = `/${dbName}`;
+  assertSafeRestoreTarget(drillUrl.toString());
   try {
     await admin.query(`CREATE DATABASE ${quoteIdent(dbName)}`);
     const res = spawnSync(

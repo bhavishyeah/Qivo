@@ -34,6 +34,10 @@ describe("restore drill target guard", () => {
     "postgresql://u:p@db.example.com:5432/x",
     "postgresql://localhost.evil.com:5432/x",
     "postgresql://u:p@evil.com:5432/x?host=localhost",
+    "postgresql://u@localhost/db?host=10.1.2.3",
+    "postgresql://u@localhost/db?hostaddr=8.8.8.8",
+    "postgresql://u@localhost/db?HOST=db.example.com",
+    "postgresql://u@localhost/db?service=prod",
     "mysql://root@localhost/x",
     "not a url",
     "",
@@ -44,7 +48,7 @@ describe("restore drill target guard", () => {
   it("refuses a hosted name hidden in the query string", () => {
     expect(() =>
       drill.assertSafeRestoreTarget("postgresql://u@localhost/x?options=supabase"),
-    ).toThrow(/hosted/);
+    ).toThrow(/query parameter/);
   });
 });
 
