@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 30
     env:
       PG_MAJOR: "17"
+      AGE_VERSION: "v1.4.0"
       MIN_DUMP_BYTES: "10240"
     steps:
       - name: Mask secrets
@@ -52,7 +53,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y -qq "postgresql-client-${PG_MAJOR}" age
+          sudo apt-get install -y -qq "postgresql-client-${PG_MAJOR}"
+          # Ubuntu's age package is too old for post-quantum (age1pq1...) recipients.
+          curl -fsSL -o "$RUNNER_TEMP/age.tar.gz" \
+            "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/age/age" /usr/local/bin/age
           "/usr/lib/postgresql/${PG_MAJOR}/bin/pg_dump" --version
           age --version
 
