@@ -1,0 +1,288 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Real entitlement rules over a mocked DB: proves each enforcement point in
+// form.service.ts returns the right typed error and leaves grandfathered paths open.
+const prismaMock = vi.hoisted(() => {
+  const m = {
+    form: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), findMany: vi.fn() },
+    formVersion: { create: vi.fn(), findFirst: vi.fn() },
+    formTemplate: { findFirst: vi.fn(), create: vi.fn() },
+    formAnalytics: { create: vi.fn() },
+    workspace: { findUnique: vi.fn(), count: vi.fn() },
+    workspaceMember: { findUnique: vi.fn(), findMany: vi.fn() },
+    user: { findUnique: vi.fn() },
+    $transaction: vi.fn(),
+    $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(),
+  };
+  return m;
+});
+vi.mock("../../db/prisma.js", () => ({ default: prismaMock }));
+vi.mock("../notifications/notification.service.js", () => ({
+  notifyFormEvent: vi.fn(() => Promise.resolve()),
+  createNotification: vi.fn(() => Promise.resolve({})),
+}));
+vi.mock("../audit/audit.service.js", () => ({ logAction: vi.fn(() => Promise.resolve()) }));
+vi.mock("../../services/webhookDelivery.js", () => ({
+  sendWebhooksForResponse: vi.fn(),
+  buildResponseCreatedPayload: vi.fn(),
+  sendFormEventWebhooks: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("../../services/email.js", () => ({
+  sendNewResponseNotificationEmail: vi.fn(),
+  sendResponseConfirmationEmail: vi.fn(),
+  sendResponseDigestEmail: vi.fn(),
+}));
+vi.mock("../../services/cloudinary.js", () => ({ signUpload: vi.fn() }));
+vi.mock("../../services/responseEditToken.js", () => ({ signEditToken: vi.fn(), verifyEditToken: vi.fn() }));
+vi.mock("../../services/razorpay.js", () => ({
+  createRazorpayOrder: vi.fn(),
+  getPublicKeyId: vi.fn(),
+  isRazorpayConfigured: vi.fn(() => false),
+  isValidAmountPaise: vi.fn(() => true),
+  MIN_PAISE: 100,
+  MAX_PAISE: 15_000_000,
+  paiseToRupees: (p: number) => p / 100,
+  verifyPaymentSignature: vi.fn(),
+  verifyWebhookSignature: vi.fn(),
+}));
+const service = await import("./form.service.js");
+const { clock } = await import("../entitlements/entitlements.service.js");
+const { updateFormPosterSchema } = await import("./form.schemas.js");
+const { POSTER_LAYOUTS, POSTER_SIZES, hasUnsafeChar, isRealLocalDateTime, sanitizePoster } = await import("./poster.js");
+
+const NOW = new Date("2026-06-10T00:00:00.000Z");
+type Over = Record<string, unknown>;
+
+function schema(settings: Over = {}) {
+  return {
+    version: 1,
+    sections: [
+      { id: "s1", title: "S", questions: [{ id: "q1", label: "Q", type: "SHORT_TEXT", required: false }] },
+    ],
+    settings: { collectEmail: false, allowMultipleResponses: true, ...settings },
+  };
+}
+function formRow(settings: Over = {}, over: Over = {}) {
+  return {
+    id: "form_1",
+    workspaceId: "ws_1",
+    ownerId: "u1",
+    title: "My Form",
+    slug: "my-form",
+    description: null,
+    status: "DRAFT",
+    version: 1,
+    folderId: null,
+    deletedAt: null,
+    schema: schema(settings),
+    workspace: { name: "W", logoUrl: null, primaryColor: null },
+    ...over,
+  };
+}
+function savedSettings(call: "update" | "create"): Over {
+  const arg = prismaMock.form[call].mock.calls[0]?.[0] as { data: { schema: { settings: Over } } };
+  return arg.data.schema.settings;
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  clock.now = () => NOW;
+  prismaMock.$transaction.mockImplementation(async (cb: (tx: typeof prismaMock) => unknown) => cb(prismaMock));
+  prismaMock.$executeRaw.mockResolvedValue(1);
+  prismaMock.$queryRaw.mockResolvedValue([{ count: 0 }]);
+  prismaMock.user.findUnique.mockResolvedValue({ email: "owner@example.com", passGrantedAt: null });
+  prismaMock.workspaceMember.findUnique.mockResolvedValue({ role: "OWNER" });
+  prismaMock.workspaceMember.findMany.mockResolvedValue([]);
+  prismaMock.workspace.count.mockResolvedValue(1);
+  prismaMock.workspace.findUnique.mockResolvedValue({
+    id: "ws_1",
+    name: "W",
+    kind: "PERSONAL",
+    ownerId: "u1",
+    owner: { email: "owner@example.com", passGrantedAt: null },
+    organisation: null,
+  });
+  prismaMock.form.update.mockImplementation(async (a: { data: Over }) => ({ ...formRow(), ...a.data }));
+  prismaMock.form.create.mockImplementation(async (a: { data: Over }) => ({ id: "new", ...a.data }));
+  prismaMock.formVersion.create.mockResolvedValue({});
+  prismaMock.formAnalytics.create.mockResolvedValue({});
+});
+
+const POSTER = {
+  tagline: "Join us",
+  venue: "Main Hall",
+  startsAt: "2026-03-14T18:00",
+  layout: "forest",
+  size: "square",
+};
+
+describe("poster literal lists (drift guard, mirrored in the web tests)", () => {
+  it("matches the agreed enums", () => {
+    expect([...POSTER_LAYOUTS]).toEqual(["plum", "forest", "cherry", "indigo", "wine", "accent"]);
+    expect([...POSTER_SIZES]).toEqual(["story", "square", "link"]);
+  });
+});
+
+describe("hasUnsafeChar", () => {
+  it.each([
+    ["plain", false],
+    ["Caf\u00E9 \u0939\u093F\u0928\u094D\u0926\u0940", false],
+    ["a\nb", true],
+    ["a\u0000b", true],
+    ["a\u007Fb", true],
+    ["a\u202Eb", true],
+    ["a\u2066b", true],
+    ["a\u200Fb", true],
+    ["a\u200Db", false],
+  ])("%j -> %s", (value, expected) => {
+    expect(hasUnsafeChar(value)).toBe(expected);
+  });
+});
+
+describe("isRealLocalDateTime", () => {
+  it.each([
+    ["2026-03-14T18:00", true],
+    ["2026-02-30T10:00", false],
+    ["2026-13-01T10:00", false],
+    ["2026-03-14T24:00", false],
+    ["2026-03-14T10:60", false],
+    ["1999-12-31T10:00", false],
+    ["2101-01-01T10:00", false],
+    ["2028-02-29T10:00", true],
+    ["2026-02-29T10:00", false],
+    ["2026-03-14 18:00", false],
+    ["2026-03-14T18:00:00", false],
+  ])("%s -> %s", (value, expected) => {
+    expect(isRealLocalDateTime(value)).toBe(expected);
+  });
+});
+
+describe("updateFormPosterSchema", () => {
+  it("accepts a full valid poster and `{}`", () => {
+    expect(updateFormPosterSchema.parse(POSTER)).toEqual(POSTER);
+    expect(updateFormPosterSchema.parse({})).toEqual({});
+  });
+  it("treats blank strings as absent", () => {
+    expect(updateFormPosterSchema.parse({ tagline: "  ", venue: "", startsAt: "" })).toEqual({});
+  });
+  it("trims and enforces limits at exactly 80 / 120", () => {
+    expect(updateFormPosterSchema.parse({ tagline: ` ${"a".repeat(80)} ` }).tagline).toHaveLength(80);
+    expect(() => updateFormPosterSchema.parse({ tagline: "a".repeat(81) })).toThrow();
+    expect(updateFormPosterSchema.parse({ venue: "v".repeat(120) }).venue).toHaveLength(120);
+    expect(() => updateFormPosterSchema.parse({ venue: "v".repeat(121) })).toThrow();
+  });
+  it("rejects impossible dates, unknown enums, control and bidi characters", () => {
+    expect(() => updateFormPosterSchema.parse({ startsAt: "2026-02-30T10:00" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ startsAt: "tomorrow" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ layout: "neon" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ size: "huge" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ tagline: "a\nb" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ venue: "a\u202Eb" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ venue: "a\u0000b" })).toThrow();
+  });
+  it("rejects unknown keys, so the Made with Qivo mark cannot be switched off", () => {
+    expect(() => updateFormPosterSchema.parse({ hideBranding: true })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ watermark: false })).toThrow();
+  });
+});
+
+describe("sanitizePoster", () => {
+  it("drops corrupt fields and blanks and never throws", () => {
+    expect(sanitizePoster(null)).toBeUndefined();
+    expect(sanitizePoster("x")).toBeUndefined();
+    expect(sanitizePoster([])).toBeUndefined();
+    expect(sanitizePoster({ tagline: "  ", layout: "neon", size: 3, startsAt: "2026-02-30T10:00" })).toBeUndefined();
+    expect(sanitizePoster({ ...POSTER, tagline: "a".repeat(81), hideBranding: true })).toEqual({
+      venue: "Main Hall",
+      startsAt: "2026-03-14T18:00",
+      layout: "forest",
+      size: "square",
+    });
+  });
+});
+
+describe("updateFormPoster", () => {
+  it("stores the poster, keeps unrelated settings and rebuilds from the locked fresh read", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow({ allowPartialSave: true, theme: { accentColor: "#112233" } }));
+    await service.updateFormPoster("form_1", "u1", updateFormPosterSchema.parse(POSTER));
+    expect(prismaMock.$queryRaw).toHaveBeenCalled();
+    const settings = savedSettings("update");
+    expect(settings.poster).toEqual(POSTER);
+    expect(settings.allowPartialSave).toBe(true);
+    expect(settings.theme).toEqual({ accentColor: "#112233" });
+  });
+  it("`{}` clears an existing poster", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow({ poster: POSTER }));
+    await service.updateFormPoster("form_1", "u1", updateFormPosterSchema.parse({}));
+    expect(savedSettings("update")).not.toHaveProperty("poster");
+  });
+  it("a blank tagline is never stored", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow());
+    await service.updateFormPoster("form_1", "u1", updateFormPosterSchema.parse({ tagline: "  ", size: "link" }));
+    expect(savedSettings("update").poster).toEqual({ size: "link" });
+  });
+});
+
+describe("other writers of schema.settings", () => {
+  it("updateFormSettings keeps the stored poster", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow({ poster: POSTER }));
+    await service.updateFormSettings("form_1", "u1", {
+      collectEmail: true,
+      allowMultipleResponses: true,
+      confirmationMessage: "Thanks",
+    } as never);
+    expect(savedSettings("update").poster).toEqual(POSTER);
+  });
+  it("a form saved before the feature (no poster key) still loads and saves", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow());
+    await service.updateFormSettings("form_1", "u1", {
+      collectEmail: true,
+      allowMultipleResponses: true,
+      confirmationMessage: "Thanks",
+    } as never);
+    expect(savedSettings("update")).not.toHaveProperty("poster");
+  });
+  it("getPublicForm does not ship the poster to respondents", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow({ poster: POSTER }, { status: "PUBLISHED" }));
+    const result = await service.getPublicForm("my-form");
+    expect(JSON.stringify(result)).not.toContain("Main Hall");
+  });
+  it("duplicateForm keeps layout, size, tagline and venue but drops startsAt", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow({ poster: POSTER }));
+    await service.duplicateForm("form_1", "u1");
+    expect(savedSettings("create").poster).toEqual({
+      tagline: "Join us",
+      venue: "Main Hall",
+      layout: "forest",
+      size: "square",
+    });
+  });
+  it("duplicateForm leaves no poster key when only a date was stored", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow({ poster: { startsAt: "2026-03-14T18:00" } }));
+    await service.duplicateForm("form_1", "u1");
+    expect(savedSettings("create")).not.toHaveProperty("poster");
+  });
+  it("restoreFormVersion keeps the CURRENT poster and ignores the snapshot's", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow({ poster: POSTER }, { status: "PUBLISHED" }));
+    prismaMock.formVersion.findFirst.mockResolvedValue({
+      title: "Old",
+      description: null,
+      schema: schema({ poster: { tagline: "Old tagline" } }),
+    });
+    await service.restoreFormVersion("form_1", 1, "u1");
+    expect(savedSettings("update").poster).toEqual(POSTER);
+  });
+  it("saveFormAsTemplate stores no poster", async () => {
+    prismaMock.form.findFirst.mockResolvedValue(formRow({ poster: POSTER }));
+    prismaMock.formTemplate.create.mockResolvedValue({ id: "t1", name: "T" });
+    await service.saveFormAsTemplate("form_1", "u1", { name: "T" });
+    const arg = prismaMock.formTemplate.create.mock.calls[0]?.[0] as { data: { schema: { settings: Over } } };
+    expect(arg.data.schema.settings).not.toHaveProperty("poster");
+  });
+  it("createFormFromCustomTemplate drops a poster found in a stored template", async () => {
+    prismaMock.formTemplate.findFirst.mockResolvedValue({ id: "t1", schema: schema({ poster: POSTER }) });
+    await service.createFormFromCustomTemplate({ templateId: "t1", workspaceId: "ws_1", ownerId: "u1", title: "X" });
+    expect(savedSettings("create")).not.toHaveProperty("poster");
+  });
+});

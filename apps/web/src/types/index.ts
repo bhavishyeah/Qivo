@@ -1,3 +1,5 @@
+import type { PosterSettings } from "../lib/poster/posterTypes";
+
 export type QuestionType =
   | "SHORT_TEXT"
   | "LONG_TEXT"
@@ -151,6 +153,8 @@ export type FormSchema = {
         };
     // Response capacity ("seats left"). Off by default (absent = unlimited).
     capacity?: { enabled: boolean; limit: number };
+    // Share-card poster details (tagline, date/time, venue, layout, size). Absent = defaults.
+    poster?: PosterSettings | undefined;
     // Manual UPI payment (no gateway). Mutually exclusive with `payment`.
     manualUpi?: {
       enabled: boolean;

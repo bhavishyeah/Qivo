@@ -7,6 +7,14 @@ import {
   isValidUtr,
 } from "./manualPayment.js";
 import { SELF_HOSTED_FONT_FAMILIES } from "./formFonts.generated.js";
+import {
+  POSTER_LAYOUTS,
+  POSTER_SIZES,
+  POSTER_TAGLINE_MAX,
+  POSTER_VENUE_MAX,
+  hasUnsafeChar,
+  isRealLocalDateTime,
+} from "./poster.js";
 import { validateQuestionImageUrl } from "./questionImage.js";
 import { validateQuestionSettings } from "./questionTypes.js";
 import {
@@ -208,6 +216,39 @@ export const updateFormSettingsSchema = z.object({
 export type UpdateFormSettingsInput = z.infer<
   typeof updateFormSettingsSchema
 >;
+
+// Poster ("share card") details. Replace semantics: the body is the whole poster
+// object and `{}` clears it. strictObject so a crafted body can never store keys
+// such as `hideBranding`: the "Made with Qivo" mark is not configurable.
+const blankToUndef = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+
+const posterLine = (max: number) =>
+  z.preprocess(
+    blankToUndef,
+    z
+      .string()
+      .trim()
+      .max(max)
+      .refine((v) => !hasUnsafeChar(v), "Remove line breaks and control characters.")
+      .optional(),
+  );
+
+export const updateFormPosterSchema = z.strictObject({
+  tagline: posterLine(POSTER_TAGLINE_MAX),
+  startsAt: z.preprocess(
+    blankToUndef,
+    z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+      .refine(isRealLocalDateTime, "Enter a real date and time.")
+      .optional(),
+  ),
+  venue: posterLine(POSTER_VENUE_MAX),
+  layout: z.enum(POSTER_LAYOUTS).optional(),
+  size: z.enum(POSTER_SIZES).optional(),
+});
+
+export type UpdateFormPosterInput = z.infer<typeof updateFormPosterSchema>;
 
 export const createFormSchema = z.object({
   workspaceId: z.string().min(1),

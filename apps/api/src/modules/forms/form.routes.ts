@@ -25,6 +25,7 @@ import {
   updateFormSchema,
   updateQuestionSchema,
   updateFormSettingsSchema,
+  updateFormPosterSchema,
   saveAsTemplateSchema,
   reportQuerySchema,
   trackEventSchema,
@@ -94,6 +95,7 @@ import {
   updateForm,
   updateQuestion,
   updateFormSettings,
+  updateFormPoster,
   saveFormAsTemplate,
   listTemplatesForWorkspace,
   createFormFromCustomTemplate,
@@ -1419,6 +1421,48 @@ formRouter.patch(
         req.user.id,
         input,
       );
+
+      res.json({
+        success: true,
+        data: { form },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+formRouter.patch(
+  "/:formId/poster",
+  requireAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (!req.user) {
+        res.status(401).json({
+          success: false,
+          error: {
+            code: "UNAUTHENTICATED",
+            message: "Authentication is required.",
+          },
+        });
+        return;
+      }
+
+      const formId = req.params.formId;
+
+      if (typeof formId !== "string") {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: "INVALID_FORM_ID",
+            message: "A valid form ID is required.",
+          },
+        });
+        return;
+      }
+
+      const input = updateFormPosterSchema.parse(req.body);
+      const form = await updateFormPoster(formId, req.user.id, input);
 
       res.json({
         success: true,

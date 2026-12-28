@@ -107,7 +107,9 @@ import {
   validateGridAnswer,
   validateQuestionSettings,
 } from "./questionTypes.js";
+import { sanitizePoster, type PosterSettings } from "./poster.js";
 import type {
+  UpdateFormPosterInput,
   UpdateFormSettingsInput,
   SaveDraftInput,
 } from "./form.schemas.js";
@@ -327,6 +329,8 @@ type FormSchema = {
     luckyDraw?: {
       mode: "multiple" | "once";
     };
+    // Share-card poster details. Absent = defaults. Set only via PATCH /:formId/poster.
+    poster?: PosterSettings;
     // Manual UPI (owner-collected payments). Absent = off. See manualPayment.ts.
     manualUpi?: {
       enabled: boolean;
@@ -470,6 +474,12 @@ function getFormSchema(value: unknown): FormSchema {
       ...(() => {
         const mode = (candidate?.settings?.luckyDraw as { mode?: unknown } | null | undefined)?.mode;
         return mode === "once" || mode === "multiple" ? { luckyDraw: { mode } } : {};
+      })(),
+      // Poster details (share card). Each field is re-validated on read; this
+      // whitelist must carry `poster` or it would be dropped on every write.
+      ...(() => {
+        const poster = sanitizePoster(candidate?.settings?.poster);
+        return poster ? { poster } : {};
       })(),
       // Carry manualUpi through only when well-formed; each optional field is
       // spread only when it passes its validator, so a corrupt block degrades
@@ -1140,6 +1150,35 @@ export async function updateFormSettings(
       data: { schema: toPrismaJson(buildUpdatedSchema(freshSchema)) },
     });
   }, { timeout: 10_000, maxWait: 5_000 });
+}
+
+/**
+ * Replace the form's poster (share card) details. Whole-object semantics: `{}`
+ * clears them. Rebuilt from a locked fresh read so concurrent edits survive.
+ */
+export async function updateFormPoster(
+  formId: string,
+  userId: string,
+  input: UpdateFormPosterInput,
+) {
+  await getEditableForm(formId, userId);
+
+  const poster = sanitizePoster(input);
+
+  return prisma.$transaction(async (tx) => {
+    const fresh = await lockFormRow(tx, formId);
+    const base = getFormSchema(fresh.schema);
+    const { poster: previous, ...otherSettings } = base.settings;
+    void previous;
+    const next: FormSchema = {
+      ...base,
+      settings: { ...otherSettings, ...(poster ? { poster } : {}) },
+    };
+    return tx.form.update({
+      where: { id: formId },
+      data: { schema: toPrismaJson(next) },
+    });
+  });
 }
 
 export async function deleteForm(
@@ -2007,8 +2046,10 @@ export async function getPublicForm(
     capacity,
     manualUpi,
     luckyDraw,
+    poster,
     ...publicSettings
   } = schema.settings;
+  void poster;
   void luckyDraw;
   void responseNotification;
   void sendConfirmationEmail;
@@ -4554,8 +4595,16 @@ export async function duplicateForm(
   // A copy is always a DRAFT and never inherits the schedule, so it cannot enter
   // the active-form count at creation. Gated payment features the target
   // workspace may not use are switched off (config kept).
-  const { scheduledPublishAt, ...carriedSettings } = schema.settings;
+  // The poster layout/size/tagline/venue are reusable; its date is not (a copy is
+  // usually a new date, and a stale date on a poster is harmful).
+  const { scheduledPublishAt, poster: sourcePoster, ...otherSettings } = schema.settings;
   void scheduledPublishAt;
+  const { startsAt: sourceStartsAt, ...posterWithoutDate } = sourcePoster ?? {};
+  void sourceStartsAt;
+  const carriedSettings: FormSchema["settings"] = {
+    ...otherSettings,
+    ...(Object.keys(posterWithoutDate).length > 0 ? { poster: posterWithoutDate } : {}),
+  };
   const allowance = await getGatedAllowance(prisma, form.workspaceId, { id: userId });
   const copySchema: FormSchema = {
     ...schema,
@@ -4727,7 +4776,11 @@ export async function saveFormAsTemplate(
 ) {
   const form = await getEditableForm(formId, userId);
 
-  const snapshot = getFormSchema(form.schema);
+  const fullSnapshot = getFormSchema(form.schema);
+  // A template must not carry an event's date, venue or tagline.
+  const { poster: snapshotPoster, ...snapshotSettings } = fullSnapshot.settings;
+  void snapshotPoster;
+  const snapshot: FormSchema = { ...fullSnapshot, settings: snapshotSettings };
 
   const template = await prisma.formTemplate.create({
     data: {
@@ -4850,8 +4903,11 @@ export async function createFormFromCustomTemplate(input: {
     scheduledCloseAt,
     manualUpi,
     luckyDraw,
+    poster,
     ...carriedSettings
   } = rebuilt.settings;
+  // Belt and braces: a poster found in an older or hand-edited template is dropped.
+  void poster;
   void scheduledPublishAt;
   void scheduledCloseAt;
   void manualUpi;
@@ -5043,12 +5099,18 @@ export async function restoreFormVersion(
   // Restoring is an edit and is never refused: gated payment features the plan
   // no longer allows are switched off (config kept) and the schedule is dropped
   // (the form becomes a DRAFT, so it must not silently count as scheduled).
-  const { scheduledPublishAt, ...restoredSettings } = versionSchema.settings;
+  const { scheduledPublishAt, poster: versionPoster, ...restoredSettings } = versionSchema.settings;
   void scheduledPublishAt;
+  void versionPoster;
+  // The poster is share presentation, not form content: keep the CURRENT one.
+  const currentPoster = getFormSchema(form.schema).settings.poster;
   const restoreAllowance = await getGatedAllowance(prisma, form.workspaceId, { id: userId });
   const schema: FormSchema = {
     ...versionSchema,
-    settings: sanitizeSettingsForEntitlements(restoredSettings, restoreAllowance),
+    settings: {
+      ...sanitizeSettingsForEntitlements(restoredSettings, restoreAllowance),
+      ...(currentPoster ? { poster: currentPoster } : {}),
+    },
   };
 
   const updated = await prisma.form.update({

@@ -11,6 +11,7 @@ import "./styles/pages.css";
 import "./styles/select.css";
 import "./styles/datetime-picker.css";
 import "./styles/panels.css";
+import "./styles/poster.css";
 
 import AuthGuard from "./components/AuthGuard";
 import AppLayout from "./components/AppLayout";

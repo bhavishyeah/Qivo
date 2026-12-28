@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import { api, ApiRequestError } from "../lib/api";
 import { InvitePeople } from "../components/InvitePeople";
+import { PosterSection } from "../components/poster/PosterSection";
 import type { FormRecord } from "../types";
+
+type ShareTab = "link" | "poster";
+
+const TABS: { id: ShareTab; label: string }[] = [
+  { id: "link", label: "Link & QR" },
+  { id: "poster", label: "Poster" },
+];
 
 export default function FormSharePage() {
   const { formId } = useParams<{ formId: string }>();
@@ -12,6 +20,9 @@ export default function FormSharePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState<ShareTab>(() =>
+    window.location.hash === "#poster" ? "poster" : "link",
+  );
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -116,16 +127,55 @@ export default function FormSharePage() {
 
   const isPublished = form.status === "PUBLISHED";
 
+  function selectTab(next: ShareTab) {
+    setTab(next);
+    const hash = next === "poster" ? "#poster" : "";
+    window.history.replaceState(null, "", window.location.pathname + window.location.search + hash);
+  }
+
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = TABS.length - 1;
+    let target = -1;
+    if (event.key === "ArrowRight") target = index === last ? 0 : index + 1;
+    else if (event.key === "ArrowLeft") target = index === 0 ? last : index - 1;
+    else if (event.key === "Home") target = 0;
+    else if (event.key === "End") target = last;
+    if (target < 0) return;
+    event.preventDefault();
+    const next = TABS[target]!.id;
+    selectTab(next);
+    document.getElementById(`share-tab-${next}`)?.focus();
+  }
+
   return (
     <main className="page-shell">
-      <section className="auth-card" style={{ width: "min(100%, 640px)", maxWidth: 640 }}>
+      <section className={`auth-card share-shell${tab === "poster" ? " is-wide" : ""}`}>
         <p className="eyebrow">Share & QR</p>
 
         <h1 style={{ fontSize: "clamp(1.8rem, 4vw, 2.5rem)" }}>
           {form.title}
         </h1>
 
-        {!isPublished ? (
+        <div className="share-tabs" role="tablist" aria-label="Share options">
+          {TABS.map((t, index) => (
+            <button
+              key={t.id}
+              id={`share-tab-${t.id}`}
+              type="button"
+              role="tab"
+              className={`share-tab${tab === t.id ? " is-active" : ""}`}
+              aria-selected={tab === t.id}
+              aria-controls={`share-panel-${t.id}`}
+              tabIndex={tab === t.id ? 0 : -1}
+              onClick={() => selectTab(t.id)}
+              onKeyDown={(e) => onTabKeyDown(e, index)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "link" && !isPublished ? (
           <div
             className="submit-error"
             style={{ marginBottom: 24, background: "var(--color-warning-tint)", color: "var(--color-warning-text)" }}
@@ -135,6 +185,12 @@ export default function FormSharePage() {
           </div>
         ) : null}
 
+        {tab === "poster" ? (
+          <div role="tabpanel" id="share-panel-poster" aria-labelledby="share-tab-poster" className="share-panel">
+            <PosterSection form={form} publicUrl={publicUrl} />
+          </div>
+        ) : (
+        <div role="tabpanel" id="share-panel-link" aria-labelledby="share-tab-link" className="share-panel">
         <div style={{ marginBottom: 28 }}>
           <label
             style={{
@@ -236,6 +292,9 @@ export default function FormSharePage() {
           </Link>
         </div>
 
+        </div>
+        )}
+
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           <Link className="secondary-link" to={`/forms/${formId}/edit`}>
             ← Back to editor
@@ -246,7 +305,7 @@ export default function FormSharePage() {
         </div>
       </section>
 
-      <InvitePeople formId={formId!} />
+      {tab === "link" ? <InvitePeople formId={formId!} /> : null}
     </main>
   );
 }
