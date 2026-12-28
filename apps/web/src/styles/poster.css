@@ -265,26 +265,23 @@
 }
 
 .poster-swatches {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: var(--space-3);
   padding: var(--space-1);
   margin: calc(var(--space-1) * -1);
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
 }
 .poster-swatch {
-  flex: 0 0 88px;
   flex-direction: column;
   gap: var(--space-2);
-  min-height: 112px;
-  scroll-snap-align: start;
+  min-width: 0;
   color: var(--color-text);
 }
 .poster-swatch-art {
   position: relative;
   display: block;
-  width: 88px;
-  height: 88px;
+  width: 100%;
+  aspect-ratio: 1;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   overflow: hidden;

@@ -394,7 +394,7 @@ function indigoGeometry(env: Env): PosterGeometry {
     decor: [{ kind: "rect", rect: rect(0, 0, W, bandH), fill: dark }],
     zones: [
       zoneCfg("band", bandZone, bandColors, "left", "top", true, true, false, false, true),
-      zoneCfg("meta", metaZone, metaColors, "left", "top", false, false, false, true, true, size === "square"),
+      zoneCfg("meta", metaZone, metaColors, "left", "top", false, false, false, true, true),
     ],
     qr: {
       plate, plateFill: "#FFFFFF", modules: dark, border: { color: dark, width: 3 }, radius,
@@ -679,13 +679,7 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Conce
       y += RULE_H + built.gaps.ruleMeta;
     }
   }
-  built.rows.forEach((row, index) => {
-    if (index > 0) {
-      if (!z.icons && built.gaps.row >= 12) {
-        const ly = y - built.gaps.row / 2;
-        ops.push({ kind: "line", x1: ax - 14, y1: ly, x2: ax + 14, y2: ly, color: colors.fg, width: 2, alpha: 0.5 });
-      }
-    }
+  built.rows.forEach((row) => {
     const textH = row.fit.height;
     if (z.icons) {
       ops.push({
