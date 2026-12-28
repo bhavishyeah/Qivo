@@ -37,3 +37,6 @@ playwright-report/
 *.dump
 *.dump.age
 *.sql.gz
+
+# Secret: nightly database backup encryption key. Never commit.
+qivo-backup-key.txt
