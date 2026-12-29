@@ -29,6 +29,17 @@ export const env = {
   RATE_LIMIT_IP_MAX: positiveInt("RATE_LIMIT_IP_MAX", 10000),
   RATE_LIMIT_PUBLIC_MAX: positiveInt("RATE_LIMIT_PUBLIC_MAX", 1000),
   TRUST_PROXY_HOPS: positiveInt("TRUST_PROXY_HOPS", 1),
+  // Respondent sign-in: sliding sessions (renewed on use), signup and auth
+  // limits, and the public-form anonymous limits. See .env.example.
+  SESSION_SLIDING_DAYS: Math.min(positiveInt("SESSION_SLIDING_DAYS", 365), 3650),
+  RESPONDENT_SIGNUP_LIMIT_PER_HOUR: positiveInt("RESPONDENT_SIGNUP_LIMIT_PER_HOUR", 500),
+  AUTH_FAIL_MAX: positiveInt("AUTH_FAIL_MAX", 10),
+  AUTH_FAIL_IP_MAX: positiveInt("AUTH_FAIL_IP_MAX", 300),
+  RATE_LIMIT_PUBLIC_ANON_IP_MAX: positiveInt("RATE_LIMIT_PUBLIC_ANON_IP_MAX", 5000),
+  RATE_LIMIT_PUBLIC_IP_MAX: Math.max(
+    positiveInt("RATE_LIMIT_PUBLIC_IP_MAX", 10000),
+    positiveInt("RATE_LIMIT_PUBLIC_ANON_IP_MAX", 5000),
+  ),
   RESPONSE_EDIT_SECRET: optional(
     "RESPONSE_EDIT_SECRET",
     "dev-insecure-response-edit-secret-change-me",

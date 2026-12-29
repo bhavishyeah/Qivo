@@ -4,6 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // real network/DB call can happen. The DB-gated true-concurrency check lives at
 // the bottom and is skipped unless DATABASE_URL is set (see the file's end).
 
+vi.mock("./respondentSignin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./respondentSignin.js")>()),
+  // Existing tests exercise the anonymous flow: the platform sign-in switch is off.
+  getPlatformRespondentSignin: vi.fn().mockResolvedValue({ enabled: false, requireVerifiedEmail: false }),
+}));
 const prismaMock = vi.hoisted(() => ({
   form: { findFirst: vi.fn(), update: vi.fn() },
   formResponse: { findFirst: vi.fn(), create: vi.fn(), count: vi.fn() },
@@ -444,7 +449,8 @@ describe("submitFormResponse — paid path capacity guard", () => {
       name: "FORM_FULL",
     });
     // The payment was never linked to a response (invariant preserved).
-    expect(tx.payment.update).not.toHaveBeenCalled();
+    // Only the claim (updateMany) ran; the link never happened.
+    expect(tx.payment.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("saves and links the payment when a seat is available", async () => {
@@ -466,12 +472,11 @@ describe("submitFormResponse — paid path capacity guard", () => {
 
     const result = await submitFormResponse("my-form", paidInput);
     expect(result.id).toBe("cresp9");
-    expect(tx.payment.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { razorpayOrderId: "order_1" },
-        data: { responseId: "cresp9" },
-      }),
-    );
+    // Conditional link: only an unlinked payment, owner untouched when sign-in is off.
+    expect(tx.payment.updateMany).toHaveBeenLastCalledWith({
+      where: { razorpayOrderId: "order_1", responseId: null },
+      data: { responseId: "cresp9" },
+    });
   });
 });
 

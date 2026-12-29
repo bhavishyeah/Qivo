@@ -108,6 +108,12 @@ model User {
   organisationsApplied  Organisation[] @relation("OrganisationApplicant")
   organisationsApproved Organisation[] @relation("OrganisationApprover")
   formDraws             FormDraw[]     @relation("FormDrawCreator")
+
+  // Respondent sign-in at submit (migration 20261217000000_respondent_signin).
+  consentAt             DateTime?
+  consentVersion        String?
+  signupSource          String? // "form" when created from the respondent prompt; null = app signup
+  paymentsPaid          Payment[]      @relation("PaymentPayer")
 }
 
 model Session {
@@ -116,6 +122,8 @@ model Session {
   tokenHash String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
+  // Sliding sessions (respondent accounts) are renewed on use.
+  sliding   Boolean  @default(false)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -340,7 +348,16 @@ model FormResponse {
   respondent User? @relation(fields: [respondentId], references: [id], onDelete: SetNull)
   payment    Payment?
 
+  // Respondent sign-in: the account id, set only when sign-in is required and
+  // the form allows one response per account (UNIQUE with NULLs distinct).
+  accountKey    String?
+  // Client idempotency key, honoured only when respondentId is stored.
+  submissionKey String?
+
   @@unique([formId, respondentEmail])
+  @@unique([formId, accountKey])
+  @@unique([formId, submissionKey])
+  @@index([respondentId, submittedAt])
   @@index([formId])
   @@index([respondentId])
   @@index([submittedAt])
@@ -426,6 +443,7 @@ model FormAnalytics {
 
   @@index([formId, event])
   @@index([formId, createdAt])
+  @@index([event, createdAt])
 }
 
 enum WebhookDeliveryStatus {
@@ -497,9 +515,13 @@ model Payment {
 
   form     Form          @relation(fields: [formId], references: [id], onDelete: Cascade)
   response FormResponse? @relation(fields: [responseId], references: [id], onDelete: SetNull)
+  // Account that created the order; set only when respondent sign-in was required.
+  userId   String?
+  payer    User?         @relation("PaymentPayer", fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([formId])
   @@index([status])
+  @@index([userId])
 }
 
 enum FormReportReason {
@@ -551,4 +573,12 @@ model FormDraw {
   createdBy User? @relation("FormDrawCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([formId])
+}
+
+/// Small key/value table for platform-wide switches (key = "respondentSignin").
+model PlatformSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
 }

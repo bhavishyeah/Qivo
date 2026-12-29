@@ -137,6 +137,8 @@ export const manualPaymentStatusSchema = z.strictObject({
 export const updateFormSettingsSchema = z.object({
   collectEmail: z.boolean(),
   allowMultipleResponses: z.boolean(),
+  // Ask respondents to sign in before submitting. Omitted = unchanged.
+  requireRespondentSignin: z.boolean().optional(),
   confirmationMessage: z.string().trim().max(1000),
   // ISO 8601 datetime strings. Validated so a bad value can't silently disable
   // scheduled publish/close (an Invalid Date makes the comparisons no-op).
@@ -436,6 +438,9 @@ export const submitResponseSchema = z.object({
     .optional(),
   // Manual UPI proof. No amount/status field: the server derives both.
   manualPayment: manualPaymentInputSchema.optional(),
+  // Client-minted idempotency key. Honoured only when the response is stored
+  // with an account (sign-in required); ignored otherwise.
+  submissionKey: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
 });
 
 // Body for POST /public/:slug/payment/order. The respondent's answers + email
@@ -483,7 +488,8 @@ export const responseListQuerySchema = z.object({
 // a crafted body like { event: "submission" } is rejected with a 400 and the
 // endpoint can never inject an arbitrary analytics event. See design §1.
 export const trackEventSchema = z.object({
-  event: z.literal("start"),
+  event: z.enum(["start", "signin_prompt", "signin_dismiss"]),
+  attemptId: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
 });
 
 export type TrackEventInput = z.infer<typeof trackEventSchema>;

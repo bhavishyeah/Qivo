@@ -14,6 +14,32 @@ export function createWorkspaceSlug(name: string): string {
   return `${base || "workspace"}-${randomBytes(4).toString("hex")}`;
 }
 
+/**
+ * Creates the user's personal workspace only when they belong to none. The
+ * advisory lock makes two parallel calls create one workspace.
+ */
+export async function ensurePersonalWorkspace(userId: string, name: string) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"personal-ws:" + userId}))`;
+    const existing = await tx.workspaceMember.count({ where: { userId } });
+    if (existing > 0) return { created: false as const };
+    const display = name.trim() || "My";
+    const workspace = await tx.workspace.create({
+      data: {
+        name: `${display}'s Workspace`,
+        slug: createWorkspaceSlug(display),
+        type: "PERSONAL",
+        ownerId: userId,
+        members: { create: { userId, role: "OWNER" } },
+      },
+    });
+    return {
+      created: true as const,
+      workspace: { id: workspace.id, name: workspace.name, slug: workspace.slug },
+    };
+  });
+}
+
 export async function createWorkspace(input: {
   name: string;
   ownerId: string;

@@ -162,6 +162,12 @@ export async function deleteAccount(
         workspacesDeleted = ownedIds.length;
       }
 
+      // Deleting the account unlinks identity from responses (respondentId is set
+      // null by the relation) and clears the duplicate-control keys on them.
+      await tx.formResponse.updateMany({
+        where: { respondentId: userId },
+        data: { accountKey: null, submissionKey: null },
+      });
       await tx.user.delete({ where: { id: userId } });
     },
     { timeout: 30_000 },
@@ -218,6 +224,9 @@ export async function exportAccountData(userId: string) {
       emailVerified: true,
       avatarUrl: true,
       createdAt: true,
+      consentAt: true,
+      consentVersion: true,
+      signupSource: true,
     },
   });
   if (!user) {

@@ -6,7 +6,7 @@ import {
 } from "../../middleware/auth.js";
 import prisma from "../../db/prisma.js";
 import { createWorkspaceSchema, updateWorkspaceSchema, updateWorkspaceBrandingSchema } from "./workspace.schemas.js";
-import { createWorkspace } from "./workspace.service.js";
+import { createWorkspace, ensurePersonalWorkspace } from "./workspace.service.js";
 
 const workspaceRouter: ExpressRouter = Router();
 
@@ -73,6 +73,27 @@ workspaceRouter.get(
   },
 );
 
+// Respondent accounts have no workspace until they first open the app. This
+// creates the personal one once (idempotent, serialized per user).
+workspaceRouter.post(
+  "/ensure-personal",
+  requireAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (!req.user) {
+        res.status(401).json({
+          success: false,
+          error: { code: "UNAUTHENTICATED", message: "Authentication is required." },
+        });
+        return;
+      }
+      const result = await ensurePersonalWorkspace(req.user.id, req.user.name);
+      res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 workspaceRouter.post(
   "/",
   requireAuth,

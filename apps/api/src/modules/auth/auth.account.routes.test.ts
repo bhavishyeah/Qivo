@@ -9,6 +9,7 @@ vi.hoisted(() => {
 const prismaMock = vi.hoisted(() => ({
   session: { findUnique: vi.fn() },
   user: { findUnique: vi.fn() },
+  workspaceMember: { count: vi.fn().mockResolvedValue(1) },
 }));
 vi.mock("../../db/prisma.js", () => ({ default: prismaMock }));
 

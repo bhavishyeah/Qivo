@@ -16,6 +16,27 @@ import {
 } from "../entitlements/entitlements.assert.js";
 import { PLATFORM_AUDIT_WORKSPACE_ID } from "../entitlements/entitlements.constants.js";
 import { HttpError } from "../../utils/httpError.js";
+import { CURRENT_CONSENT_VERSION } from "../auth/consent.js";
+import {
+  getPlatformRespondentSignin,
+  guardsOneResponsePerAccount,
+  resolveRespondentSignin,
+  type ResolvedRespondentSignin,
+} from "./respondentSignin.js";
+import {
+  PaymentLinkConflict,
+  ReplaySignal,
+  alreadyResponded,
+  assertSigninSatisfied,
+  classifyInsertConflict,
+  findOwnedPaymentReplay,
+  isResponseEditable,
+  isUniqueViolation,
+  paymentMismatchError,
+  submissionKeyConflict,
+  type SubmitCaller,
+} from "./respondentGuards.js";
+import { getSigninFunnel } from "./signinAnalytics.js";
 import { getGatedAllowance, lockActiveForms } from "../entitlements/entitlements.service.js";
 import { sanitizeSettingsForEntitlements } from "../entitlements/entitlements.sanitize.js";
 import { signUpload, type CloudinarySignature } from "../../services/cloudinary.js";
@@ -293,6 +314,8 @@ type FormSchema = {
     collectEmail: boolean;
     allowMultipleResponses: boolean;
     allowPartialSave: boolean;
+    /** Ask respondents to sign in before submitting. Missing = on. */
+    requireRespondentSignin?: boolean;
     shuffleQuestions?: boolean;
     scheduledPublishAt?: string | null;
     scheduledCloseAt?: string | null;
@@ -365,6 +388,9 @@ function getFormSchema(value: unknown): FormSchema {
         candidate?.settings?.allowMultipleResponses ?? true,
       allowPartialSave:
         candidate?.settings?.allowPartialSave ?? false,
+      ...(typeof candidate?.settings?.requireRespondentSignin === "boolean"
+        ? { requireRespondentSignin: candidate.settings.requireRespondentSignin }
+        : {}),
       ...(candidate?.settings?.shuffleQuestions !== undefined
         ? { shuffleQuestions: candidate.settings.shuffleQuestions }
         : {}),
@@ -690,6 +716,7 @@ export async function createForm(input: {
         settings: {
           collectEmail: false,
           allowMultipleResponses: true,
+          requireRespondentSignin: true,
         },
       },
     },
@@ -999,10 +1026,26 @@ export async function updateFormSettings(
     throw error;
   }
 
+  if (input.requireRespondentSignin !== undefined) {
+    const from = storedSettings.requireRespondentSignin !== false;
+    if (from !== input.requireRespondentSignin) {
+      void logAction({
+        workspaceId: form.workspaceId,
+        userId,
+        action: "FORM_SETTINGS_RESPONDENT_SIGNIN",
+        entityType: "form",
+        entityId: form.id,
+        metadata: { from, to: input.requireRespondentSignin },
+      }).catch((err) => console.error("logAction FORM_SETTINGS_RESPONDENT_SIGNIN failed:", err));
+    }
+  }
   const buildUpdatedSchema = (base: FormSchema): FormSchema => ({
     ...base,
     settings: {
       ...base.settings,
+      ...(input.requireRespondentSignin !== undefined
+        ? { requireRespondentSignin: input.requireRespondentSignin }
+        : {}),
       ...(input.collectEmail !== undefined
         ? {
             collectEmail:
@@ -1988,6 +2031,7 @@ const NOT_ORG_SUSPENDED = {
 
 export async function getPublicForm(
   slug: string,
+  opts: { analytics?: boolean } = {},
 ) {
   // Only PUBLISHED forms are ever publicly reachable. Fetching DRAFT/APPROVED/
   // CHANGES_REQUESTED forms here would leak unpublished form structure to anyone
@@ -2027,9 +2071,12 @@ export async function getPublicForm(
   }
 
   // Track view (fire-and-forget; never let analytics failure break form load)
-  void prisma.formAnalytics
-    .create({ data: { formId: form.id, event: "view" } })
-    .catch((err) => console.error("formAnalytics view tracking failed:", err));
+  // `analytics: false` (the respondent rejected optional analytics) skips the count.
+  if (opts.analytics !== false) {
+    void prisma.formAnalytics
+      .create({ data: { formId: form.id, event: "view" } })
+      .catch((err) => console.error("formAnalytics view tracking failed:", err));
+  }
 
   const schema = getFormSchema(form.schema);
 
@@ -2047,10 +2094,18 @@ export async function getPublicForm(
     manualUpi,
     luckyDraw,
     poster,
+    requireRespondentSignin,
     ...publicSettings
   } = schema.settings;
   void poster;
   void luckyDraw;
+  void requireRespondentSignin;
+  // Effective sign-in requirement (platform switch AND form switch), computed here
+  // so the public page and the submit endpoint agree.
+  const respondentSignin = resolveRespondentSignin(
+    await getPlatformRespondentSignin(),
+    schema.settings,
+  );
   void responseNotification;
   void sendConfirmationEmail;
   void payment;
@@ -2078,6 +2133,11 @@ export async function getPublicForm(
     description: form.description,
     // Boolean only: respondents see a neutral warning, never report details.
     flagged: form.flaggedAt !== null,
+    respondentSignin: {
+      required: respondentSignin.required,
+      requireVerifiedEmail: respondentSignin.requireVerifiedEmail,
+      consentVersion: CURRENT_CONSENT_VERSION,
+    },
     branding: {
       workspaceName: form.workspace.name,
       logoUrl: form.workspace.logoUrl,
@@ -2182,6 +2242,7 @@ export async function createPaymentOrder(
     email?: string | undefined;
     requestedAmount?: number | undefined;
   },
+  caller?: SubmitCaller,
 ) {
   const form = await prisma.form.findFirst({
     where: { slug, deletedAt: null, status: "PUBLISHED" },
@@ -2198,7 +2259,18 @@ export async function createPaymentOrder(
 
   const schema = getFormSchema(form.schema);
   const payment = schema.settings.payment;
-
+  // Sign-in gate BEFORE validation, Razorpay or any Payment row, so every
+  // payment is tied to an account when sign-in is required.
+  const signin = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings);
+  assertSigninSatisfied(signin, caller);
+  if (caller && guardsOneResponsePerAccount(signin, schema.settings)) {
+    const prior = await prisma.formResponse.findFirst({
+      where: { formId: form.id, respondentId: caller.id },
+      select: { id: true },
+    });
+    // Money is never taken for a response that cannot be created.
+    if (prior) throw alreadyResponded(prior.id);
+  }
   if (!payment?.enabled) {
     const error = new Error("This form does not require payment.");
     error.name = "PAYMENT_NOT_REQUIRED";
@@ -2306,6 +2378,8 @@ export async function createPaymentOrder(
       currency: "INR",
       status: "created",
       notes: { slug },
+      // Only when sign-in is required: the payer account owns this order.
+      ...(signin.required && caller ? { userId: caller.id } : {}),
     },
   });
 
@@ -3503,6 +3577,8 @@ async function insertResponseWithCapacity(
   data: {
     formId: string;
     respondentId?: string;
+    accountKey?: string | null | undefined;
+    submissionKey?: string | null | undefined;
     respondentEmail: string | null;
     answers: Prisma.InputJsonValue;
     metadata: Prisma.InputJsonValue;
@@ -3530,15 +3606,24 @@ async function insertResponseWithCapacity(
   // the insert for this form.
   const rows = await tx.$queryRaw<FormResponseRow[]>(
     Prisma.sql`
-      INSERT INTO "FormResponse" ("id", "formId", "respondentId", "respondentEmail", "answers", "metadata", "submittedAt")
-      SELECT ${id}, ${data.formId}, ${respondentId}, ${data.respondentEmail}, ${answersJson}::jsonb, ${metadataJson}::jsonb, now()
+      INSERT INTO "FormResponse" ("id", "formId", "respondentId", "accountKey", "submissionKey", "respondentEmail", "answers", "metadata", "submittedAt")
+      SELECT ${id}, ${data.formId}, ${respondentId}, ${data.accountKey ?? null}, ${data.submissionKey ?? null}, ${data.respondentEmail}, ${answersJson}::jsonb, ${metadataJson}::jsonb, now()
       WHERE (SELECT count(*) FROM "FormResponse" WHERE "formId" = ${form.id}) < ${limit}
-      ON CONFLICT ("formId", "respondentEmail") DO NOTHING
+      ON CONFLICT DO NOTHING
       RETURNING *
     `,
   );
 
   if (rows.length === 0) {
+    // (3a) Keyed conflicts first, under the same lock and BEFORE the capacity
+    // count, so a lost-success retry of the last seat gets its response back
+    // instead of FORM_FULL.
+    await classifyInsertConflict(tx, {
+      formId: data.formId,
+      respondentId: data.respondentId ?? null,
+      submissionKey: data.submissionKey,
+      accountKey: data.accountKey,
+    });
     // (3) Disambiguate full vs. duplicate. Re-read the count under the same lock.
     const countRows = await tx.$queryRaw<Array<{ count: bigint }>>(
       Prisma.sql`SELECT count(*)::bigint AS count FROM "FormResponse" WHERE "formId" = ${form.id}`,
@@ -3579,8 +3664,9 @@ export async function submitFormResponse(
     manualPayment?:
       | { utr: string; proofUrl?: string | undefined }
       | undefined;
+    submissionKey?: string | undefined;
   },
-  respondentId?: string,
+  caller?: SubmitCaller,
 ) {
   const form = await prisma.form.findFirst({
     where: {
@@ -3625,7 +3711,24 @@ export async function submitFormResponse(
     razorpayPaymentId: string;
     razorpaySignature: string;
   } | null = null;
-
+  // Respondent sign-in gate. The server recomputes the requirement from the
+  // database on every call; the client never decides. Runs before any payment
+  // verification, payment lookup or answer validation.
+  const resolvedSignin: ResolvedRespondentSignin = resolveRespondentSignin(
+    await getPlatformRespondentSignin(),
+    schema.settings,
+  );
+  assertSigninSatisfied(resolvedSignin, caller);
+  // The account is stored on the response ONLY when the requirement is effective.
+  const respondentId = resolvedSignin.required && caller ? caller.id : undefined;
+  const accountKey =
+    caller && guardsOneResponsePerAccount(resolvedSignin, schema.settings) ? caller.id : null;
+  const replayResult = (row: Awaited<ReturnType<typeof prisma.formResponse.create>>) => ({
+    ...row,
+    quizScore: computeQuizScore(schema, row.answers as Record<string, unknown>),
+    editToken: computeEditToken(schema, row.id),
+    replayed: true as const,
+  });
   if (paymentEnabled) {
     if (!input.payment) {
       const error = new Error("Payment is required to submit this form.");
@@ -3684,6 +3787,16 @@ export async function submitFormResponse(
       throw error;
     }
 
+    // Owner check, only when sign-in is required: an order created by another
+    // account can never be used by this caller.
+    if (
+      resolvedSignin.required &&
+      caller &&
+      orderPayment.userId !== null &&
+      orderPayment.userId !== caller.id
+    ) {
+      throw paymentMismatchError();
+    }
     // Idempotency short-circuit: now that the order is bound to this form AND
     // the signature is verified, if this payment id already linked a response,
     // return the IDENTICAL shape the first submit returned (not a bare row).
@@ -3691,9 +3804,8 @@ export async function submitFormResponse(
       where: { razorpayPaymentId },
     });
     if (claimed?.responseId) {
-      const existingResponse = await prisma.formResponse.findUnique({
-        where: { id: claimed.responseId },
-      });
+      // Step 0: only the owner (or an anonymous legacy payment) gets the replay.
+      const existingResponse = await findOwnedPaymentReplay(claimed, caller);
       if (existingResponse) {
         // quizScore from the STORED answers (what was actually persisted),
         // not the retry's input.answers; editToken minted fresh (matches a
@@ -3851,6 +3963,26 @@ if (
   }
 }
 
+// Idempotent replay and one-response-per-account pre-check (friendly fast
+// path; the unique indexes below are the real arbiters under a race).
+if (respondentId !== undefined) {
+  if (!paidPayment && input.submissionKey) {
+    const keyed = await prisma.formResponse.findUnique({
+      where: { formId_submissionKey: { formId: form.id, submissionKey: input.submissionKey } },
+    });
+    if (keyed) {
+      if (keyed.respondentId === respondentId) return replayResult(keyed);
+      throw submissionKeyConflict();
+    }
+  }
+  if (accountKey !== null) {
+    const prior = await prisma.formResponse.findFirst({
+      where: { formId: form.id, respondentId },
+      select: { id: true },
+    });
+    if (prior) throw alreadyResponded(prior.id);
+  }
+}
 const responseMetadata: Record<
   string,
   unknown
@@ -3873,9 +4005,13 @@ const respondentEmail =
     ? normalizedEmail
     : null;
 
+const submissionKey =
+  respondentId !== undefined && !paidPayment ? (input.submissionKey ?? null) : null;
 const responseCreateData = {
   formId: form.id,
   ...(respondentId !== undefined ? { respondentId } : {}),
+  ...(accountKey !== null ? { accountKey } : {}),
+  ...(submissionKey !== null ? { submissionKey } : {}),
   respondentEmail,
   answers: input.answers as Prisma.InputJsonValue,
   metadata: responseMetadata as Prisma.InputJsonValue,
@@ -3890,7 +4026,20 @@ function duplicateResponseError(): Error {
   return error;
 }
 
+// A unique violation outside the paid transaction: classify by lookup in a
+// fixed order (replay, foreign key, account, then the email duplicate).
+const conflictFormId = form.id;
+async function throwForUniqueViolation(): Promise<never> {
+  await classifyInsertConflict(prisma, {
+    formId: conflictFormId,
+    respondentId: respondentId ?? null,
+    submissionKey,
+    accountKey,
+  });
+  throw duplicateResponseError();
+}
 let response;
+try {
 if (paidPayment) {
   // Paid path: claim → create → link in ONE transaction so a crash can never
   // strand a `verified` Payment with no linked response (all-or-nothing).
@@ -3992,11 +4141,24 @@ if (paidPayment) {
     }
 
     // (c) Link the payment to the created response (status already verified).
-    await tx.payment.update({
-      where: { razorpayOrderId },
-      data: { responseId: created.id },
+    // Conditional link: only an unlinked payment that is unowned or owned by
+    // this caller. Zero rows means a concurrent submit linked it first; the
+    // sentinel rolls this transaction back and step 0 re-runs outside it.
+    const linked = await tx.payment.updateMany({
+      where:
+        resolvedSignin.required && caller
+          ? {
+              razorpayOrderId,
+              responseId: null,
+              OR: [{ userId: null }, { userId: caller.id }],
+            }
+          : { razorpayOrderId, responseId: null },
+      data:
+        resolvedSignin.required && caller
+          ? { userId: caller.id, responseId: created.id }
+          : { responseId: created.id },
     });
-
+    if (linked.count === 0) throw new PaymentLinkConflict();
     return created;
   });
 } else if (schema.settings.capacity?.enabled) {
@@ -4031,7 +4193,7 @@ if (paidPayment) {
       err instanceof Prisma.PrismaClientKnownRequestError &&
       err.code === "P2002"
     ) {
-      throw duplicateResponseError();
+      await throwForUniqueViolation();
     }
     throw err;
   }
@@ -4046,12 +4208,41 @@ if (paidPayment) {
       err instanceof Prisma.PrismaClientKnownRequestError &&
       err.code === "P2002"
     ) {
-      throw duplicateResponseError();
+      await throwForUniqueViolation();
     }
     throw err;
   }
 }
 
+} catch (err) {
+  if (err instanceof ReplaySignal) return replayResult(err.row);
+  if (paidPayment && (err instanceof PaymentLinkConflict || isUniqueViolation(err))) {
+    // Step 0 again, outside the aborted transaction.
+    const fresh = await prisma.payment.findUnique({
+      where: { razorpayOrderId: paidPayment.razorpayOrderId },
+    });
+    const owned = fresh ? await findOwnedPaymentReplay(fresh, caller) : null;
+    if (owned) {
+      return {
+        ...owned,
+        quizScore: computeQuizScore(schema, owned.answers as Record<string, unknown>),
+        editToken: computeEditToken(schema, owned.id),
+      };
+    }
+    if (err instanceof PaymentLinkConflict) throw paymentMismatchError();
+    await classifyInsertConflict(prisma, {
+      formId: form.id,
+      respondentId: respondentId ?? null,
+      accountKey,
+    });
+    console.warn(
+      `[razorpay] unique violation after verified payment order=${paidPayment.razorpayOrderId}`,
+    );
+  }
+  // Any other unique violation: lookup in the fixed order, else the email duplicate.
+  if (isUniqueViolation(err)) await throwForUniqueViolation();
+  throw err;
+}
 // Track submission analytics + milestone notification (fire-and-forget, but
 // with a .catch so a failure can't surface as an unhandled rejection).
 void (async () => {
@@ -4507,6 +4698,7 @@ export async function listFormResponses(
       },
       // id is a stable tiebreaker so cursor paging can't skip/repeat rows
       // that share the same submittedAt timestamp.
+      include: { respondent: { select: { name: true, email: true, emailVerified: true } } },
       orderBy: [
         { submittedAt: "desc" },
         { id: "desc" },
@@ -4546,11 +4738,20 @@ export async function listFormResponses(
   const numberOf = new Map(numbers.map((r) => [r.id, Number(r.n)]));
 
   return {
-    responses: items.map((r) => ({ ...r, responseNumber: numberOf.get(r.id) ?? null })),
+    responses: items.map((r) => withoutRespondentKeys({ ...r, responseNumber: numberOf.get(r.id) ?? null })),
     nextCursor,
   };
 }
 
+/** The organiser never needs the duplicate-control keys (accountKey is an account id). */
+function withoutRespondentKeys<T extends { accountKey?: unknown; submissionKey?: unknown }>(
+  row: T,
+): Omit<T, "accountKey" | "submissionKey"> {
+  const { accountKey, submissionKey, ...rest } = row;
+  void accountKey;
+  void submissionKey;
+  return rest;
+}
 export async function getFormResponse(
   formId: string,
   responseId: string,
@@ -4567,8 +4768,8 @@ export async function getFormResponse(
         id: responseId,
         formId: form.id,
       },
+      include: { respondent: { select: { name: true, email: true, emailVerified: true } } },
     });
-
   if (!response) {
     const error = new Error(
       "Response not found.",
@@ -4576,8 +4777,7 @@ export async function getFormResponse(
     error.name = "RESPONSE_NOT_FOUND";
     throw error;
   }
-
-  return response;
+  return withoutRespondentKeys(response);
 }
 
 export async function duplicateForm(
@@ -5105,11 +5305,16 @@ export async function restoreFormVersion(
   // The poster is share presentation, not form content: keep the CURRENT one.
   const currentPoster = getFormSchema(form.schema).settings.poster;
   const restoreAllowance = await getGatedAllowance(prisma, form.workspaceId, { id: userId });
+  // requireRespondentSignin is a current form control, not versioned content:
+  // restoring never changes who must sign in.
+  const currentRequireSignin =
+    getFormSchema(form.schema).settings.requireRespondentSignin ?? true;
   const schema: FormSchema = {
     ...versionSchema,
     settings: {
       ...sanitizeSettingsForEntitlements(restoredSettings, restoreAllowance),
       ...(currentPoster ? { poster: currentPoster } : {}),
+      requireRespondentSignin: currentRequireSignin,
     },
   };
 
@@ -5253,7 +5458,8 @@ export async function getFormAnalytics(
   // Conversion rate
   const conversionRate = views > 0 ? Math.round((submissions / views) * 100) : 0;
 
-  return { views, submissions, conversionRate };
+  const signin = await getSigninFunnel({ formId });
+  return { views, submissions, conversionRate, signin };
 }
 
 // ─── Reports aggregation ────────────────────────────────────────────────────
@@ -5782,6 +5988,11 @@ export async function getFormReport(
     sampleCap: REPORT_SAMPLE_CAP,
     sampledCount: sampledResponses,
     analytics: { views, submissions, conversionRate },
+    signin: await getSigninFunnel({
+      formId: form.id,
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    }),
     funnel,
     metrics: {
       completionRateViews: funnel.viewToCompletion,
@@ -6106,4 +6317,86 @@ export async function deleteExpiredDrafts(): Promise<number> {
     where: { expiresAt: { lte: new Date() } },
   });
   return count;
+}
+
+// ---------------------------------------------------------------------------
+// Respondent sign-in: public state and "my response" lookups.
+// ---------------------------------------------------------------------------
+
+/**
+ * Effective sign-in requirement for a published form, so an already-open page
+ * can learn that a switch changed. Same 404 as the public payload.
+ */
+export async function getRespondentSigninState(slug: string): Promise<{ required: boolean }> {
+  const form = await prisma.form.findFirst({
+    where: { slug, deletedAt: null, status: "PUBLISHED", ...NOT_ORG_SUSPENDED },
+    select: { schema: true },
+  });
+  if (!form) {
+    const error = new Error("Published form not found.");
+    error.name = "PUBLIC_FORM_NOT_FOUND";
+    throw error;
+  }
+  const schema = getFormSchema(form.schema);
+  const resolved = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings);
+  return { required: resolved.required };
+}
+
+/**
+ * The signed-in respondent's own response to a form. Without responseId it
+ * returns the account's response only when one-per-account applies. With
+ * responseId it returns that response only if the caller owns it (404 otherwise),
+ * whatever the current switches say. An edit token is minted only while the
+ * response is still editable.
+ */
+export async function getMyResponse(slug: string, userId: string, responseId?: string) {
+  const form = await prisma.form.findFirst({
+    where: { slug, deletedAt: null, status: { in: ["PUBLISHED", "CLOSED"] } },
+  });
+  if (!form) {
+    const error = new Error("Form not available.");
+    error.name = "PUBLIC_FORM_NOT_FOUND";
+    throw error;
+  }
+  const schema = getFormSchema(form.schema);
+  let response;
+  if (responseId) {
+    response = await prisma.formResponse.findFirst({
+      where: { id: responseId, formId: form.id, respondentId: userId },
+    });
+    if (!response) {
+      const error = new Error("Response not found.");
+      error.name = "RESPONSE_NOT_FOUND";
+      throw error;
+    }
+  } else {
+    const resolved = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings);
+    if (!guardsOneResponsePerAccount(resolved, schema.settings)) return { responded: false as const };
+    response = await prisma.formResponse.findFirst({
+      where: { formId: form.id, respondentId: userId },
+      orderBy: { submittedAt: "desc" },
+    });
+    if (!response) return { responded: false as const };
+  }
+  const editable = isResponseEditable(schema, form.status, response.submittedAt);
+  const mode = schema.settings.responseEditing ?? "disabled";
+  let editWindowEndsAt: string | null = null;
+  if (editable) {
+    if (mode === "timed") {
+      const minutes = schema.settings.responseEditMinutes ?? 15;
+      editWindowEndsAt = new Date(response.submittedAt.getTime() + minutes * 60_000).toISOString();
+    } else if (schema.settings.scheduledCloseAt) {
+      editWindowEndsAt = schema.settings.scheduledCloseAt;
+    }
+  }
+  const editToken = editable ? computeEditToken(schema, response.id) : null;
+  return {
+    responded: true as const,
+    response: {
+      id: response.id,
+      submittedAt: response.submittedAt,
+      answers: response.answers,
+    },
+    ...(editToken ? { editToken, editWindowEndsAt } : {}),
+  };
 }

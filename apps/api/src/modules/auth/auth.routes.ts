@@ -19,20 +19,13 @@ import { googleSignIn } from "./google.service.js";
 import { deleteAccount, exportAccountData } from "./account.service.js";
 import { hasNoPassword } from "./auth.service.js";
 import prisma from "../../db/prisma.js";
+import { verifyTurnstile } from "../../middleware/verifyTurnstile.js";
+import { recordSigninComplete } from "../forms/signinAnalytics.js";
+import { CURRENT_CONSENT_VERSION, assertCurrentConsent } from "./consent.js";
+import { consentSchema, googleSchema, loginSchema, signupSchema } from "./auth.schemas.js";
 const authRouter: ExpressRouter = Router();
 // SESSION_COOKIE_NAME retained for reference; cookie delivery was removed in
 // favour of the Bearer token returned in the JSON response body. See env.ts.
-
-const signupSchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  email: z.string().trim().email(),
-  password: z.string().min(8).max(128),
-});
-
-const loginSchema = z.object({
-  email: z.string().trim().email(),
-  password: z.string().min(8).max(128),
-});
 
 authRouter.post(
   "/logout",
@@ -55,10 +48,25 @@ authRouter.post(
   },
 );
 
-authRouter.post("/signup", async (req, res, next) => {
+authRouter.post("/signup", verifyTurnstile, async (req, res, next) => {
   try {
     const input = signupSchema.parse(req.body);
-    const result = await signup(input);
+    const result = await signup({
+      name: input.name,
+      email: input.email,
+      password: input.password,
+      ...(input.source ? { source: input.source } : {}),
+      ...(input.consent ? { consent: input.consent } : {}),
+    });
+
+    if (input.source === "form") {
+      recordSigninComplete({
+        ...(input.formSlug ? { formSlug: input.formSlug } : {}),
+        ...(input.attemptId ? { attemptId: input.attemptId } : {}),
+        method: "password",
+        newAccount: true,
+      });
+    }
 
     res.status(201).json({
       success: true,
@@ -66,6 +74,7 @@ authRouter.post("/signup", async (req, res, next) => {
         token: result.sessionToken,
         user: result.user,
         workspace: result.workspace,
+        session: result.session,
       },
     });
   } catch (error) {
@@ -76,7 +85,21 @@ authRouter.post("/signup", async (req, res, next) => {
 authRouter.post("/login", async (req, res, next) => {
   try {
     const input = loginSchema.parse(req.body);
-    const result = await login(input);
+    const result = await login({
+      email: input.email,
+      password: input.password,
+      ...(input.source ? { source: input.source } : {}),
+      ...(input.consent ? { consent: input.consent } : {}),
+    });
+
+    if (input.source === "form") {
+      recordSigninComplete({
+        ...(input.formSlug ? { formSlug: input.formSlug } : {}),
+        ...(input.attemptId ? { attemptId: input.attemptId } : {}),
+        method: "password",
+        newAccount: false,
+      });
+    }
 
     res.json({
       success: true,
@@ -84,6 +107,7 @@ authRouter.post("/login", async (req, res, next) => {
         token: result.sessionToken,
         user: result.user,
         workspace: result.workspace,
+        session: result.session,
       },
     });
   } catch (error) {
@@ -99,18 +123,81 @@ authRouter.get(
       const row = req.user
         ? await prisma.user.findUnique({
             where: { id: req.user.id },
-            select: { passwordHash: true },
+            select: {
+              passwordHash: true,
+              emailVerified: true,
+              signupSource: true,
+              consentVersion: true,
+            },
           })
         : null;
+      const hasWorkspace = req.user
+        ? (await prisma.workspaceMember.count({ where: { userId: req.user.id } })) > 0
+        : false;
+      res.setHeader("Cache-Control", "no-store");
       res.json({
         success: true,
         data: {
           user: req.user
-            ? { ...req.user, hasPassword: row ? !hasNoPassword(row.passwordHash) : false }
+            ? {
+                id: req.user.id,
+                name: req.user.name,
+                email: req.user.email,
+                hasPassword: row ? !hasNoPassword(row.passwordHash) : false,
+                emailVerified: row?.emailVerified ?? false,
+                signupSource: row?.signupSource ?? null,
+                consentVersion: row?.consentVersion ?? null,
+                hasWorkspace,
+              }
             : req.user,
           sessionId: req.sessionId,
         },
       });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// Records consent for an already signed-in account (consent-only prompt).
+// Idempotent: an up-to-date record is never rewritten. The server clock sets
+// the time; only the CURRENT version is accepted.
+authRouter.post(
+  "/consent",
+  requireAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (!req.user) {
+        res.status(401).json({
+          success: false,
+          error: { code: "UNAUTHENTICATED", message: "Authentication is required." },
+        });
+        return;
+      }
+      const input = consentSchema.parse(req.body);
+      assertCurrentConsent(input);
+      const existing = await prisma.user.findUnique({
+        where: { id: req.user.id },
+        select: { consentAt: true, consentVersion: true },
+      });
+      let consentAt = existing?.consentAt ?? null;
+      let consentVersion = existing?.consentVersion ?? null;
+      if (consentVersion !== CURRENT_CONSENT_VERSION || !consentAt) {
+        const updated = await prisma.user.update({
+          where: { id: req.user.id },
+          data: { consentAt: new Date(), consentVersion: CURRENT_CONSENT_VERSION },
+          select: { consentAt: true, consentVersion: true },
+        });
+        consentAt = updated.consentAt;
+        consentVersion = updated.consentVersion;
+      }
+      recordSigninComplete({
+        ...(input.formSlug ? { formSlug: input.formSlug } : {}),
+        ...(input.attemptId ? { attemptId: input.attemptId } : {}),
+        method: "consent",
+        newAccount: false,
+      });
+      res.json({ success: true, data: { consentAt, consentVersion } });
     } catch (error) {
       next(error);
     }
@@ -321,9 +408,24 @@ authRouter.post("/verify-email", async (req, res, next) => {
 // Google OAuth
 authRouter.post("/google", async (req, res, next) => {
   try {
-    const input = z.object({ idToken: z.string().min(1) }).parse(req.body);
+    const input = googleSchema.parse(req.body);
 
-    const result = await googleSignIn(input.idToken);
+    const result = await googleSignIn({
+      idToken: input.idToken,
+      ...(input.nonce ? { nonce: input.nonce } : {}),
+      ...(input.flow ? { flow: input.flow } : {}),
+      ...(input.source ? { source: input.source } : {}),
+      ...(input.consent ? { consent: input.consent } : {}),
+    });
+
+    if (input.source === "form") {
+      recordSigninComplete({
+        ...(input.formSlug ? { formSlug: input.formSlug } : {}),
+        ...(input.attemptId ? { attemptId: input.attemptId } : {}),
+        method: "google",
+        newAccount: result.newAccount,
+      });
+    }
 
     res.json({
       success: true,
@@ -331,6 +433,8 @@ authRouter.post("/google", async (req, res, next) => {
         token: result.sessionToken,
         user: result.user,
         workspace: result.workspace,
+        session: result.session,
+        ...(result.passwordRemoved ? { passwordRemoved: true } : {}),
       },
     });
   } catch (error) {

@@ -1,4 +1,4 @@
-﻿import compression from "compression";
+import compression from "compression";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import express, {
@@ -13,6 +13,12 @@ import { z } from "zod";
 import prisma from "./db/prisma.js";
 import { createHash } from "node:crypto";
 import { env } from "./config/env.js";
+import {
+  createAuthFailLimiter,
+  createAuthIpBackstop,
+  createPublicFormLimiters,
+  createSignupLimiter,
+} from "./middleware/authRateLimits.js";
 import { csrfProtection } from "./middleware/csrf.js";
 import { isRazorpayConfigured } from "./services/razorpay.js";
 import { isAllowListConfigured } from "./services/paymentsAccess.js";
@@ -157,14 +163,8 @@ app.use(morgan("dev"));
 // This MUST be mounted before the global /api limiter, and the global limiter
 // skips /api/forms/public — otherwise the stricter 100/15min bucket would
 // reject public submissions long before this limit is reached.
-const publicFormLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: env.RATE_LIMIT_PUBLIC_MAX,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  message: { success: false, error: { code: "RATE_LIMITED", message: "Too many requests." } },
-});
-app.use("/api/forms/public", publicFormLimiter);
+const { primary: publicFormLimiter, backstop: publicFormIpBackstop } = createPublicFormLimiters();
+app.use("/api/forms/public", publicFormIpBackstop, publicFormLimiter);
 
 // Subscription webhook: mounted before CSRF protection (no session, HMAC-signed).
 app.use("/api/webhooks", subscriptionWebhookRouter);
@@ -183,7 +183,35 @@ app.use("/api", (req, res, next) => {
     apiLimiter(req, res, next);
   });
 });
-app.use("/api/auth", authLimiter);
+// Auth limiters. Login and signup count only failed credentials (401) per IP and
+// email, Google only has the per-IP backstop, signup has an hourly success cap;
+// /me and /consent are authenticated and unlimited here. Every other auth
+// route keeps the strict legacy limiter.
+const authFailLimiter = createAuthFailLimiter();
+const authIpBackstop = createAuthIpBackstop();
+const signupLimiter = createSignupLimiter();
+app.use("/api/auth", (req, res, next) => {
+  const path = req.path;
+  if ((path === "/me" && req.method === "GET") || path === "/consent" || path === "/logout") {
+    next();
+    return;
+  }
+  if (path === "/google") {
+    authIpBackstop(req, res, next);
+    return;
+  }
+  if (path === "/login") {
+    authIpBackstop(req, res, (err?: unknown) => (err ? next(err) : authFailLimiter(req, res, next)));
+    return;
+  }
+  if (path === "/signup") {
+    authIpBackstop(req, res, (err?: unknown) =>
+      err ? next(err) : authFailLimiter(req, res, (err2?: unknown) => (err2 ? next(err2) : signupLimiter(req, res, next))),
+    );
+    return;
+  }
+  authLimiter(req, res, next);
+});
 
 app.use("/api", csrfProtection(allowedOrigins));
 

@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Allow-list enforcement across the payment path. DB and side-effect services
 // are mocked; paymentsAccess.ts is intentionally REAL (reads the env at call time).
 
+vi.mock("./respondentSignin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./respondentSignin.js")>()),
+  // Existing tests exercise the anonymous flow: the platform sign-in switch is off.
+  getPlatformRespondentSignin: vi.fn().mockResolvedValue({ enabled: false, requireVerifiedEmail: false }),
+}));
 const prismaMock = vi.hoisted(() => ({
   form: { findFirst: vi.fn(), update: vi.fn() },
   formResponse: { findFirst: vi.fn(), create: vi.fn(), count: vi.fn() },

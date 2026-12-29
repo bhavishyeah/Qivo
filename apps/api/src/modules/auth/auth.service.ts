@@ -7,6 +7,9 @@ import {
   sendVerificationEmail,
 } from "../../services/email.js";
 import { env } from "../../config/env.js";
+import { HttpError } from "../../utils/httpError.js";
+import { isPlatformAdminEmail } from "../../services/platformAdmin.js";
+import { CURRENT_CONSENT_VERSION, assertCurrentConsent } from "./consent.js";
 
 /**
  * Stored in passwordHash for accounts that have no password (e.g. created via
@@ -34,11 +37,73 @@ function createSlug(name: string): string {
   return `${base || "workspace"}-${randomBytes(4).toString("hex")}`;
 }
 
-function createSessionExpiry(): Date {
-  return new Date(
-    Date.now() + env.SESSION_DAYS * 24 * 60 * 60 * 1000,
-  );
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type SessionOptions = { sliding?: boolean };
+
+type SessionClient = Pick<typeof prisma, "session">;
+
+/**
+ * Creates a session and returns the raw token (only its SHA-256 hash is stored).
+ * Sliding sessions (accounts that exist to answer forms) last
+ * SESSION_SLIDING_DAYS and are renewed on use; everything else keeps SESSION_DAYS.
+ */
+export async function createSession(
+  client: SessionClient,
+  userId: string,
+  options: SessionOptions = {},
+): Promise<{ token: string; expiresAt: Date; sliding: boolean }> {
+  const sliding = options.sliding === true;
+  const days = sliding ? env.SESSION_SLIDING_DAYS : env.SESSION_DAYS;
+  const token = randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + days * DAY_MS);
+  await client.session.create({
+    data: { userId, tokenHash: hashToken(token), expiresAt, sliding },
+  });
+  return { token, expiresAt, sliding };
 }
+
+/**
+ * Sliding rule (design T7): only for accounts created from the respondent
+ * prompt that still have no organiser footprint. Everyone else keeps 30 days.
+ */
+export async function shouldSlide(
+  client: Pick<typeof prisma, "workspaceMember">,
+  user: { id: string; email: string; signupSource: string | null },
+  source: "form" | undefined,
+): Promise<boolean> {
+  if (source !== "form" || user.signupSource !== "form") return false;
+  if (isPlatformAdminEmail(user.email)) return false;
+  const memberships = await client.workspaceMember.count({ where: { userId: user.id } });
+  return memberships === 0;
+}
+
+export type AuthSource = "form" | undefined;
+
+export type FormAuthContext = {
+  source?: AuthSource;
+  consent?: { accepted: boolean; version: string };
+};
+
+function publicUser(user: {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  consentVersion: string | null;
+  signupSource: string | null;
+}, hasWorkspace: boolean) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    consentVersion: user.consentVersion,
+    signupSource: user.signupSource,
+    hasWorkspace,
+  };
+}
+
 export async function logout(sessionId: string) {
   await prisma.session.deleteMany({
     where: {
@@ -47,13 +112,24 @@ export async function logout(sessionId: string) {
   });
 }
 
-export async function signup(input: {
-  name: string;
-  email: string;
-  password: string;
-}) {
+export async function signup(
+  input: {
+    name: string;
+    email: string;
+    password: string;
+  } & FormAuthContext,
+) {
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
+  const fromForm = input.source === "form";
+
+  if (fromForm) {
+    // Throws 400 CONSENT_NOT_ACCEPTED / CONSENT_VERSION_UNSUPPORTED.
+    assertCurrentConsent(input.consent);
+    if (isPlatformAdminEmail(email)) {
+      throw new HttpError(409, "EMAIL_RESERVED", "This email address cannot be used to sign up here.");
+    }
+  }
 
   const existingUser = await prisma.user.findUnique({
     where: { email },
@@ -68,84 +144,107 @@ export async function signup(input: {
   }
 
   const passwordHash = await bcrypt.hash(input.password, 12);
-  const sessionToken = randomBytes(32).toString("hex");
 
-  const result = await prisma.$transaction(async (transaction) => {
-    const user = await transaction.user.create({
-      data: {
-        name,
-        email,
-        passwordHash,
-      },
-    });
-
-    const workspace = await transaction.workspace.create({
-      data: {
-        name: `${name}'s Workspace`,
-        slug: createSlug(name),
-        ownerId: user.id,
-        type: "PERSONAL",
-        members: {
-          create: {
-            userId: user.id,
-            role: "OWNER",
-          },
+  try {
+    const result = await prisma.$transaction(async (transaction) => {
+      const user = await transaction.user.create({
+        data: {
+          name,
+          email,
+          passwordHash,
+          ...(fromForm
+            ? {
+                signupSource: "form",
+                // Server clock only; the client never supplies the time.
+                consentAt: new Date(),
+                consentVersion: CURRENT_CONSENT_VERSION,
+              }
+            : {}),
         },
-      },
-    });
+      });
 
-    await transaction.session.create({
-      data: {
-        userId: user.id,
-        tokenHash: hashToken(sessionToken),
-        expiresAt: createSessionExpiry(),
-      },
+      // Respondent accounts get no workspace at signup (created lazily by
+      // POST /api/workspaces/ensure-personal when they first open the app).
+      const workspace = fromForm
+        ? null
+        : await transaction.workspace.create({
+            data: {
+              name: `${name}'s Workspace`,
+              slug: createSlug(name),
+              ownerId: user.id,
+              type: "PERSONAL",
+              members: {
+                create: {
+                  userId: user.id,
+                  role: "OWNER",
+                },
+              },
+            },
+          });
+
+      const session = await createSession(transaction as unknown as SessionClient, user.id, {
+        sliding: fromForm,
+      });
+
+      return { user, workspace, session };
     });
 
     return {
-      user,
-      workspace,
+      sessionToken: result.session.token,
+      session: { sliding: result.session.sliding, expiresAt: result.session.expiresAt },
+      user: publicUser(result.user, result.workspace !== null),
+      workspace: result.workspace
+        ? {
+            id: result.workspace.id,
+            name: result.workspace.name,
+            slug: result.workspace.slug,
+          }
+        : null,
     };
-  });
-
-  return {
-    sessionToken,
-    user: {
-      id: result.user.id,
-      name: result.user.name,
-      email: result.user.email,
-    },
-    workspace: {
-      id: result.workspace.id,
-      name: result.workspace.name,
-      slug: result.workspace.slug,
-    },
-  };
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      const conflict = new Error("An account with this email already exists.");
+      conflict.name = "CONFLICT";
+      throw conflict;
+    }
+    throw error;
+  }
 }
 
-export async function login(input: {
-  email: string;
-  password: string;
-}) {
+function isUniqueViolation(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && (error as { code?: string }).code === "P2002");
+}
+
+function invalidCredentials(): Error {
+  const error = new Error("Invalid email or password.");
+  error.name = "UNAUTHORIZED";
+  return error;
+}
+
+export async function login(
+  input: {
+    email: string;
+    password: string;
+  } & FormAuthContext,
+) {
   const email = input.email.trim().toLowerCase();
+  const fromForm = input.source === "form";
+
+  if (fromForm) assertCurrentConsent(input.consent);
 
   const user = await prisma.user.findUnique({
     where: { email },
   });
 
   if (!user) {
-    const error = new Error("Invalid email or password.");
-    error.name = "UNAUTHORIZED";
-    throw error;
+    throw invalidCredentials();
   }
 
   // Accounts created via Google have no password set. Reject password login
   // for them (same generic error to avoid leaking which method an email uses).
   const storedHash = user.passwordHash;
   if (hasNoPassword(storedHash)) {
-    const error = new Error("Invalid email or password.");
-    error.name = "UNAUTHORIZED";
-    throw error;
+    throw invalidCredentials();
   }
 
   // Safe: hasNoPassword ruled out null/undefined/sentinel above.
@@ -155,19 +254,31 @@ export async function login(input: {
   );
 
   if (!passwordMatches) {
-    const error = new Error("Invalid email or password.");
-    error.name = "UNAUTHORIZED";
-    throw error;
+    throw invalidCredentials();
   }
 
-  const sessionToken = randomBytes(32).toString("hex");
+  // bcrypt ran outside any lock (it is slow). Take the same row lock Google
+  // linking uses, re-read the user and require the hash we verified, so a
+  // login racing with linking, a password change or a reset cannot leave a
+  // session behind (design T5b).
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
+    const fresh = await tx.user.findUnique({ where: { id: user.id } });
+    if (!fresh || fresh.passwordHash !== storedHash) {
+      throw invalidCredentials();
+    }
 
-  await prisma.session.create({
-    data: {
-      userId: user.id,
-      tokenHash: hashToken(sessionToken),
-      expiresAt: createSessionExpiry(),
-    },
+    let current = fresh;
+    if (fromForm && fresh.consentVersion !== CURRENT_CONSENT_VERSION) {
+      current = await tx.user.update({
+        where: { id: fresh.id },
+        data: { consentAt: new Date(), consentVersion: CURRENT_CONSENT_VERSION },
+      });
+    }
+
+    const sliding = await shouldSlide(tx, current, input.source);
+    const session = await createSession(tx as unknown as SessionClient, current.id, { sliding });
+    return { user: current, session };
   });
 
   const workspace = await prisma.workspace.findFirst({
@@ -176,14 +287,14 @@ export async function login(input: {
       type: "PERSONAL",
     },
   });
+  const memberships = workspace
+    ? 1
+    : await prisma.workspaceMember.count({ where: { userId: user.id } });
 
   return {
-    sessionToken,
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-    },
+    sessionToken: result.session.token,
+    session: { sliding: result.session.sliding, expiresAt: result.session.expiresAt },
+    user: publicUser(result.user, memberships > 0),
     workspace: workspace
       ? {
           id: workspace.id,

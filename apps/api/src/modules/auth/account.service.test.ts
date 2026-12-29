@@ -18,7 +18,7 @@ const txMock = vi.hoisted(() => ({
   workspace: { findMany: vi.fn(), deleteMany: vi.fn() },
   workspaceMember: { count: vi.fn() },
   form: { findMany: vi.fn(), updateMany: vi.fn() },
-  formResponse: { findMany: vi.fn() },
+  formResponse: { findMany: vi.fn(), updateMany: vi.fn() },
   formTemplate: { findMany: vi.fn(), updateMany: vi.fn() },
   webhook: { findMany: vi.fn(), updateMany: vi.fn() },
   formShare: { findMany: vi.fn(), updateMany: vi.fn() },

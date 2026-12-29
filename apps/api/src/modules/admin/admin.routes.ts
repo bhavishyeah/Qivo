@@ -26,6 +26,11 @@ import {
   revokePass,
 } from "../organisations/organisation.admin.service.js";
 import { getBillingOverview } from "./adminBilling.service.js";
+import {
+  getRespondentSigninAdmin,
+  respondentSigninPatchSchema,
+  updateRespondentSigninAdmin,
+} from "./adminSettings.service.js";
 
 /**
  * Platform admin API. Middleware order is fixed: requireAuth (rejects
@@ -57,6 +62,23 @@ adminRouter.get("/overview", async (_req, res, next) => {
   }
 });
 
+adminRouter.get("/settings/respondent-signin", async (_req, res, next) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, data: await getRespondentSigninAdmin() });
+  } catch (error) {
+    next(error);
+  }
+});
+adminRouter.patch("/settings/respondent-signin", async (req, res, next) => {
+  try {
+    const patch = respondentSigninPatchSchema.parse(req.body ?? {});
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, data: await updateRespondentSigninAdmin(adminUser(req).id, patch) });
+  } catch (error) {
+    next(error);
+  }
+});
 adminRouter.get("/billing", async (_req, res, next) => {
   try {
     res.json({ success: true, data: await getBillingOverview() });

@@ -6,6 +6,7 @@ import {
 
 import {
   requireAuth,
+  optionalAuth,
   type AuthenticatedRequest,
 } from "../../middleware/auth.js";
 import { verifyTurnstile } from "../../middleware/verifyTurnstile.js";
@@ -108,7 +109,10 @@ import {
   saveDraft,
   loadDraft,
   deleteDraftByToken,
+  getRespondentSigninState,
+  getMyResponse,
 } from "./form.service.js";
+import { recordSigninClientEvent, type ClientSigninEvent } from "./signinAnalytics.js";
 
 import { sendResumeLinkEmail } from "../../services/email.js";
 
@@ -1591,8 +1595,11 @@ formRouter.get(
         return;
       }
 
-      const form = await getPublicForm(slug);
-
+      // The payload carries the effective sign-in switch, so it is never cached.
+      res.setHeader("Cache-Control", "no-store");
+      const form = await getPublicForm(slug, {
+        analytics: req.query.analytics !== "off",
+      });
       res.json({
         success: true,
         data: { form },
@@ -1672,6 +1679,65 @@ formRouter.post(
   },
 );
 
+// The signed-in account behind an optionalAuth request, if any.
+function callerOf(req: AuthenticatedRequest) {
+  return req.user
+    ? {
+        id: req.user.id,
+        emailVerified: req.user.emailVerified,
+        consentVersion: req.user.consentVersion ?? null,
+      }
+    : undefined;
+}
+// Effective sign-in requirement for one form (platform switch AND form switch).
+// Lets an already-open page learn that a switch changed. Never cached.
+formRouter.get("/public/:slug/signin-state", async (req, res, next) => {
+  try {
+    const slug = req.params.slug;
+    if (typeof slug !== "string") {
+      res.status(400).json({
+        success: false,
+        error: { code: "INVALID_FORM_SLUG", message: "A valid form slug is required." },
+      });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, data: await getRespondentSigninState(slug) });
+  } catch (error) {
+    next(error);
+  }
+});
+// The signed-in respondent's own response (already-responded screen, edit entry).
+formRouter.get(
+  "/public/:slug/my-response",
+  requireAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const slug = req.params.slug;
+      if (typeof slug !== "string" || !req.user) {
+        res.status(400).json({
+          success: false,
+          error: { code: "INVALID_FORM_SLUG", message: "A valid form slug is required." },
+        });
+        return;
+      }
+      const raw = req.query.responseId;
+      const responseId = typeof raw === "string" && raw.length > 0 ? clientIdOrCuid(raw) : undefined;
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, data: await getMyResponse(slug, req.user.id, responseId) });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+function clientIdOrCuid(value: string): string {
+  // Response ids are cuids (or "c" + nanoid from the capacity path): short, URL safe.
+  const parsed = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).safeParse(value);
+  if (!parsed.success) {
+    throw new HttpError(400, "VALIDATION_ERROR", "Invalid response id.");
+  }
+  return parsed.data;
+}
 // Public start-event tracker. CSRF-exempt via the /public/ path convention and
 // covered by publicFormLimiter. trackEventSchema accepts only event:"start",
 // and recordFormStart hardcodes the written value, so this endpoint can never
@@ -1693,8 +1759,14 @@ formRouter.post(
         return;
       }
 
-      trackEventSchema.parse(req.body);
-      await recordFormStart(slug);
+      const input = trackEventSchema.parse(req.body);
+      if (input.event === "start") {
+        await recordFormStart(slug);
+      } else {
+        // Allow-listed client events only; signin_complete is written by the
+        // server from the auth endpoints and is rejected by the schema above.
+        await recordSigninClientEvent(slug, input.event as ClientSigninEvent, input.attemptId);
+      }
       res.status(204).end();
     } catch (error) {
       next(error);
@@ -1822,7 +1894,8 @@ formRouter.post(
 // the amount is computed server-side from stored settings (never from the client).
 formRouter.post(
   "/public/:slug/payment/order",
-  async (req, res, next) => {
+  optionalAuth,
+  async (req: AuthenticatedRequest, res, next) => {
     try {
       const slug = req.params.slug;
       if (typeof slug !== "string") {
@@ -1839,7 +1912,7 @@ formRouter.post(
         ...(input.requestedAmount !== undefined
           ? { requestedAmount: input.requestedAmount }
           : {}),
-      });
+      }, callerOf(req));
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.json({ success: true, data });
     } catch (error) {
@@ -1902,8 +1975,9 @@ formRouter.post(
 
 formRouter.post(
   "/public/:slug/responses",
+  optionalAuth,
   verifyTurnstile,
-  async (req, res, next) => {
+  async (req: AuthenticatedRequest, res, next) => {
     try {
       const slug = req.params.slug;
 
@@ -1936,10 +2010,15 @@ formRouter.post(
     ...(input.manualPayment !== undefined
       ? { manualPayment: input.manualPayment }
       : {}),
+    ...(input.submissionKey !== undefined
+      ? { submissionKey: input.submissionKey }
+      : {}),
   },
+  callerOf(req),
 );
-
-      res.status(201).json({
+      // A replay of an already stored response is answered 200 (not 201) and
+      // returns the same shape, with no side effects.
+      res.status("replayed" in response && response.replayed ? 200 : 201).json({
         success: true,
         data: {
           response: {

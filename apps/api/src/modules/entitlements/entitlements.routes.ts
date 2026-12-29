@@ -11,6 +11,8 @@ import {
 } from "./entitlements.constants.js";
 import { isPassConfigured } from "../../services/razorpay.js";
 import { getEntitlements } from "./entitlements.service.js";
+import { getMyRegistration, listMyRegistrations } from "./registrations.service.js";
+import { getPlatformRespondentSignin } from "../forms/respondentSignin.js";
 
 const querySchema = z.object({ workspaceId: z.string().min(1).max(64).optional() });
 
@@ -44,7 +46,54 @@ meRouter.get("/entitlements", requireAuth, async (req: AuthenticatedRequest, res
   }
 });
 
+const registrationsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  cursor: z.string().min(1).max(200).optional(),
+});
+
+meRouter.get("/registrations", requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    if (!req.user) {
+      throw new HttpError(401, "UNAUTHENTICATED", "Authentication is required.");
+    }
+    const query = registrationsQuerySchema.parse(req.query);
+    const data = await listMyRegistrations(req.user.id, {
+      limit: query.limit,
+      ...(query.cursor ? { cursor: query.cursor } : {}),
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+meRouter.get("/registrations/:responseId", requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    if (!req.user) {
+      throw new HttpError(401, "UNAUTHENTICATED", "Authentication is required.");
+    }
+    const responseId = z.string().min(1).max(64).parse(req.params.responseId);
+    const data = await getMyRegistration(req.user.id, responseId);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
 export const publicPlansRouter: ExpressRouter = Router();
+
+/** Platform switch state for the editor hint ("paused platform-wide"). */
+publicPlansRouter.get("/respondent-signin", async (_req, res, next) => {
+  try {
+    const platform = await getPlatformRespondentSignin();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, data: { platformEnabled: platform.enabled } });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /** Plan catalogue straight from the constants; the only source for the /plans page. */
 publicPlansRouter.get("/plans", (_req, res) => {
