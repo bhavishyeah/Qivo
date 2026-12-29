@@ -182,7 +182,7 @@ describe("Google callback (form-only)", () => {
     const { record, state, nonce } = startFlow("demo-form");
     apiMock.authFormPost.mockResolvedValue({ token: "tok", user: { id: "u9", name: "Asha", email: "a@b.co" } });
     renderCallback(`#id_token=google-id-token&state=${state}`);
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/f/demo-form"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`/f/demo-form?attempt=${record.attemptId}`));
     expect(apiMock.authFormPost).toHaveBeenCalledWith("/api/auth/google", {
       idToken: "google-id-token",
       nonce,
@@ -207,10 +207,10 @@ describe("Google callback (form-only)", () => {
     apiMock.authFormPost.mockResolvedValue({ token: "tok", user: { id: "u9", name: "Asha", email: "a@b.co" } });
 
     renderCallback(`#id_token=t&state=${b.state}`);
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/f/form-b"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`/f/form-b?attempt=${b.record.attemptId}`));
     cleanup();
     renderCallback(`#id_token=t&state=${a.state}`);
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/f/form-a"));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`/f/form-a?attempt=${a.record.attemptId}`));
 
     const calls = apiMock.authFormPost.mock.calls.map((c) => c[1] as { attemptId: string; formSlug: string; nonce: string });
     expect(calls[0]).toMatchObject({ attemptId: b.record.attemptId, formSlug: "form-b", nonce: b.nonce });
@@ -231,23 +231,29 @@ describe("Google callback (form-only)", () => {
     const { record, state } = startFlow("demo-form");
     localStorage.removeItem(pendingKey("demo-form", record.attemptId));
     renderCallback(`#id_token=t&state=${state}`);
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/f/demo-form?signin=failed"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(`/f/demo-form?attempt=${record.attemptId}&signin=failed`),
+    );
     expect(apiMock.authFormPost).not.toHaveBeenCalled();
   });
 
   it("a cancelled Google sign-in returns to the form with the answers intact", async () => {
     const { record, state } = startFlow("demo-form");
     renderCallback(`#error=access_denied&state=${state}`);
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/f/demo-form?signin=failed"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(`/f/demo-form?attempt=${record.attemptId}&signin=failed`),
+    );
     expect(apiMock.authFormPost).not.toHaveBeenCalled();
     expect(readPending(pendingKey("demo-form", record.attemptId))?.answers).toEqual({ q1: "Saved answers" });
   });
 
   it("a rejected token returns to the form with ?signin=failed", async () => {
-    const { state } = startFlow("demo-form");
+    const { record, state } = startFlow("demo-form");
     apiMock.authFormPost.mockRejectedValue(new ApiRequestError("INVALID_CREDENTIALS", "no"));
     renderCallback(`#id_token=t&state=${state}`);
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/f/demo-form?signin=failed"));
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(`/f/demo-form?attempt=${record.attemptId}&signin=failed`),
+    );
     expect(getToken()).toBeNull();
   });
 });

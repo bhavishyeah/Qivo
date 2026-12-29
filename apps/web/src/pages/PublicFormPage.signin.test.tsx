@@ -342,6 +342,35 @@ describe("auto-submit after sign-in", () => {
     expect(localStorage.getItem(pendingKey("demo", rec.attemptId))).toBeNull();
   });
 
+  it("two same-form attempts: the attempt named by the callback is restored and submitted, not the newest", async () => {
+    signedIn();
+    const mine = storeAuthedRecord();
+    // A newer attempt from another tab on the same form.
+    const other = createPending({
+      slug: "demo",
+      formId: "f1",
+      schemaVersion: 1,
+      snapshot: {
+        answers: { q1: "Other tab answer" },
+        email: "",
+        history: [0],
+        shuffleSeed: null,
+        respondentAmount: "",
+        manualPay: { utr: "", proofUrl: "" },
+        resumeToken: null,
+      },
+      promptOpen: false,
+    });
+    writePending({ ...other, savedAt: Date.now() + 5000 });
+    window.history.replaceState(null, "", `/f/demo?attempt=${mine.attemptId}`);
+    mount("/f/demo");
+    await screen.findByText("Response submitted");
+    expect(submitCalls()).toHaveLength(1);
+    const body = submitCalls()[0]![1] as { answers: Record<string, string>; submissionKey: string };
+    expect(body.answers).toEqual({ q1: "Typed before sign-in" });
+    expect(body.submissionKey).toBe(mine.submissionKey);
+    expect(window.location.search).not.toContain("attempt");
+  });
   it("does NOT submit for a token that belongs to someone else", async () => {
     signedIn();
     storeAuthedRecord({ userId: "someone-else" });

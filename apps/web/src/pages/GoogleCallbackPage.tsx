@@ -28,7 +28,10 @@ export default function GoogleCallbackPage() {
       return;
     }
     const backToForm = (failed: boolean) =>
-      navigate(`/f/${oauth.slug}${failed ? "?signin=failed" : ""}`, { replace: true });
+      navigate(
+        `/f/${oauth.slug}?attempt=${encodeURIComponent(oauth.attemptId)}${failed ? "&signin=failed" : ""}`,
+        { replace: true },
+      );
 
     const pending = readPending(oauth.pendingKey);
     if (

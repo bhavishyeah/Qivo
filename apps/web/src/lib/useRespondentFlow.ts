@@ -7,7 +7,9 @@ import {
   deletePending,
   findLatestPending,
   newAttemptIds,
+  pendingKey,
   persistPendingForNavigation,
+  readPending,
   withSnapshot,
   writePending,
   type PendingRecord,
@@ -253,7 +255,16 @@ export function useRespondentFlow({ slug, form, snapshot, restore, autoSubmit }:
       const search = params.toString();
       window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
     }
-    const record = findLatestPending(slug, form.id);
+    // The Google callback names the attempt it continued, so two same-form tabs
+    // never swap answers. Without a (valid) hint the newest record is restored.
+    const attemptHint = params.get("attempt");
+    if (attemptHint) {
+      params.delete("attempt");
+      const search = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
+    }
+    const hinted = attemptHint ? readPending(pendingKey(slug, attemptHint)) : null;
+    const record = hinted && hinted.formId === form.id ? hinted : findLatestPending(slug, form.id);
     if (record) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore after the form has loaded
       setPending(record);

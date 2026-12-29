@@ -47,6 +47,7 @@ vi.mock("../../services/responseEditToken.js", () => ({
   verifyEditToken: vi.fn(),
 }));
 
+const { Prisma } = await import("../../generated/prisma/client.js");
 const { submitFormResponse } = await import("./form.service.js");
 const { CURRENT_CONSENT_VERSION } = await import("../auth/consent.js");
 
@@ -203,6 +204,62 @@ describe("linking the payment", () => {
   });
 });
 
+describe("in-transaction short-circuits (claim lost, unique violation)", () => {
+  const ownedRow = {
+    id: "resp_first",
+    respondentId: "alice",
+    submittedAt: new Date(),
+    answers: { q_name: "Asha" },
+  };
+  function setupLinkedElsewhere() {
+    prismaMock.payment.findUnique
+      .mockResolvedValueOnce(payment())
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(payment({ responseId: "resp_first", userId: "alice", razorpayPaymentId: "pay_1" }));
+    prismaMock.formResponse.findUnique.mockResolvedValue(ownedRow);
+  }
+  it("claim lost: the owner gets an early replay with no analytics side effects", async () => {
+    setupLinkedElsewhere();
+    const tx = makeTx(1);
+    tx.payment.updateMany = vi.fn().mockResolvedValueOnce({ count: 0 });
+    prismaMock.$transaction.mockImplementation((cb: (t: unknown) => unknown) => cb(tx));
+    await expect(submitFormResponse("my-form", paidInput, alice)).resolves.toMatchObject({ id: "resp_first" });
+    expect(tx.formResponse.create).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(prismaMock.formAnalytics.create).not.toHaveBeenCalled();
+  });
+  it("claim lost: another account never receives the response", async () => {
+    setupLinkedElsewhere();
+    const tx = makeTx(1);
+    tx.payment.updateMany = vi.fn().mockResolvedValueOnce({ count: 0 });
+    prismaMock.$transaction.mockImplementation((cb: (t: unknown) => unknown) => cb(tx));
+    await expect(submitFormResponse("my-form", paidInput, bob)).rejects.toMatchObject({
+      name: "PAYMENT_ORDER_MISMATCH",
+    });
+  });
+  it("payment-id unique violation in the transaction: owner replay without side effects, other account rejected", async () => {
+    const violation = new Prisma.PrismaClientKnownRequestError("dup", {
+      code: "P2002",
+      clientVersion: "test",
+      meta: { target: ["razorpayPaymentId"] },
+    });
+    for (const [caller, expected] of [
+      [alice, "resp_first"],
+      [bob, null],
+    ] as const) {
+      vi.clearAllMocks();
+      setupLinkedElsewhere();
+      const tx = makeTx(1);
+      tx.formResponse.create = vi.fn().mockRejectedValue(violation);
+      prismaMock.$transaction.mockImplementation((cb: (t: unknown) => unknown) => cb(tx));
+      const outcome = submitFormResponse("my-form", paidInput, caller);
+      if (expected) await expect(outcome).resolves.toMatchObject({ id: expected });
+      else await expect(outcome).rejects.toMatchObject({ name: "PAYMENT_ORDER_MISMATCH" });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(prismaMock.formAnalytics.create).not.toHaveBeenCalled();
+    }
+  });
+});
 describe("replay of an already linked payment (step 0)", () => {
   function linked(responseOwner: string | null, paymentOwner: string | null) {
     prismaMock.payment.findUnique.mockResolvedValue(

@@ -115,6 +115,16 @@ describe("signup from the form prompt", () => {
     ).rejects.toMatchObject({ code: "EMAIL_RESERVED", status: 409 });
   });
 
+  it("rejects platform admin addresses without source and creates nothing", async () => {
+    process.env.PLATFORM_ADMIN_EMAILS = "boss@example.com";
+    await expect(signup({ ...base, email: "Boss@Example.com" })).rejects.toMatchObject({
+      code: "EMAIL_RESERVED",
+      status: 409,
+    });
+    expect(prismaMock.tx.user.create).not.toHaveBeenCalled();
+    expect(prismaMock.tx.workspace.create).not.toHaveBeenCalled();
+    expect(prismaMock.tx.session.create).not.toHaveBeenCalled();
+  });
   it("maps a unique violation on email to the existing conflict", async () => {
     prismaMock.tx.user.create.mockRejectedValue(Object.assign(new Error("dup"), { code: "P2002" }));
     await expect(signup({ ...base, source: "form", consent })).rejects.toMatchObject({ name: "CONFLICT" });

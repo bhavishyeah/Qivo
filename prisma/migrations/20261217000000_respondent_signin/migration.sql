@@ -7,8 +7,7 @@ ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "consentVersion" TEXT;
 ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "signupSource" TEXT;
 
 -- Google accounts that have no password are verified by Google. An account that
--- holds both a Google link and a real password is left unverified on purpose:
--- its next Google sign-in applies the pre-hijack rule in google.service.ts.
+-- holds both a Google link and a real password is left unchanged here.
 -- (Residual risk, design section 15: accounts hijacked before this deploy are
 -- not cleaned up by this migration.)
 UPDATE "User" SET "emailVerified" = true

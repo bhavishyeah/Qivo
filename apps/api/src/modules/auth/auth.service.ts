@@ -126,9 +126,11 @@ export async function signup(
   if (fromForm) {
     // Throws 400 CONSENT_NOT_ACCEPTED / CONSENT_VERSION_UNSUPPORTED.
     assertCurrentConsent(input.consent);
-    if (isPlatformAdminEmail(email)) {
-      throw new HttpError(409, "EMAIL_RESERVED", "This email address cannot be used to sign up here.");
-    }
+  }
+  // Applies to every password signup: platform-admin access is granted by
+  // email alone, so these addresses may only sign in through Google.
+  if (isPlatformAdminEmail(email)) {
+    throw new HttpError(409, "EMAIL_RESERVED", "This email address cannot be used to sign up here.");
   }
 
   const existingUser = await prisma.user.findUnique({

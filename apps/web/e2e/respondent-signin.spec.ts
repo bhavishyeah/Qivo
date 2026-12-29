@@ -65,6 +65,9 @@ test.describe('respondent sign-in prompt', () => {
     await page.goto(`/f/${form.slug}`)
     await fillAndSubmit(page)
     const dialog = page.getByRole('dialog')
+    // The prompt's own "signin_prompt" event is sent asynchronously; wait for it
+    // so the count below only measures what happens after Reject.
+    await expect.poll(() => api.trackEvents.some((e) => (e as { event?: string }).event === 'signin_prompt')).toBe(true)
     const before = api.trackEvents.length
     await dialog.getByRole('button', { name: 'Reject' }).click()
     await expect(dialog.getByTestId('reject-explanation')).toContainText('cannot submit this form through Qivo without accepting')
@@ -111,8 +114,9 @@ test.describe('respondent sign-in prompt', () => {
     const posts = api.callsTo('POST', /\/responses$/)
     expect(posts).toHaveLength(1)
     expect(JSON.stringify(posts[0]?.body?.answers)).toContain('Asha')
-    // The id token never stays in the URL.
+    // The id token never stays in the URL, nor does the attempt hint once read.
     expect(page.url()).not.toContain('id_token')
+    expect(page.url()).not.toContain('attempt=')
   })
 
   test('shows the already-responded screen when the account already submitted', async ({ page, api }) => {

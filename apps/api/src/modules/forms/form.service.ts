@@ -3980,7 +3980,14 @@ if (respondentId !== undefined) {
       where: { formId: form.id, respondentId },
       select: { id: true },
     });
-    if (prior) throw alreadyResponded(prior.id);
+    if (prior) {
+      if (paidPayment) {
+        console.warn(
+          `[razorpay] ALREADY_RESPONDED after verified payment order=${paidPayment.razorpayOrderId} form=${form.id}`,
+        );
+      }
+      throw alreadyResponded(prior.id);
+    }
   }
 }
 const responseMetadata: Record<
@@ -4063,20 +4070,10 @@ if (paidPayment) {
       // Another writer claimed this payment id on a different row. If it
       // already linked a response, return that (idempotent success);
       // otherwise it is mid-flight — surface a mismatch.
-      const other = await tx.payment.findUnique({
-        where: { razorpayPaymentId },
-      });
-      if (other?.responseId) {
-        const linked = await tx.formResponse.findUnique({
-          where: { id: other.responseId },
-        });
-        if (linked) return linked;
-      }
-      const error = new Error(
-        "This payment could not be matched to the form.",
-      );
-      error.name = "PAYMENT_ORDER_MISMATCH";
-      throw error;
+      // Roll back and let step 0 (outside the transaction) apply the ownership
+      // rules: an owner gets an early replay with no side effects, anyone else
+      // gets PAYMENT_ORDER_MISMATCH.
+      throw new PaymentLinkConflict();
     }
 
     // (b) Create the response. When capacity is enabled, use the atomic
@@ -4120,21 +4117,10 @@ if (paidPayment) {
           if (targetStr.includes("respondentEmail")) {
             throw duplicateResponseError();
           }
-          if (
-            targetStr.includes("razorpayPaymentId") ||
-            targetStr.includes("responseId")
-          ) {
-            // A concurrent verified submit linked first — return its response.
-            const other = await tx.payment.findUnique({
-              where: { razorpayPaymentId },
-            });
-            if (other?.responseId) {
-              const linked = await tx.formResponse.findUnique({
-                where: { id: other.responseId },
-              });
-              if (linked) return linked;
-            }
-          }
+          // razorpayPaymentId / responseId: a concurrent verified submit linked
+          // first. The failed statement aborted this transaction, so the error
+          // propagates and step 0 runs outside it (ownership check, early
+          // replay, no side effects).
         }
         throw err;
       }
@@ -4230,14 +4216,23 @@ if (paidPayment) {
       };
     }
     if (err instanceof PaymentLinkConflict) throw paymentMismatchError();
-    await classifyInsertConflict(prisma, {
-      formId: form.id,
-      respondentId: respondentId ?? null,
-      accountKey,
-    });
     console.warn(
       `[razorpay] unique violation after verified payment order=${paidPayment.razorpayOrderId}`,
     );
+    try {
+      await classifyInsertConflict(prisma, {
+        formId: form.id,
+        respondentId: respondentId ?? null,
+        accountKey,
+      });
+    } catch (classified) {
+      if (classified instanceof HttpError && classified.code === "ALREADY_RESPONDED") {
+        console.warn(
+          `[razorpay] ALREADY_RESPONDED after verified payment order=${paidPayment.razorpayOrderId} form=${form.id}`,
+        );
+      }
+      throw classified;
+    }
   }
   // Any other unique violation: lookup in the fixed order, else the email duplicate.
   if (isUniqueViolation(err)) await throwForUniqueViolation();
