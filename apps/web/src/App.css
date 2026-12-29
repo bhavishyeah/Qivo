@@ -1146,6 +1146,7 @@ form {
 }
 
 .settings-toggle input {
+  flex-shrink: 0;
   width: 18px;
   height: 18px;
   margin-top: 2px;
