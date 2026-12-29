@@ -34,6 +34,6 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     // Same-origin API calls, which the tests intercept with page.route.
-    env: { VITE_API_URL: '' },
+    env: { VITE_API_URL: '', VITE_GOOGLE_CLIENT_ID: 'e2e-client.apps.googleusercontent.com' },
   },
 })

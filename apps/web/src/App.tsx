@@ -12,6 +12,7 @@ import "./styles/select.css";
 import "./styles/datetime-picker.css";
 import "./styles/panels.css";
 import "./styles/poster.css";
+import "./styles/registrations.css";
 
 import AuthGuard from "./components/AuthGuard";
 import AppLayout from "./components/AppLayout";
@@ -51,6 +52,9 @@ const OrganisationsMinePage = lazy(() => import("./pages/OrganisationsMinePage")
 const FormReportsPage = lazy(() => import("./pages/FormReportsPage"));
 // Landing is guest-only, so logged-in users never download this chunk.
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const MyRegistrationsPage = lazy(() => import("./pages/MyRegistrationsPage"));
+const MyRegistrationDetailPage = lazy(() => import("./pages/MyRegistrationDetailPage"));
+const GoogleCallbackPage = lazy(() => import("./pages/GoogleCallbackPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 
@@ -118,9 +122,13 @@ function App() {
         {/* Public form routes */}
         <Route path="/f/:slug" element={<PublicFormPage />} />
         <Route path="/f/:slug/display" element={<QRDisplayPage />} />
+        {/* Return leg of the Google redirect from a public form. Form-only. */}
+        <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
 
         {/* Protected dashboard routes */}
         <Route path="/dashboard" element={<Protected>{() => <DashboardPage />}</Protected>} />
+        <Route path="/me/registrations" element={<Protected>{() => <MyRegistrationsPage />}</Protected>} />
+        <Route path="/me/registrations/:responseId" element={<Protected>{() => <MyRegistrationDetailPage />}</Protected>} />
         <Route path="/forms/new" element={<Protected>{() => <CreateFormPage />}</Protected>} />
         <Route path="/forms/:formId/edit" element={<Protected>{(user) => <FormEditorPage userId={user.id} />}</Protected>} />
         <Route path="/forms/:formId/preview" element={<Protected>{(user) => <FormPreviewPage userId={user.id} />}</Protected>} />

@@ -1,0 +1,31 @@
+/* My registrations: list and detail. Works at 390px; 44px tap targets. */
+.reg-page { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+.reg-header h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: -0.01em; }
+.reg-header p { margin: 0 0 16px; color: var(--color-text-muted, #5b6472); }
+.reg-back { margin: 0 0 8px; }
+.reg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.reg-card { border: 1px solid var(--color-border); background: var(--color-surface-raised, var(--color-surface)); border-radius: 16px; overflow: hidden; }
+.reg-card-main { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; padding: 14px; min-height: 64px; color: inherit; text-decoration: none; }
+.reg-card-main:hover { background: var(--color-surface-hover, rgba(0, 0, 0, 0.03)); }
+.reg-logo { width: 44px; height: 44px; border-radius: 12px; background: var(--color-surface); border: 1px solid var(--color-border); display: grid; place-items: center; font-weight: 700; overflow: hidden; }
+.reg-logo img { width: 100%; height: 100%; object-fit: cover; }
+.reg-text { display: grid; min-width: 0; }
+.reg-title { font-weight: 650; overflow-wrap: anywhere; }
+.reg-meta { font-size: 13.5px; color: var(--color-text-muted, #5b6472); }
+.reg-chips { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.reg-chip { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 99px; font-size: 12.5px; font-weight: 600; background: var(--color-surface); border: 1px solid var(--color-border); }
+.reg-chip.is-ok { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+.reg-chip.is-wait { background: #fffaeb; color: #93370d; border-color: #fedf89; }
+.reg-chip.is-bad { background: #fef3f2; color: #b42318; border-color: #fecdca; }
+.reg-actions { padding: 0 14px 14px; display: flex; gap: 8px; }
+.reg-more { margin-top: 14px; min-height: 44px; }
+.reg-tickets:empty { display: none; }
+.reg-answers { margin: 18px 0; display: grid; gap: 12px; }
+.reg-answer { padding: 12px 14px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface-raised, var(--color-surface)); }
+.reg-answer dt { font-size: 13.5px; color: var(--color-text-muted, #5b6472); margin-bottom: 4px; }
+.reg-answer dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.reg-actions-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.reg-actions-row .btn { min-height: 44px; }
+@media (max-width: 480px) {
+  .reg-actions-row .btn { flex: 1 1 100%; justify-content: center; }
+}

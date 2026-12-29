@@ -47,7 +47,15 @@ function ariaSummary(d: FunnelData): string {
   return `${base} Overall conversion ${overall}.`;
 }
 
-export function FunnelChart({ data }: { data: FunnelData }) {
+export type SigninFunnel = {
+  prompted: number;
+  dismissed: number;
+  completed: number;
+  abandoned: number;
+  inProgress: number;
+};
+
+export function FunnelChart({ data, signin = null }: { data: FunnelData; signin?: SigninFunnel | null }) {
   const filtered = data.filterAffectsCompletionsOnly;
   const top = data.views;
   const startsOverViews = data.views > 0 && data.starts > data.views;
@@ -118,6 +126,30 @@ export function FunnelChart({ data }: { data: FunnelData }) {
         );
       })}
 
+      {signin && signin.prompted > 0 ? (
+        <dl className="funnel-signin" aria-label="Respondent sign-in prompt">
+          <div>
+            <dt>Prompt shown</dt>
+            <dd>{signin.prompted.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Signed in</dt>
+            <dd>{signin.completed.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Dismissed</dt>
+            <dd>{signin.dismissed.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Abandoned</dt>
+            <dd>{signin.abandoned.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>In progress</dt>
+            <dd>{signin.inProgress.toLocaleString()}</dd>
+          </div>
+        </dl>
+      ) : null}
       {filtered ? (
         <p className="funnel-note muted">
           Showing {data.completions.toLocaleString()} response

@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, ApiRequestError } from "../lib/api";
+import { api, ApiRequestError, publicGet } from "../lib/api";
 import { PIPING_TOKEN_RE } from "../lib/piping";
 import { buildEditorThemeVars, readableTextOn } from "../lib/editorTheme";
 import { computeToolbarTop, createLeaveDelay, insertAfterId, moveItem, shouldCollapseOnPointerDown } from "../lib/editorSelection";
@@ -96,6 +96,7 @@ import {
   type DraftLabel,
 } from "../lib/editorDraft";
 import RichText from "../components/RichText";
+import { listWorkspaces } from "../lib/workspaces";
 import {
   ClipboardCheckIcon,
   DuplicateIcon,
@@ -242,8 +243,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   useEffect(() => {
     if (!form?.workspaceId) return;
     let cancelled = false;
-    api
-      .get<{ workspaces: Array<{ id: string; role: string }> }>("/api/workspaces")
+    listWorkspaces<{ id: string; role: string }>()
       .then((data) => {
         if (cancelled) return;
         setMyWorkspaceRole(data.workspaces.find((w) => w.id === form.workspaceId)?.role ?? "");
@@ -291,6 +291,23 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   // Settings
   const [collectEmail, setCollectEmail] = useState(false);
   const [allowMultipleResponses, setAllowMultipleResponses] = useState(true);
+  // Ask respondents to sign in before submitting (default on for new and existing
+  // forms). Only sent on save when it differs from the loaded value, so a stale
+  // editor tab can never flip it by accident.
+  const [requireRespondentSignin, setRequireRespondentSignin] = useState(true);
+  const loadedRequireSigninRef = useRef(true);
+  const [platformSigninEnabled, setPlatformSigninEnabled] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    publicGet<{ platformEnabled: boolean }>("/api/public/respondent-signin")
+      .then((d) => {
+        if (!cancelled) setPlatformSigninEnabled(d.platformEnabled);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [allowPartialSave, setAllowPartialSave] = useState(false);
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [confirmationMessage, setConfirmationMessage] = useState("");
@@ -437,6 +454,8 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
     );
     setCollectEmail(schema.settings?.collectEmail ?? false);
     setAllowMultipleResponses(schema.settings?.allowMultipleResponses ?? true);
+    setRequireRespondentSignin(schema.settings?.requireRespondentSignin ?? true);
+    loadedRequireSigninRef.current = schema.settings?.requireRespondentSignin ?? true;
     setAllowPartialSave(schema.settings?.allowPartialSave ?? false);
     setShuffleQuestions(schema.settings?.shuffleQuestions ?? false);
     setConfirmationMessage(schema.confirmationMessage ?? "");
@@ -1841,6 +1860,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
         {
           collectEmail,
           allowMultipleResponses,
+          ...(requireRespondentSignin !== loadedRequireSigninRef.current ? { requireRespondentSignin } : {}),
           allowPartialSave,
           shuffleQuestions,
           confirmationMessage,
@@ -1859,6 +1879,7 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
         },
       );
       setForm(data.form); setMessage("Settings saved.");
+      loadedRequireSigninRef.current = requireRespondentSignin;
       if (!paymentsAllowed) setPaymentWasEnabled(false);
     } catch (err) {
       if (err instanceof ApiRequestError && handlePlanError(err)) return;
@@ -2556,9 +2577,10 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
             </button>
           </div>
           <form onSubmit={saveFormSettings}>
-            <SettingsGroup title="Collection" description="How responses are collected" summary={`${collectEmail ? "Email required" : "Anonymous"} · ${allowMultipleResponses ? "Multiple allowed" : "One per person"}`}>
+            <SettingsGroup title="Collection" description="How responses are collected" summary={`${collectEmail ? "Email required" : requireRespondentSignin ? "Signed-in respondents" : "Anonymous"} · ${allowMultipleResponses ? "Multiple allowed" : "One per person"}${requireRespondentSignin ? " · Sign-in required" : ""}`}>
               <label className="settings-toggle"><input type="checkbox" checked={collectEmail} onChange={(e) => setCollectEmail(e.target.checked)} /><span><strong>Collect email addresses</strong><small>Ask respondents to provide their email.</small></span></label>
               <label className="settings-toggle"><input type="checkbox" checked={allowMultipleResponses} onChange={(e) => setAllowMultipleResponses(e.target.checked)} /><span><strong>Allow multiple responses</strong><small>Let the same person submit more than once.</small></span></label>
+<label className="settings-toggle"><input type="checkbox" checked={requireRespondentSignin} onChange={(e) => setRequireRespondentSignin(e.target.checked)} /><span><strong>Ask respondents to sign in before submitting</strong><small>Respondents sign in with Qivo or Google when they press Submit, and you see their name and email with each response. Turn off for anonymous surveys.</small>{!platformSigninEnabled ? <small data-testid="signin-paused">Sign-in is paused platform-wide, so respondents are not asked to sign in right now.</small> : null}</span></label>
               <label className="settings-toggle"><input type="checkbox" checked={allowPartialSave} onChange={(e) => setAllowPartialSave(e.target.checked)} /><span><strong>Let respondents save and resume later</strong><small>They get a link to come back and finish.</small></span></label>
               <label className="settings-toggle"><input type="checkbox" checked={quizMode} onChange={(e) => setQuizMode(e.target.checked)} /><span><strong>Quiz mode</strong><small>Enable scoring — set correct answers per question.</small></span></label>
               {quizMode ? (<label className="settings-toggle"><input type="checkbox" checked={showScore} onChange={(e) => setShowScore(e.target.checked)} /><span><strong>Show score after submission</strong><small>Respondent sees their score.</small></span></label>) : null}

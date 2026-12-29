@@ -75,6 +75,7 @@ export default function UserMenu({
           label: "Appearance",
           segments: [choice("light", "Light"), choice("dark", "Dark"), choice("system", "System")],
         },
+        { id: "registrations", label: "My registrations", href: "/me/registrations" },
         { id: "settings", label: "Account settings", href: "/settings" },
         { id: "password", label: "Change password", href: "/settings#password" },
         { id: "plans", label: "Plans", href: "/plans" },

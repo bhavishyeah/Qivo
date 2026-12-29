@@ -11,6 +11,9 @@ import { useParams } from "react-router-dom";
 import {
   publicGet,
   publicPost,
+  publicAuthedGet,
+  publicAuthedPost,
+  getToken,
   createPaymentOrder,
   checkResponseExists,
   saveDraft,
@@ -79,6 +82,15 @@ import ConfirmationMessage from "../components/ConfirmationMessage";
 import { scrollToSectionTop } from "../lib/sectionScroll";
 import { isAnswerMissing } from "../lib/questionTypes";
 import { answerableQuestions } from "../lib/questionKinds";
+import SignInPrompt, { type AuthSuccess } from "../components/respondent/SignInPrompt";
+import StorageNotice from "../components/respondent/StorageNotice";
+import AlreadyRespondedCard from "../components/respondent/AlreadyRespondedCard";
+import { useRespondentFlow } from "../lib/useRespondentFlow";
+import { withSnapshot, type PendingRecord, type PendingSnapshot } from "../lib/pendingSubmit";
+import { startGoogleRedirect } from "../lib/googleRedirect";
+import { actionForSubmitError, rotatesSubmissionKeyOn } from "../lib/respondentSignin";
+import { analyticsAllowed, getConsentChoice, reloadIfBundleOutdated } from "../lib/consent";
+import { CONSENT_SENTENCE, STORAGE_FALLBACK_NOTE } from "../lib/consentCopy";
 
 // ─── Razorpay Checkout (lazy-loaded) ───────────────────────────────────────
 
@@ -194,8 +206,10 @@ export default function PublicFormPage() {
         return;
       }
       try {
-        const data = await publicGet<{ form: PublicForm }>(`/api/forms/public/${slug}`);
+        const analyticsQuery = getConsentChoice() === "rejected" ? "?analytics=off" : "";
+        const data = await publicGet<{ form: PublicForm }>(`/api/forms/public/${slug}${analyticsQuery}`);
         setForm(data.form);
+        reloadIfBundleOutdated(data.form.respondentSignin?.consentVersion);
       } catch (err) {
         if (err instanceof ApiRequestError) {
           setError(err.message);
@@ -218,6 +232,64 @@ export default function PublicFormPage() {
   const localSeed = useMemo(() => (form ? getShuffleSeed(form.id) : ""), [form]);
   const shuffleSeed = draftSeed ?? localSeed;
 
+  // ── Respondent sign-in at submit ──
+  // The identity flow (account, pending record, prompt, restore, auto-submit)
+  // lives in useRespondentFlow; the page keeps owning the form state.
+  const pendingSnapshot = useMemo<PendingSnapshot>(
+    () => ({
+      answers,
+      email,
+      history,
+      shuffleSeed: shuffleSeed || null,
+      respondentAmount,
+      manualPay,
+      resumeToken,
+    }),
+    [answers, email, history, shuffleSeed, respondentAmount, manualPay, resumeToken],
+  );
+  const restoredFromPendingRef = useRef(false);
+  const doSubmitRef = useRef<() => Promise<void>>(async () => {});
+  const [alreadyInfo, setAlreadyInfo] = useState<{
+    responseId: string | null;
+    submittedAt: string | null;
+    editToken: string | null;
+    editWindowEndsAt: string | null;
+    answers: Record<string, unknown> | null;
+  } | null>(null);
+  const [needsVerify, setNeedsVerify] = useState(false);
+  const [verifySent, setVerifySent] = useState(false);
+
+  const flow = useRespondentFlow({
+    slug,
+    form,
+    snapshot: pendingSnapshot,
+    restore: (record: PendingRecord, loadedForm: PublicForm) => {
+      restoredFromPendingRef.current = true;
+      // Restore directly (NOT via updateAnswer) so no 'start' event fires. Answers
+      // to questions that no longer exist are dropped, and the section history is
+      // clamped to reachable sections.
+      const known = new Set(
+        loadedForm.schema.sections.flatMap((s) => s.questions.map((q) => q.id)),
+      );
+      const sameSchema = record.schemaVersion === loadedForm.schema.version;
+      const restoredAnswers = Object.fromEntries(
+        Object.entries(record.answers).filter(([id]) => sameSchema || known.has(id)),
+      ) as Record<string, AnswerValue>;
+      setAnswers(restoredAnswers);
+      setEmail(record.email);
+      if (record.shuffleSeed) setDraftSeed(record.shuffleSeed);
+      setRespondentAmount(record.respondentAmount);
+      setManualPay(record.manualPay);
+      if (record.resumeToken) setResumeToken(record.resumeToken);
+      const { history: restoredHistory } = clampResumeSection(
+        loadedForm.schema.sections,
+        restoredAnswers,
+        record.history[record.history.length - 1] ?? 0,
+      );
+      setHistory(restoredHistory.length > 0 ? restoredHistory : [0]);
+    },
+    autoSubmit: () => void doSubmitRef.current(),
+  });
   // With "Shuffle question order" on, questions are reordered inside each
   // section only. Section order and jump rules are untouched.
   const sections = useMemo((): Section[] => {
@@ -251,6 +323,9 @@ export default function PublicFormPage() {
   useEffect(() => {
     if (!form || !slug) return;
     if (resumeAttemptedRef.current) return;
+    if (!flow.restoreComplete) return;
+    // A stored pending record wins for every submission field.
+    if (restoredFromPendingRef.current) return;
     if (!allowPartialSave) return;
 
     const params = new URLSearchParams(window.location.search);
@@ -293,7 +368,59 @@ export default function PublicFormPage() {
         );
       }
     })();
-  }, [form, slug, allowPartialSave]);
+  }, [form, slug, allowPartialSave, flow.restoreComplete]);
+
+  // A signed-in account that already responded to a one-response form sees the
+  // already-responded screen instead of the form.
+  useEffect(() => {
+    if (!form || !slug) return;
+    if (flow.meStatus !== "ok") return;
+    if (!flow.required || form.schema.settings.allowMultipleResponses !== false) return;
+    let cancelled = false;
+    void loadMyResponse(null)
+      .then((info) => {
+        if (cancelled || !info) return;
+        setAlreadyInfo({
+          responseId: info.responseId,
+          submittedAt: info.submittedAt,
+          editToken: info.editToken,
+          editWindowEndsAt: info.editWindowEndsAt,
+          answers: info.answers,
+        });
+        flow.removePending();
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-check only when the account or form changes
+  }, [form, slug, flow.meStatus, flow.required]);
+
+  // /f/<slug>?edit=<responseId> (from My registrations): load the response and
+  // enter the existing edit state.
+  useEffect(() => {
+    if (!form || !slug || !getToken()) return;
+    const params = new URLSearchParams(window.location.search);
+    const editId = params.get("edit");
+    if (!editId) return;
+    params.delete("edit");
+    const search = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
+    void loadMyResponse(editId)
+      .then((info) => {
+        if (!info || !info.editToken) {
+          setResumeNotice("Editing is not available for this response any more.");
+          return;
+        }
+        setAnswers(info.answers as Record<string, AnswerValue>);
+        setResponseId(info.responseId);
+        setEditToken(info.editToken);
+        setEditWindowExpiresAt(info.editWindowEndsAt ? new Date(info.editWindowEndsAt).getTime() : null);
+        setIsEditing(true);
+      })
+      .catch(() => setResumeNotice("Editing is not available for this response any more."));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per load
+  }, [form, slug]);
 
   // Progress: base the numerator on how many sections have actually been
   // visited (stack depth) so it advances monotonically and never divides by a
@@ -308,9 +435,11 @@ export default function PublicFormPage() {
     if (!startFiredRef.current && slug) {
       startFiredRef.current = true;
       startedAtRef.current = Date.now();
-      void publicPost(`/api/forms/public/${slug}/track`, { event: "start" }).catch(
-        () => {},
-      );
+      if (analyticsAllowed()) {
+        void publicPost(`/api/forms/public/${slug}/track`, { event: "start" }).catch(
+          () => {},
+        );
+      }
     }
     setAnswers((current) => {
       const next = { ...current, [questionId]: value };
@@ -542,6 +671,103 @@ export default function PublicFormPage() {
     await doSubmit();
   }
 
+  // The payment succeeded but saving the response failed. The saved payment is
+  // kept for every error that can be retried, so pressing Submit again never
+  // charges twice; the gate errors reopen the prompt instead of the warning.
+  function handlePaidSaveError(err: unknown, paymentId: string) {
+    const code = err instanceof ApiRequestError ? err.code : null;
+    const action = actionForSubmitError(code);
+    if (action.kind === "prompt") {
+      flow.promptFromServer(action.mode, action.message);
+      return;
+    }
+    if (code === "ALREADY_RESPONDED" || code === "PAYMENT_ORDER_MISMATCH") {
+      flow.dropPayment();
+      flow.hidePrompt();
+      setPaymentSaveFailed(true);
+      setSubmitError(
+        `Your payment was received (payment id ${paymentId}), and a response from your account already exists. ` +
+          "You can see it in My registrations. If something looks wrong, contact the form owner and quote that payment id.",
+      );
+      return;
+    }
+    const reason =
+      err instanceof ApiRequestError ? mapEditErrorMessage(err) : "an unexpected error occurred.";
+    setPaymentSaveFailed(true);
+    setSubmitError(
+      `Your payment was received but we could not save your response: ${reason} ` +
+        "Press Submit to try saving again. You will not be charged twice. " +
+        `If it keeps failing, contact the form owner and quote payment id ${paymentId}.`,
+    );
+  }
+
+  // ALREADY_RESPONDED: show the already-responded screen with the stored response.
+  async function showAlreadyResponded(err: ApiRequestError) {
+    const details = err.details as { responseId?: string } | undefined;
+    const id = typeof details?.responseId === "string" ? details.responseId : null;
+    flow.removePending();
+    flow.hidePrompt();
+    const info = await loadMyResponse(id).catch(() => null);
+    setAlreadyInfo({
+      responseId: info?.responseId ?? id,
+      submittedAt: info?.submittedAt ?? null,
+      editToken: info?.editToken ?? null,
+      editWindowEndsAt: info?.editWindowEndsAt ?? null,
+      answers: info?.answers ?? null,
+    });
+  }
+
+  async function loadMyResponse(responseId: string | null) {
+    if (!slug) return null;
+    const query = responseId ? `?responseId=${encodeURIComponent(responseId)}` : "";
+    const data = await publicAuthedGet<{
+      responded: boolean;
+      response?: { id: string; submittedAt: string; answers: Record<string, unknown> };
+      editToken?: string;
+      editWindowEndsAt?: string | null;
+    }>(`/api/forms/public/${slug}/my-response${query}`);
+    if (!data.responded || !data.response) return null;
+    return {
+      responseId: data.response.id,
+      submittedAt: data.response.submittedAt,
+      answers: data.response.answers,
+      editToken: data.editToken ?? null,
+      editWindowEndsAt: data.editWindowEndsAt ?? null,
+    };
+  }
+
+  // After sign-in (or consent) the form submits by itself. Free forms keep the
+  // prompt open in a busy state until the response is saved; paid forms close it
+  // first so Razorpay Checkout never opens over it.
+  async function submitAfterAuth() {
+    const paidWithoutSaved = form?.payment?.required === true && !flow.pendingRef.current?.payment;
+    flow.serverPromptedRef.current = false;
+    if (paidWithoutSaved) flow.hidePrompt();
+    else flow.setPromptBusy(true);
+    try {
+      await doSubmitRef.current();
+    } finally {
+      flow.setPromptBusy(false);
+      // Any error that did not reopen the prompt hands control back to the form.
+      if (!flow.serverPromptedRef.current) flow.hidePrompt();
+    }
+  }
+
+  function handleAuthenticated(result: AuthSuccess) {
+    flow.onAuthenticated(result.user, result.persisted);
+    void submitAfterAuth();
+  }
+
+  function startGoogle(): boolean {
+    const record = flow.ensurePending(true);
+    if (!record) return false;
+    const outcome = startGoogleRedirect({
+      record: withSnapshot(record, pendingSnapshot),
+      clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined,
+    });
+    return outcome === "started";
+  }
+
   async function doSubmit() {
     setSubmitError("");
     setPaymentSaveFailed(false);
@@ -595,6 +821,12 @@ export default function PublicFormPage() {
       return;
     }
 
+    // Sign-in gate: only when the server says it is required. Answers are saved
+    // first (the prompt opens from an already-stored record), and a switch turned
+    // off since the page loaded lets this submit continue anonymously.
+    flow.serverPromptedRef.current = false;
+    if ((await flow.runGate(isEditing)) === "prompted") return;
+
     setSubmitting(true);
     try {
       const collectEmail = Boolean(form?.schema.settings.collectEmail);
@@ -616,6 +848,7 @@ export default function PublicFormPage() {
         };
         manualPayment?: { utr: string; proofUrl?: string };
         turnstileToken?: string;
+        submissionKey?: string;
       } = {
         answers: normalizeOtherAnswers(answers),
         ...(form?.manualUpi?.enabled && !isEditing
@@ -628,6 +861,10 @@ export default function PublicFormPage() {
           : {}),
         ...(collectEmail ? { email: normalizedEmail } : {}),
         ...(turnstileToken ? { turnstileToken } : {}),
+        // Idempotency key: a retry of the same attempt can never create a second response.
+        ...(flow.required && flow.pendingRef.current && !isEditing
+          ? { submissionKey: flow.pendingRef.current.submissionKey }
+          : {}),
         metadata: {
           source: "qivo-web",
           ...(startedAtRef.current
@@ -665,7 +902,7 @@ export default function PublicFormPage() {
       const postResponse = async () => {
         const result = await sendWithTurnstileRetry(
           (token) =>
-            publicPost<{
+            publicAuthedPost<{
               response?: { id: string; submittedAt: string };
               quizScore?: { earned: number; total: number; percentage: number };
               editToken?: string;
@@ -685,6 +922,9 @@ export default function PublicFormPage() {
         }
 
         setSubmitted(true);
+        // The attempt is done: the pending record (answers, key, saved payment) goes.
+        flow.removePending();
+        flow.hidePrompt();
         window.scrollTo({ top: 0, behavior: "smooth" });
 
         // Best-effort: delete the backing draft so a resume link can't resurrect
@@ -698,6 +938,18 @@ export default function PublicFormPage() {
 
       // ── Paid flow: new responses on payment-required forms only ──
       if (form?.payment?.required) {
+        // A paid-but-unsaved payment from an earlier attempt: post it again and
+        // never open Checkout a second time.
+        const savedPayment = flow.pendingRef.current?.payment;
+        if (savedPayment) {
+          body.payment = savedPayment;
+          try {
+            await postResponse();
+          } catch (err) {
+            handlePaidSaveError(err, savedPayment.razorpayPaymentId);
+          }
+          return;
+        }
         if (form.payment.configured === false) {
           setSubmitError(
             "Payments are temporarily unavailable. Please try again later.",
@@ -764,28 +1016,22 @@ export default function PublicFormPage() {
             ? { description: form.payment.description }
             : {}),
           handler: (resp) => {
-            // On a verified payment, submit the answers + razorpay fields.
-            body.payment = {
+            // On a verified payment, submit the answers + razorpay fields. The
+            // triple is stored BEFORE the first save attempt and kept on every
+            // failure, so a retry reuses it and the respondent is charged once.
+            const triple = {
               razorpayOrderId: resp.razorpay_order_id,
               razorpayPaymentId: resp.razorpay_payment_id,
               razorpaySignature: resp.razorpay_signature,
             };
+            body.payment = triple;
+            flow.patchPending({ payment: triple });
             void (async () => {
               setSubmitting(true);
               try {
                 await postResponse();
               } catch (err) {
-                // Last-resort net: the payment succeeded but the save failed.
-                // Make it unmistakable that money was taken and how to proceed.
-                const reason =
-                  err instanceof ApiRequestError
-                    ? mapEditErrorMessage(err)
-                    : "an unexpected error occurred.";
-                setPaymentSaveFailed(true);
-                setSubmitError(
-                  `Your payment was received but we could not save your response: ${reason} ` +
-                    `Please contact the form owner and quote payment id ${resp.razorpay_payment_id}.`,
-                );
+                handlePaidSaveError(err, triple.razorpayPaymentId);
               } finally {
                 setSubmitting(false);
               }
@@ -808,9 +1054,28 @@ export default function PublicFormPage() {
       // Free-path FORM_FULL: the form filled between load and submit. Flip into
       // the fully-booked card instead of leaving a confusing generic error.
       if (err instanceof ApiRequestError && err.code === "FORM_FULL") {
+        flow.removePending();
+        flow.hidePrompt();
         setFullyBooked(true);
         setSubmitting(false);
         return;
+      }
+      if (err instanceof ApiRequestError) {
+        const action = actionForSubmitError(err.code);
+        if (action.kind === "prompt") {
+          flow.promptFromServer(action.mode, action.message);
+          return;
+        }
+        if (action.kind === "already-responded") {
+          await showAlreadyResponded(err);
+          return;
+        }
+        if (action.kind === "verify-email") {
+          flow.hidePrompt();
+          setNeedsVerify(true);
+          return;
+        }
+        if (rotatesSubmissionKeyOn(err.code) && flow.pendingRef.current) flow.rotateSubmissionKey();
       }
       if (err instanceof ApiRequestError && err.code === "MANUAL_PAYMENT_DUPLICATE_UTR") {
         setFieldErrors((errs) => ({ ...errs, "manual-utr": err.message }));
@@ -827,6 +1092,9 @@ export default function PublicFormPage() {
       setSubmitting(false);
     }
   }
+
+  // Latest-callback ref so auto-submit and the prompt call the current doSubmit.
+  doSubmitRef.current = doSubmit;
 
   // Client-side edit-window end (ms epoch), or null when open until the server
   // rejects (until_close with no close date). Mirrors the server's derivation.
@@ -1016,6 +1284,34 @@ export default function PublicFormPage() {
       <StatusScreen icon="ticket" tone="info" heading="Fully booked" shellStyle={themedShell(form)}>
         <p>This form is fully booked — no more responses are being accepted.</p>
       </StatusScreen>
+    );
+  }
+
+  if (alreadyInfo && !isEditing) {
+    const canEditIt = Boolean(alreadyInfo.editToken);
+    return (
+      <main className="public-form-shell" style={themedShell(form)}>
+        <div className="public-form-wrap">
+          <AlreadyRespondedCard
+            title={form.title}
+            submittedAt={alreadyInfo.submittedAt}
+            responseId={alreadyInfo.responseId}
+            canEdit={canEditIt}
+            onEdit={() => {
+              if (!alreadyInfo.editToken || !alreadyInfo.responseId) return;
+              setAnswers((alreadyInfo.answers ?? {}) as Record<string, AnswerValue>);
+              setResponseId(alreadyInfo.responseId);
+              setEditToken(alreadyInfo.editToken);
+              setEditWindowExpiresAt(
+                alreadyInfo.editWindowEndsAt ? new Date(alreadyInfo.editWindowEndsAt).getTime() : null,
+              );
+              setIsEditing(true);
+              setAlreadyInfo(null);
+              setHistory([0]);
+            }}
+          />
+        </div>
+      </main>
     );
   }
 
@@ -1381,6 +1677,39 @@ export default function PublicFormPage() {
             </p>
           ) : null}
 
+          {needsVerify ? (
+            <div className="rsp-note" role="status" style={{ marginBottom: 16 }}>
+              <strong>Verify your email to submit.</strong> This form needs a verified email address.{" "}
+              <button
+                type="button"
+                className="rsp-link"
+                disabled={verifySent}
+                onClick={() => {
+                  setVerifySent(true);
+                  void publicAuthedPost("/api/auth/request-verification").catch(() => setVerifySent(false));
+                }}
+              >
+                {verifySent ? "Verification email sent" : "Send verification email"}
+              </button>
+            </div>
+          ) : null}
+          {flow.required && flow.me && !isEditing ? (
+            <p className="rsp-identity" data-testid="identity-line">
+              <span>
+                Submitting as <strong>{flow.me.name}</strong> ({flow.me.email})
+              </span>
+              <button type="button" onClick={() => void flow.notYou()}>
+                Not you?
+              </button>
+              <span className="rsp-consent-line">{CONSENT_SENTENCE}.</span>
+            </p>
+          ) : null}
+          {flow.tabOnly ? <p className="rsp-saved-line">{STORAGE_FALLBACK_NOTE}</p> : null}
+          {flow.savedLine && !flow.promptMode ? (
+            <p className="rsp-saved-line" role="status">
+              Your answers are saved on this device.
+            </p>
+          ) : null}
           <TurnstileWidget onToken={setTurnstileToken} onReady={registerTurnstileReset} />
           {/* Navigation */}
           <div className="public-form-nav">
@@ -1558,10 +1887,34 @@ export default function PublicFormPage() {
           <a className="report-link" href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
         </p>
       </div>
+      <StorageNotice hidden={Boolean(flow.promptMode)} />
+      {flow.promptMode ? (
+        <SignInPrompt
+          key={flow.pending?.attemptId ?? "prompt"}
+          mode={flow.promptMode}
+          slug={form.slug}
+          attemptId={flow.pending?.attemptId ?? ""}
+          workspaceName={form.branding?.workspaceName}
+          logoUrl={form.branding?.logoUrl}
+          accent={resolved.accent ?? form.branding?.primaryColor ?? null}
+          notice={flow.promptNotice}
+          busy={flow.promptBusy}
+          redirectDisabledReason={flow.redirectDisabledReason}
+          answersInMemoryOnly={flow.pending !== null && flow.redirectDisabledReason !== null}
+          googleClientId={import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined}
+          onAccept={() => {
+            flow.onConsentAccepted();
+            if (flow.promptMode === "consent") void submitAfterAuth();
+          }}
+          onReject={flow.reject}
+          onClose={flow.closePrompt}
+          onAuthenticated={handleAuthenticated}
+          onStartGoogleRedirect={startGoogle}
+        />
+      ) : null}
     </main>
   );
 }
-
 // ─── Question Field ───────────────────────────────────────────────────────────
 
 export function QuestionField({

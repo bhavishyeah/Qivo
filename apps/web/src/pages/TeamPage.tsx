@@ -7,6 +7,7 @@ import VerifiedBadge from "../components/VerifiedBadge";
 import { usePlanErrorHandler } from "../components/PlanLimitDialog";
 import { useEntitlements, featureAllowed, featureMessage } from "../lib/entitlements";
 import type { WorkspaceRecord } from "../types";
+import { listWorkspaces } from "../lib/workspaces";
 
 type Member = {
   id: string;
@@ -67,7 +68,7 @@ export default function TeamPage() {
 
   async function load() {
     try {
-      const wsData = await api.get<{ workspaces: WorkspaceRecord[] }>("/api/workspaces");
+      const wsData = await listWorkspaces<WorkspaceRecord>();
       setWorkspaces(wsData.workspaces);
 
       const teamWs = wsData.workspaces.find((w) => w.type === "TEAM");

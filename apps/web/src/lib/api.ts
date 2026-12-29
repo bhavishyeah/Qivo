@@ -39,7 +39,10 @@ export class ApiRequestError extends Error {
  * hiccups. Also fires the session-expired event on a 401 regardless of body
  * shape. Returns the unwrapped `data` on success.
  */
-async function parseApiResponse<T>(response: Response): Promise<T> {
+async function parseApiResponse<T>(
+  response: Response,
+  opts: { suppressSessionExpired?: boolean } = {},
+): Promise<T> {
   // 204 No Content (or an empty body) — success with nothing to unwrap.
   if (response.status === 204) {
     return undefined as T;
@@ -56,7 +59,7 @@ async function parseApiResponse<T>(response: Response): Promise<T> {
   }
 
   if (!response.ok || !body || body.success !== true) {
-    if (response.status === 401) {
+    if (response.status === 401 && !opts.suppressSessionExpired) {
       // Let the app surface the "session expired" banner. Fires even when the
       // 401 body isn't our JSON envelope (e.g. a gateway-level 401).
       window.dispatchEvent(new CustomEvent("qivo:session-expired"));
@@ -82,18 +85,41 @@ async function parseApiResponse<T>(response: Response): Promise<T> {
   return body.data;
 }
 
-// Session token stored in memory + localStorage for persistence
-let sessionToken: string | null = localStorage.getItem("qivo_token");
-
-export function setToken(token: string | null) {
-  sessionToken = token;
-  if (token) {
-    localStorage.setItem("qivo_token", token);
-  } else {
-    localStorage.removeItem("qivo_token");
+// Session token: always held in memory, mirrored to localStorage for persistence.
+// Every storage call is guarded, because storage can throw (blocked storage,
+// some private modes, embedded browsers). A storage failure must never stop the
+// public form from loading or make a successful sign-in throw before the
+// auto-submit runs. This file is the only one that touches "qivo_token".
+const TOKEN_KEY = "qivo_token";
+function readStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
   }
 }
-
+let sessionToken: string | null = readStoredToken();
+/**
+ * Sets (or clears, with null) the session token. The in-memory value is always
+ * updated first. Returns whether it was also persisted, so the caller can warn
+ * that the sign-in will not survive closing the tab.
+ */
+export function setToken(token: string | null): boolean {
+  sessionToken = token;
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+export function clearToken(): void {
+  setToken(null);
+}
 export function getToken(): string | null {
   return sessionToken;
 }
@@ -173,6 +199,42 @@ export async function publicPost<T>(
   return parseApiResponse<T>(response);
 }
 
+// Public calls that carry the respondent's session (submit, order, my-response,
+// auth/me, auth/consent). A 401 here must NOT fire the global "session expired"
+// banner (the page handles it by opening the sign-in prompt) and a dead token is
+// dropped so it is not sent again.
+async function publicAuthedFetch<T>(path: string, init: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+  };
+  const sentToken = sessionToken;
+  if (sentToken) headers["Authorization"] = `Bearer ${sentToken}`;
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+  if (response.status === 401 && sentToken && sessionToken === sentToken) {
+    clearToken();
+  }
+  return parseApiResponse<T>(response, { suppressSessionExpired: true });
+}
+export function publicAuthedGet<T>(path: string): Promise<T> {
+  return publicAuthedFetch<T>(path, { method: "GET" });
+}
+export function publicAuthedPost<T>(path: string, data?: unknown): Promise<T> {
+  return publicAuthedFetch<T>(path, {
+    method: "POST",
+    ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+  });
+}
+// Auth calls made from the respondent sign-in prompt (sign up, log in, Google,
+// consent). No session is sent and a 401 (wrong password) must NOT fire the
+// global "session expired" banner: the prompt shows the error inline.
+export async function authFormPost<T>(path: string, data: unknown): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  return parseApiResponse<T>(response, { suppressSessionExpired: true });
+}
 // Create a Razorpay order for a payment-enabled form. No body is sent — the
 // amount is computed server-side from stored settings. In respondent mode the
 // client sends `requestedAmount` (integer PAISE), which the server validates
@@ -190,7 +252,7 @@ export async function createPaymentOrder(
   currency: string;
   keyId: string | null;
 }> {
-  return publicPost(`/api/forms/public/${slug}/payment/order`, body);
+  return publicAuthedPost(`/api/forms/public/${slug}/payment/order`, body);
 }
 
 // Pre-Checkout duplicate pre-check. Boolean-only; called before opening

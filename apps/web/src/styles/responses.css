@@ -457,3 +457,5 @@
     font-size: 9pt;
   }
 }
+
+.rs-unverified { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: #fffaeb; color: #93370d; border: 1px solid #fedf89; }

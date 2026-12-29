@@ -26,6 +26,7 @@ type UserInfo = { id: string; name: string; email: string };
  * so the mobile menu does the same — there is no client-side admin flag today.
  */
 const MOBILE_MORE_LINKS = [
+  { id: "more-registrations", label: "My registrations", href: "/me/registrations" },
   { id: "more-plans", label: "Plans", href: "/plans" },
   { id: "more-org-mine", label: "My institutions", href: "/organisations/mine" },
   { id: "more-shared", label: "Shared with me", href: "/shared" },

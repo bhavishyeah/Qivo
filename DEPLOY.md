@@ -322,3 +322,24 @@ You can host the frontend on Railway (Docker) or on Vercel/Cloudflare Pages.
 **"Build fails on Railway"**
 - Check that the build command includes `pnpm install` first
 - Ensure prisma schema is accessible from the repo root
+
+
+## Respondent sign-in at submit (deploy notes)
+
+- **Migration**: run `20261217000000_respondent_signin` (the Railway entrypoint applies it on boot). It is additive
+  and idempotent: new nullable columns, three indexes, and the `PlatformSetting` table. The previous API build keeps
+  working against the migrated database. If it fails on boot, run `prisma migrate deploy` by hand and read the output.
+- **Google redirect URI** (Google Cloud Console, the existing OAuth client): add `https://<your web origin>/auth/google/callback`
+  as an authorized redirect URI, and the web origin as an authorized JavaScript origin if it is not already one. No new
+  secret is needed. Without the redirect URI, the phone and "in this tab" Google buttons fail with a Google error and the
+  respondent returns to the form with the answers kept; the email path still works.
+- **New optional env vars** (defaults are fine): `SESSION_SLIDING_DAYS`, `RATE_LIMIT_PUBLIC_ANON_IP_MAX`,
+  `RATE_LIMIT_PUBLIC_IP_MAX`, `AUTH_FAIL_MAX`, `AUTH_FAIL_IP_MAX`, `RESPONDENT_SIGNUP_LIMIT_PER_HOUR`. See `.env.example`.
+- **Turnstile**: when `TURNSTILE_SECRET_KEY` is set, EVERY `POST /api/auth/signup` now needs a Turnstile token. The
+  signup page and the prompt both render the widget (`VITE_TURNSTILE_SITE_KEY` must be set on the web build).
+- **Switches**: the platform switch is on the Admin panel Overview tab (default on). The per-form switch is in the editor under
+  Settings, Collection (default on for new and existing forms). `requireVerifiedEmail` has no screen yet: set it with
+  `PATCH /api/admin/settings/respondent-signin` `{ "requireVerifiedEmail": true }` once email delivery to other people works.
+- **Known limit until email delivery works**: password sign-ups are not email-verified. Organisers see an "Unverified"
+  mark next to such emails. Someone could sign up with another person's address; Google sign-in with that address takes
+  the account back (it removes the unverified password and signs every session out).

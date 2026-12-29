@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { api, ApiRequestError, setToken } from "../lib/api";
 import AuthLayout from "../components/AuthLayout";
+import TurnstileWidget from "../components/TurnstileWidget";
 
 export default function SignupPage() {
   const navigate = useNavigate();
@@ -13,7 +14,9 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-
+  // Signup is protected by the same human check as the public form when configured.
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -24,6 +27,7 @@ export default function SignupPage() {
         name: name.trim(),
         email: email.trim().toLowerCase(),
         password,
+        ...(turnstileToken ? { turnstileToken } : {}),
       });
       setToken(data.token);
       navigate(
@@ -37,6 +41,8 @@ export default function SignupPage() {
           ? err.message
           : "Unable to create account.",
       );
+      setTurnstileToken(null);
+      setTurnstileReset((n) => n + 1);
     } finally {
       setLoading(false);
     }
@@ -100,6 +106,7 @@ export default function SignupPage() {
           />
         </div>
 
+        <TurnstileWidget onToken={setTurnstileToken} resetKey={turnstileReset} />
         {error ? (
           <p className="msg msg-error" role="alert">
             {error}

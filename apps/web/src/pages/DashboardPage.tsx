@@ -13,6 +13,7 @@ import { useEntitlements } from "../lib/entitlements";
 import { usePlanErrorHandler } from "../components/PlanLimitDialog";
 import { folderTone } from "../lib/folderTone";
 import type { FormRecord, WorkspaceRecord } from "../types";
+import { listWorkspaces } from "../lib/workspaces";
 
 type FormWithCount = FormRecord & { responseCount?: number };
 
@@ -54,6 +55,9 @@ export default function DashboardPage() {
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Accounts created from a public form (respondents) get a welcome state until
+  // they create their first form. Normal accounts see today's UI.
+  const [respondentOrigin, setRespondentOrigin] = useState(false);
   const toast = useToast();
   const { handlePlanError, dialog: planLimitDialog } = usePlanErrorHandler();
   // Plan state for the active workspace (empty until the first load finishes).
@@ -72,6 +76,12 @@ export default function DashboardPage() {
 
   useEffect(() => {
     void loadDashboard();
+  }, []);
+  useEffect(() => {
+    api
+      .get<{ user: { signupSource?: string | null } }>("/api/auth/me")
+      .then((data) => setRespondentOrigin(data.user.signupSource === "form"))
+      .catch(() => {});
   }, []);
 
   function openFolderDialog(formId: string) {
@@ -106,7 +116,7 @@ export default function DashboardPage() {
 
   async function loadDashboard(wsId?: string) {
     try {
-      const wsData = await api.get<{ workspaces: WorkspaceRecord[] }>("/api/workspaces");
+      const wsData = await listWorkspaces<WorkspaceRecord>();
       setWorkspaces(wsData.workspaces);
 
       const workspaceId =
@@ -340,12 +350,19 @@ export default function DashboardPage() {
           {!error && forms.length === 0 ? (
             <EmptyState
               art
-              title="Create your first form"
+              title={respondentOrigin ? "You have been filling in forms. Want to make your own?" : "Create your first form"}
               body="Start with a title, add questions in the editor, then share the link."
               action={
-                <button className="btn btn-primary btn-lg" type="button" onClick={() => navigate("/forms/new")}>
-                  + New form
-                </button>
+                <>
+                  <button className="btn btn-primary btn-lg" type="button" onClick={() => navigate("/forms/new")}>
+                    {respondentOrigin ? "Create your first form" : "+ New form"}
+                  </button>
+                  {respondentOrigin ? (
+                    <button className="btn btn-secondary btn-lg" type="button" onClick={() => navigate("/me/registrations")}>
+                      My registrations
+                    </button>
+                  ) : null}
+                </>
               }
             />
           ) : null}

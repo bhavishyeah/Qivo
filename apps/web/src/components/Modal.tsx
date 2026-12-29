@@ -15,6 +15,9 @@ export default function Modal({
   role = "dialog",
   wide = false,
   sheet = false,
+  className,
+  hideHeader = false,
+  dismissible = true,
 }: {
   title: string;
   onClose: () => void;
@@ -23,13 +26,24 @@ export default function Modal({
   wide?: boolean;
   /** On phones the panel becomes a full-width bottom sheet (max 90vh, scrolls inside). */
   sheet?: boolean;
+  /** Extra class on the panel (used by the respondent sign-in prompt). */
+  className?: string;
+  /** Hides the built-in header; the title stays as the accessible name. */
+  hideHeader?: boolean;
+  /**
+   * false makes Escape and backdrop clicks no-ops and hides the close button
+   * (the focus trap stays active). Read at event time, so it can change while open.
+   */
+  dismissible?: boolean;
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   // eslint-disable-next-line react-hooks/refs -- latest-callback ref pattern; avoids re-subscribing the effect when onClose changes
   onCloseRef.current = onClose;
-
+  const dismissibleRef = useRef(dismissible);
+  // eslint-disable-next-line react-hooks/refs -- latest-value ref pattern, read inside event handlers
+  dismissibleRef.current = dismissible;
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
@@ -41,7 +55,7 @@ export default function Modal({
         if ((event.target as HTMLElement | null)?.closest?.('[role="listbox"]')) return;
         event.preventDefault();
         event.stopPropagation();
-        onCloseRef.current();
+        if (dismissibleRef.current) onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !panel) return;
@@ -68,21 +82,32 @@ export default function Modal({
   }, []);
 
   return createPortal(
-    <div className={`modal-backdrop app-root${sheet ? " is-sheet-host" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className={`modal-backdrop app-root${sheet ? " is-sheet-host" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget && dismissible) onClose(); }}>
       <div
         ref={panelRef}
-        className={`modal-panel${wide ? " is-wide" : ""}${sheet ? " is-sheet" : ""}`}
+        className={`modal-panel${wide ? " is-wide" : ""}${sheet ? " is-sheet" : ""}${className ? ` ${className}` : ""}`}
         role={role}
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
       >
-        <div className="modal-header">
-          <h2 id={titleId}>{title}</h2>
-          <button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" /></svg>
-          </button>
-        </div>
+        {hideHeader ? (
+          <h2
+            id={titleId}
+            style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}
+          >
+            {title}
+          </h2>
+        ) : (
+          <div className="modal-header">
+            <h2 id={titleId}>{title}</h2>
+            {dismissible ? (
+              <button type="button" className="modal-close" aria-label="Close dialog" onClick={onClose}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" /></svg>
+              </button>
+            ) : null}
+          </div>
+        )}
         {children}
       </div>
     </div>,

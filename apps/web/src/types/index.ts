@@ -126,6 +126,9 @@ export type FormSchema = {
     collectEmail: boolean;
     allowMultipleResponses: boolean;
     allowPartialSave?: boolean;
+    // Ask respondents to sign in before submitting. Missing = on (editor only;
+    // the public payload carries the effective value in `respondentSignin`).
+    requireRespondentSignin?: boolean;
     // Show questions in a random order within each section (per respondent).
     shuffleQuestions?: boolean;
     scheduledPublishAt?: string | null;
@@ -213,6 +216,13 @@ export type PublicForm = {
   description?: string | null;
   // True once enough respondents reported this form as a scam.
   flagged?: boolean;
+  // Effective sign-in requirement (platform switch AND form switch), computed by
+  // the server so the page and the submit endpoint agree.
+  respondentSignin?: {
+    required: boolean;
+    requireVerifiedEmail: boolean;
+    consentVersion: string;
+  };
   branding?: {
     workspaceName: string;
     logoUrl?: string | null;
@@ -255,6 +265,8 @@ export type ResponseRecord = {
   /** Account email of a signed-in respondent, when the API provides it. */
   respondentEmail?: string | null;
   respondentName?: string | null;
+  /** The signed-in account behind the response (organiser views). Null when anonymous. */
+  respondent?: { name: string; email: string; emailVerified: boolean } | null;
   /** Stable submission number (oldest = 1) from the list endpoint. */
   responseNumber?: number | null;
   submittedAt: string;
@@ -340,4 +352,44 @@ export type WebhookDelivery = {
   lastError: string | null;
   createdAt: string;
   deliveredAt: string | null;
+};
+
+/** The signed-in account as the respondent flow sees it (GET /api/auth/me). */
+export type SessionUser = {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified?: boolean;
+  signupSource?: string | null;
+  consentVersion?: string | null;
+  hasWorkspace?: boolean;
+  hasPassword?: boolean;
+};
+
+/** One row of "My registrations" (GET /api/me/registrations). */
+export type RegistrationPayment = {
+  kind: "razorpay" | "manual";
+  status: "paid" | "pending" | "failed" | "verified" | "rejected";
+  amount: number | null;
+  currency: string;
+} | null;
+
+export type RegistrationSummary = {
+  responseId: string;
+  submittedAt: string;
+  form: {
+    slug: string;
+    title: string;
+    workspaceName: string;
+    logoUrl: string | null;
+    status: "open" | "closed";
+  };
+  payment: RegistrationPayment;
+  canEdit: boolean;
+};
+
+export type RegistrationDetail = RegistrationSummary & {
+  questions: Array<{ id: string; label: string; type: string }>;
+  answers: Record<string, unknown>;
+  editWindowEndsAt: string | null;
 };

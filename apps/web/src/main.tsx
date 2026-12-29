@@ -11,6 +11,7 @@ import './styles/public-form-freeze.css'
 import App from './App.tsx'
 import './styles/public-form-polish.css'
 import './styles/public-form-themed.css'
+import './styles/respondent-prompt.css'
 import { initMonitoring } from './lib/monitoring'
 
 createRoot(document.getElementById('root')!).render(

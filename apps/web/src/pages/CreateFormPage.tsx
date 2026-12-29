@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api, ApiRequestError } from "../lib/api";
 import Select, { type SelectOption } from "../components/Select";
 import type { FormRecord, WorkspaceRecord } from "../types";
+import { listWorkspaces } from "../lib/workspaces";
 
 type TemplateInfo = {
   id: string;
@@ -39,9 +40,7 @@ export default function CreateFormPage() {
   useEffect(() => {
     async function loadWorkspaces() {
       try {
-        const wsData = await api.get<{ workspaces: WorkspaceRecord[] }>(
-          "/api/workspaces",
-        );
+        const wsData = await listWorkspaces<WorkspaceRecord>();
 
         setWorkspaces(wsData.workspaces);
 

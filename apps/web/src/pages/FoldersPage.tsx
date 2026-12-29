@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiRequestError } from "../lib/api";
 import type { WorkspaceRecord } from "../types";
+import { listWorkspaces } from "../lib/workspaces";
 
 type FolderRecord = {
   id: string;
@@ -32,9 +33,7 @@ export default function FoldersPage() {
   useEffect(() => {
     async function load() {
       try {
-        const wsData = await api.get<{ workspaces: WorkspaceRecord[] }>(
-          "/api/workspaces",
-        );
+        const wsData = await listWorkspaces<WorkspaceRecord>();
         const ws =
           wsData.workspaces.find((w) => w.type === "PERSONAL") ??
           wsData.workspaces[0];

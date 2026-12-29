@@ -1,4 +1,4 @@
-﻿import request from "supertest";
+import request from "supertest";
 import type { Express } from "express";
 
 export const ORIGIN = "http://localhost:5173";
@@ -102,6 +102,9 @@ export type BuiltForm = {
 export const BASE_SETTINGS = {
   collectEmail: false,
   allowMultipleResponses: true,
+  // Existing integration flows submit anonymously. Respondent sign-in tests
+  // (respondentSignin.test.ts) turn the requirement back on explicitly.
+  requireRespondentSignin: false,
   confirmationMessage: "Thanks",
 };
 

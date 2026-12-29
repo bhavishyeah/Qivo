@@ -114,6 +114,8 @@ type FormReport = {
   sampleCap: number;
   sampledCount: number;
   analytics: { views: number; submissions: number; conversionRate: number };
+  // Respondent sign-in prompt funnel (distinct attempts). Absent on older servers.
+  signin?: { prompted: number; dismissed: number; completed: number; abandoned: number; inProgress: number };
   funnel: {
     views: number;
     starts: number;
@@ -473,7 +475,7 @@ export default function FormReportsPage() {
                   </div>
                 ) : null}
               </div>
-              <FunnelChart data={funnel} />
+              <FunnelChart data={funnel} signin={report.signin ?? null} />
             </section>
 
             {/* Responses-per-day trend */}

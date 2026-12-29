@@ -16,10 +16,17 @@ const sections: LegalSection[] = [
     id: "your-account",
     title: "Your account",
     body: (
-      <p>
-        Give accurate details and keep your password safe. You are responsible for activity under your account. You must
-        be old enough to form a binding contract where you live.
-      </p>
+      <>
+        <p>
+          Give accurate details and keep your password safe. You are responsible for activity under your account. You must
+          be old enough to form a binding contract where you live.
+        </p>
+        <p>
+          An account you create while submitting a form is an ordinary {COMPANY_NAME} account. {COMPANY_NAME} may pause the
+          requirement to sign in at any time. Organisers who ask respondents to sign in are responsible for using the names
+          and emails they see lawfully.
+        </p>
+      </>
     ),
   },
   {

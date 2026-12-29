@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, ApiRequestError } from "../lib/api";
 import type { WorkspaceRecord } from "../types";
 import { PageIcon } from "../components/PageIcons";
+import { listWorkspaces } from "../lib/workspaces";
 
 type EventRecord = {
   id: string;
@@ -63,7 +64,7 @@ export default function EventsPage() {
 
   async function load() {
     try {
-      const wsData = await api.get<{ workspaces: WorkspaceRecord[] }>("/api/workspaces");
+      const wsData = await listWorkspaces<WorkspaceRecord>();
       const ws = wsData.workspaces.find((w) => w.type === "PERSONAL") ?? wsData.workspaces[0];
       if (!ws) { setError("No workspace found."); setLoading(false); return; }
       setWorkspaceId(ws.id);

@@ -73,7 +73,11 @@ function pickLabel(response: ResponseRecord, questions: Question[]): { label: st
     if (value && q.type === "SHORT_TEXT" && NAME_LABEL.test(label(q))) return { label: clip(value), questionId: q.id };
   }
 
-  const account = text(response.respondentEmail) || text(response.respondentName);
+  const account =
+    text(response.respondent?.email) ||
+    text(response.respondentEmail) ||
+    text(response.respondent?.name) ||
+    text(response.respondentName);
   if (account) return { label: clip(account) };
 
   for (const q of questions) {
@@ -82,6 +86,15 @@ function pickLabel(response: ResponseRecord, questions: Question[]): { label: st
     if (value && !/^https?:\/\//i.test(value)) return { label: clip(value), questionId: q.id };
   }
   return { label: fallbackLabel(response) };
+}
+
+/** The signed-in account behind a response, with whether its email was confirmed. */
+export function respondentIdentity(
+  response: ResponseRecord,
+): { name: string; email: string; verified: boolean } | null {
+  const r = response.respondent;
+  if (!r || !r.email) return null;
+  return { name: r.name, email: r.email, verified: r.emailVerified === true };
 }
 
 /** The respondent line shown in the responses list and the lucky draw. */

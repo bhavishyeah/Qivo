@@ -4,10 +4,12 @@ import Select from "../components/Select";
 import AdminReports from "../components/AdminReports";
 import AdminBilling from "../components/AdminBilling";
 import Modal from "../components/Modal";
+import AdminRespondentSignin from "../components/AdminRespondentSignin";
 import { api, ApiRequestError } from "../lib/api";
 import { useEntitlements } from "../lib/entitlements";
 import type { WorkspaceRecord } from "../types";
 import "../styles/admin-orgs.css";
+import { listWorkspaces } from "../lib/workspaces";
 
 type StatsData = {
   totalForms: number;
@@ -236,6 +238,7 @@ function PlatformOverview() {
           ))}
         </div>
       </section>
+      <AdminRespondentSignin />
     </div>
   );
 }
@@ -802,7 +805,7 @@ function WorkspaceDashboard() {
 
   async function load() {
     try {
-      const wsData = await api.get<{ workspaces: WorkspaceRecord[] }>("/api/workspaces");
+      const wsData = await listWorkspaces<WorkspaceRecord>();
       setWorkspaces(wsData.workspaces);
       const ws = wsData.workspaces.find((w) => w.type === "PERSONAL") ?? wsData.workspaces[0];
       if (ws) {

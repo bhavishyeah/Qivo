@@ -31,7 +31,8 @@ import {
   ToolbarLink,
   TrashIcon,
 } from "../components/FormPageHeader";
-import { formatSubmitted, respondentSummary } from "../lib/respondent";
+import { formatSubmitted, respondentIdentity, respondentSummary } from "../lib/respondent";
+import { identityColumns } from "../lib/responseIdentity";
 import "../styles/luckyDraw.css";
 import "../styles/responses.css";
 import type {
@@ -112,19 +113,21 @@ function downloadResponsesCsv(
   formTitle: string,
 ) {
   const includeUpi = responses.some((r) => getManualPayment(r.metadata));
+  const identity = identityColumns(responses);
   const headers = [
     "Submitted at",
     "Email",
+    ...identity.headers,
     ...questions.map((q) => questionHeaderLabel(q, questions)),
     ...(includeUpi ? ["UPI UTR", "UPI proof URL", "UPI status"] : []),
   ];
-
   const rows = responses.map((response) => {
     const email =
       typeof response.metadata?.email === "string" ? response.metadata.email : "";
     return [
       response.submittedAt,
       email,
+      ...identity.cells(response),
       ...questions.map((q) => formatResponseValue(response.answers[q.id], q)),
       ...(includeUpi ? upiExportCells(response) : []),
     ];
@@ -152,18 +155,20 @@ function downloadResponsesExcel(
   formTitle: string,
 ) {
   const includeUpi = responses.some((r) => getManualPayment(r.metadata));
+  const identity = identityColumns(responses);
   const headers = [
     "Submitted at",
     "Email",
+    ...identity.headers,
     ...questions.map((q) => questionHeaderLabel(q, questions)),
     ...(includeUpi ? ["UPI UTR", "UPI proof URL", "UPI status"] : []),
   ];
-
   const rows = responses.map((response) => {
     const email = typeof response.metadata?.email === "string" ? response.metadata.email : "";
     return [
       new Date(response.submittedAt).toLocaleString(),
       email,
+      ...identity.cells(response),
       ...questions.map((q) => formatResponseValue(response.answers[q.id], q)),
       ...(includeUpi ? upiExportCells(response) : []),
     ];
@@ -613,6 +618,22 @@ export default function ResponseDashboardPage() {
                               {line}
                             </span>
                           ))}
+                          {(() => {
+                            const who = respondentIdentity(response);
+                            return who ? (
+                              <span className="rs-detail" data-testid="respondent-identity">
+                                {who.name} ({who.email})
+                                {!who.verified ? (
+                                  <span
+                                    className="rs-unverified"
+                                    title="This email was typed at sign-up and has not been confirmed"
+                                  >
+                                    Unverified
+                                  </span>
+                                ) : null}
+                              </span>
+                            ) : null;
+                          })()}
                           <span className="rs-meta">{formatSubmitted(response.submittedAt)}</span>
                         </span>
                         <ChevronRightIcon className="rs-chevron" />
@@ -793,6 +814,19 @@ function ResponseDetail({
             {typeof response.metadata?.email === "string" && response.metadata.email !== summary.label ? (
               <p className="muted">{response.metadata.email}</p>
             ) : null}
+            {(() => {
+              const who = respondentIdentity(response);
+              return who ? (
+                <p className="muted" data-testid="respondent-identity-detail">
+                  Signed in as {who.name} ({who.email})
+                  {!who.verified ? (
+                    <span className="rs-unverified" title="This email was typed at sign-up and has not been confirmed">
+                      Unverified
+                    </span>
+                  ) : null}
+                </p>
+              ) : null;
+            })()}
             <div className="rs-id">
               <span className="rs-id-label">ID</span>
               <code>{response.id}</code>

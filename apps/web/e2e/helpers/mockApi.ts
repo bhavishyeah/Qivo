@@ -179,6 +179,25 @@ export class MockApi {
   }
   /** Rows behind GET /api/admin/users. */
   adminUsers: Json[] = []
+  /**
+   * Respondent sign-in. Off for every form by default, so the existing public
+   * form specs submit directly. Tests turn it on per form slug.
+   */
+  signinRequired = new Set<string>()
+  /** The platform switch behind /api/admin/settings/respondent-signin. */
+  platformSigninEnabled = true
+  /** Consent version the signed-in account holds (null = none yet). */
+  meConsentVersion: string | null = '2026-12-v1'
+  /** Forms on which the account has already responded (one-per-account). */
+  alreadyResponded = new Set<string>()
+  /** Rows behind GET /api/me/registrations. */
+  registrations: Json[] = []
+  /** Idempotency keys already stored, by form slug. */
+  submissionKeys = new Map<string, string>()
+  /** Last auth request body (signup, login or google) from the sign-in prompt. */
+  lastAuthBody: Json | null = null
+  /** Server-written funnel events (signin_complete) are not mocked; client events land here. */
+  trackEvents: Json[] = []
   /** Every API request that reached the mock, in order. */
   calls: MockCall[] = []
   /** Requests no handler knew about; the suite asserts this stays empty. */
@@ -267,6 +286,17 @@ export class MockApi {
     }
   }
 
+  signinSettings(): Json {
+    return {
+      enabled: this.platformSigninEnabled,
+      requireVerifiedEmail: false,
+      updatedAt: '2026-12-10T10:00:00.000Z',
+      updatedBy: { email: 'boss@example.com' },
+      funnel30d: { prompted: 8, dismissed: 2, completed: 5, abandoned: 1, inProgress: 0 },
+      respondentAccounts: 14,
+      respondentAccounts30d: 5,
+    }
+  }
   publicForm(form: MockForm) {
     return {
       id: form.id,
@@ -275,6 +305,11 @@ export class MockApi {
       description: form.description,
       branding: { workspaceName: WORKSPACE.name },
       capacity: { enabled: false },
+      respondentSignin: {
+        required: this.platformSigninEnabled && this.signinRequired.has(form.slug),
+        requireVerifiedEmail: false,
+        consentVersion: '2026-12-v1',
+      },
       ...(form.manualUpi ? { manualUpi: form.manualUpi } : {}),
       schema: this.schemaFor(form),
     }
@@ -323,7 +358,13 @@ export class MockApi {
     // ---- auth -----------------------------------------------------------
     if (method === 'POST' && path === '/api/auth/login') {
       if (body?.email === TEST_USER.email && body?.password === TEST_PASSWORD) {
-        return ok({ token: TEST_TOKEN, user: TEST_USER })
+        this.lastAuthBody = body
+        const fromForm = body?.source === 'form'
+        if (fromForm) this.meConsentVersion = '2026-12-v1'
+        return ok({
+          token: TEST_TOKEN,
+          user: { ...TEST_USER, signupSource: fromForm ? 'form' : null, hasWorkspace: !fromForm, consentVersion: this.meConsentVersion },
+        })
       }
       return fail(401, 'INVALID_CREDENTIALS', 'Invalid email or password.')
     }
@@ -331,10 +372,39 @@ export class MockApi {
       if (body?.email === 'taken@example.com') {
         return fail(409, 'EMAIL_TAKEN', 'An account with this email already exists.')
       }
-      return ok({ token: TEST_TOKEN, user: { ...TEST_USER, name: String(body?.name ?? TEST_USER.name) } }, 201)
+      this.lastAuthBody = body
+      const fromForm = body?.source === 'form'
+      if (fromForm) this.meConsentVersion = '2026-12-v1'
+      return ok(
+        {
+          token: TEST_TOKEN,
+          user: {
+            ...TEST_USER,
+            name: String(body?.name ?? TEST_USER.name),
+            signupSource: fromForm ? 'form' : null,
+            hasWorkspace: !fromForm,
+            consentVersion: this.meConsentVersion,
+          },
+        },
+        201,
+      )
+    }
+    if (method === 'POST' && path === '/api/auth/google') {
+      this.lastAuthBody = body
+      this.meConsentVersion = '2026-12-v1'
+      return ok({
+        token: TEST_TOKEN,
+        user: { ...TEST_USER, signupSource: 'form', hasWorkspace: false, consentVersion: this.meConsentVersion },
+      })
+    }
+    if (method === 'POST' && path === '/api/auth/consent') {
+      this.meConsentVersion = '2026-12-v1'
+      return ok({ consentAt: new Date().toISOString(), consentVersion: this.meConsentVersion })
     }
     if (method === 'GET' && path === '/api/auth/me') {
-      return authed ? ok({ user: TEST_USER }) : fail(401, 'UNAUTHORIZED', 'Not signed in.')
+      return authed
+        ? ok({ user: { ...TEST_USER, consentVersion: this.meConsentVersion, signupSource: null, hasWorkspace: true } })
+        : fail(401, 'UNAUTHORIZED', 'Not signed in.')
     }
     if (method === 'POST' && path === '/api/auth/logout') return ok({})
 
@@ -345,11 +415,40 @@ export class MockApi {
       return form ? ok({ form: this.publicForm(form) }) : fail(404, 'FORM_NOT_FOUND', 'This form was not found.')
     }
     m = path.match(/^\/api\/forms\/public\/([^/]+)\/track$/)
-    if (m && method === 'POST') return ok({})
+    if (m && method === 'POST') {
+      this.trackEvents.push({ slug: m[1], ...(body ?? {}) })
+      return ok({})
+    }
+    m = path.match(/^\/api\/forms\/public\/([^/]+)\/signin-state$/)
+    if (m && method === 'GET') {
+      return ok({ required: this.platformSigninEnabled && this.signinRequired.has(m[1]!) })
+    }
+    if (method === 'GET' && path === '/api/public/respondent-signin') return ok({ platformEnabled: this.platformSigninEnabled })
     m = path.match(/^\/api\/forms\/public\/([^/]+)\/responses$/)
     if (m && method === 'POST') {
       const form = this.forms.find((f) => f.slug === m![1])
       if (!form) return fail(404, 'FORM_NOT_FOUND', 'This form was not found.')
+      const required = this.platformSigninEnabled && this.signinRequired.has(form.slug)
+      if (required) {
+        if (!authed) return fail(401, 'SIGNIN_REQUIRED', 'Please sign in to submit this form.')
+        if (this.meConsentVersion !== '2026-12-v1') return fail(403, 'CONSENT_REQUIRED', 'Please accept first.')
+        if (this.alreadyResponded.has(form.slug)) {
+          return route.fulfill({
+            status: 409,
+            headers: cors,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              success: false,
+              error: { code: 'ALREADY_RESPONDED', message: 'You have already responded to this form.', details: { responseId: 'resp-old' } },
+            }),
+          })
+        }
+        const key = typeof body?.submissionKey === 'string' ? body.submissionKey : null
+        if (key && this.submissionKeys.get(form.slug) === key) {
+          return ok({ response: { id: 'resp-replay', submittedAt: new Date().toISOString() } }, 200)
+        }
+        if (key) this.submissionKeys.set(form.slug, key)
+      }
       const response = { id: this.nextId('resp'), submittedAt: new Date().toISOString() }
       const list = this.responses.get(form.id) ?? []
       list.push({ ...response, answers: body?.answers ?? {}, metadata: body?.metadata ?? null })
@@ -365,6 +464,29 @@ export class MockApi {
     // ---- everything below needs a session ----------------------------------
     if (!authed) return fail(401, 'UNAUTHORIZED', 'Not signed in.')
 
+    m = path.match(/^\/api\/forms\/public\/([^/]+)\/my-response$/)
+    if (m && method === 'GET') {
+      return this.alreadyResponded.has(m[1]!)
+        ? ok({ responded: true, response: { id: 'resp-old', submittedAt: '2026-12-10T10:00:00.000Z', answers: {} } })
+        : ok({ responded: false })
+    }
+    if (method === 'GET' && path === '/api/me/registrations') {
+      return ok({ items: this.registrations, nextCursor: null })
+    }
+    m = path.match(/^\/api\/me\/registrations\/([^/]+)$/)
+    if (m && method === 'GET') {
+      const row = this.registrations.find((r) => r.responseId === m![1])
+      return row
+        ? ok({ ...row, questions: [{ id: 'q1', label: 'Your name', type: 'SHORT_TEXT' }], answers: { q1: 'Asha' }, editWindowEndsAt: null })
+        : fail(404, 'NOT_FOUND', 'Registration not found.')
+    }
+    if (method === 'GET' && path === '/api/admin/settings/respondent-signin') {
+      return ok(this.signinSettings())
+    }
+    if (method === 'PATCH' && path === '/api/admin/settings/respondent-signin') {
+      if (typeof body?.enabled === 'boolean') this.platformSigninEnabled = body.enabled
+      return ok(this.signinSettings())
+    }
     if (method === 'GET' && path === '/api/workspaces') return ok({ workspaces: [WORKSPACE] })
     if (method === 'GET' && path === '/api/members') return ok({ members: [] })
     if (method === 'GET' && path === '/api/me/entitlements') return ok(this.entitlements)
@@ -672,6 +794,14 @@ export class MockApi {
 /** Intercepts every API call (fetch/XHR to a /api/ path) on the page. */
 export async function installMockApi(page: Page): Promise<MockApi> {
   const api = new MockApi()
+  // A returning visitor has already closed the one-time storage notice, so it never
+  // covers the page in unrelated specs. The notice spec clears this on purpose.
+  await page.addInitScript(() => {
+    if (!window.sessionStorage.getItem('e2e_notice_cleared')) window.localStorage.setItem('qivo_storage_notice_v1', '1')
+  })
+  // The Google Identity script is never fetched from the network in tests; the
+  // prompt falls back to its redirect button when it fails to load.
+  await page.route('https://accounts.google.com/gsi/**', (route) => route.abort())
   await page.route(
     (url) => url.pathname.startsWith('/api/'),
     async (route) => {

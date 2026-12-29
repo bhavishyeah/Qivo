@@ -97,12 +97,20 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const data = await api.post<{ token: string }>("/api/auth/login", { email, password });
+      const data = await api.post<{
+        token: string;
+        user?: { signupSource?: string | null; hasWorkspace?: boolean };
+      }>("/api/auth/login", { email, password });
       setToken(data.token);
+      // Respondent-origin accounts without a workspace land on My registrations;
+      // everyone else (including team members without a personal workspace) on the dashboard.
+      const respondentOnly = data.user?.signupSource === "form" && data.user.hasWorkspace === false;
       navigate(
         inviteToken
           ? `/accept-invite?token=${encodeURIComponent(inviteToken)}`
-          : "/dashboard",
+          : respondentOnly
+            ? "/me/registrations"
+            : "/dashboard",
       );
     } catch (err) {
       setError(
