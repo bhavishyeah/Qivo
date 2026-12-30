@@ -235,6 +235,24 @@ describe("closing", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog.getAttribute("aria-labelledby")).toBeTruthy();
     expect(screen.getByLabelText("Step 2 of 3: Sign in")).toBeTruthy();
+    // The consent card already carries the sentence and links; no duplicate footer.
+    expect(dialog.querySelector(".rsp-footer")).toBeNull();
+  });
+
+  it("keeps focus inside the dialog after Accept removes the focused button, in both Tab directions", async () => {
+    mount();
+    const dialog = screen.getByRole("dialog");
+    const u = userEvent.setup();
+    await u.click(screen.getByRole("button", { name: "Accept" }));
+    expect(dialog.contains(document.activeElement)).toBe(true);
     expect(dialog.querySelector(".rsp-footer")?.textContent).toContain(CONSENT_SENTENCE);
+    for (let i = 0; i < 12; i++) await u.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    for (let i = 0; i < 12; i++) await u.tab({ shift: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    // Focus lost to body (as when the focused node is removed): Tab pulls it back in.
+    (document.activeElement as HTMLElement).blur();
+    await u.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 });

@@ -3810,12 +3810,7 @@ export async function submitFormResponse(
         // quizScore from the STORED answers (what was actually persisted),
         // not the retry's input.answers; editToken minted fresh (matches a
         // first submit).
-        const quizScore = computeQuizScore(
-          schema,
-          existingResponse.answers as Record<string, unknown>,
-        );
-        const editToken = computeEditToken(schema, existingResponse.id);
-        return { ...existingResponse, quizScore, editToken };
+        return replayResult(existingResponse);
       }
     }
 
@@ -4209,11 +4204,7 @@ if (paidPayment) {
     });
     const owned = fresh ? await findOwnedPaymentReplay(fresh, caller) : null;
     if (owned) {
-      return {
-        ...owned,
-        quizScore: computeQuizScore(schema, owned.answers as Record<string, unknown>),
-        editToken: computeEditToken(schema, owned.id),
-      };
+      return replayResult(owned);
     }
     if (err instanceof PaymentLinkConflict) throw paymentMismatchError();
     console.warn(

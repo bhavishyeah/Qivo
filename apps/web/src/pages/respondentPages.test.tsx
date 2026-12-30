@@ -22,7 +22,7 @@ import { identityColumns } from "../lib/responseIdentity";
 import { listWorkspaces } from "../lib/workspaces";
 import { ApiRequestError, getToken, setToken } from "../lib/api";
 import { CONSENT_SENTENCE, CONSENT_VERSION } from "../lib/consentCopy";
-import { createPending, pendingKey, readPending } from "../lib/pendingSubmit";
+import { createPending, pendingKey, readPending, writePending } from "../lib/pendingSubmit";
 import { oauthKey, startGoogleRedirect } from "../lib/googleRedirect";
 import { __resetMemoryStorage } from "../lib/safeStorage";
 import type { RegistrationSummary, ResponseRecord } from "../types";
@@ -217,6 +217,27 @@ describe("Google callback (form-only)", () => {
     expect(calls[1]).toMatchObject({ attemptId: a.record.attemptId, formSlug: "form-a", nonce: a.nonce });
     expect(readPending(pendingKey("form-a", a.record.attemptId))?.answers).toEqual({ q1: "A's answers" });
     expect(readPending(pendingKey("form-b", b.record.attemptId))?.answers).toEqual({ q1: "B's answers" });
+  });
+
+  it("aborts without calling the auth API when another tab replaced the pending record (different submissionKey)", async () => {
+    const { record, state } = startFlow("demo-form");
+    writePending({ ...record, submissionKey: "other-tab-key", answers: { q1: "Other tab" } });
+    renderCallback(`#id_token=t&state=${state}`);
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(`/f/demo-form?attempt=${record.attemptId}&signin=failed`),
+    );
+    expect(apiMock.authFormPost).not.toHaveBeenCalled();
+    expect(getToken()).toBeNull();
+  });
+
+  it("aborts when the pending record belongs to a different form id", async () => {
+    const { record, state } = startFlow("demo-form");
+    writePending({ ...record, formId: "f2" });
+    renderCallback(`#id_token=t&state=${state}`);
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(`/f/demo-form?attempt=${record.attemptId}&signin=failed`),
+    );
+    expect(apiMock.authFormPost).not.toHaveBeenCalled();
   });
 
   it("aborts WITHOUT calling the auth API when the state is unknown, and goes home", async () => {

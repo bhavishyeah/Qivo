@@ -66,6 +66,13 @@ export default function Modal({
       }
       const firstEl = items[0]!;
       const lastEl = items[items.length - 1]!;
+      // Focus can be lost when the focused control is removed (activeElement falls
+      // back to body); pull it back inside instead of letting Tab leave the dialog.
+      if (!panel.contains(document.activeElement) || document.activeElement === panel) {
+        event.preventDefault();
+        (event.shiftKey ? lastEl : firstEl).focus();
+        return;
+      }
       if (event.shiftKey && document.activeElement === firstEl) {
         event.preventDefault();
         lastEl.focus();

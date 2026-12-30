@@ -226,6 +226,8 @@ describe("Google redirect", () => {
       nonce: "n".repeat(32),
       slug: "//evil.example.com",
       attemptId: "a".repeat(22),
+      formId: "f1",
+      submissionKey: "k".repeat(22),
       pendingKey: pendingKey("//evil.example.com", "a".repeat(22)),
       consent: { version: "v", at: 1 },
       createdAt: Date.now(),

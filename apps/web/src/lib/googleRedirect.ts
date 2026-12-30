@@ -21,6 +21,8 @@ export type OauthRecord = {
   nonce: string;
   slug: string;
   attemptId: string;
+  formId: string;
+  submissionKey: string;
   pendingKey: string;
   consent: { version: string; at: number };
   createdAt: number;
@@ -63,6 +65,8 @@ export function startGoogleRedirect(input: {
     nonce: randomHex(16),
     slug: record.slug,
     attemptId: record.attemptId,
+    formId: record.formId,
+    submissionKey: record.submissionKey,
     pendingKey: pendingKey(record.slug, record.attemptId),
     consent: { version: CONSENT_VERSION, at: now },
     createdAt: now,
@@ -142,6 +146,8 @@ export function consumeOauthRecord(state: string | null, now: number = Date.now(
       typeof record.nonce !== "string" ||
       typeof record.attemptId !== "string" ||
       typeof record.pendingKey !== "string" ||
+      typeof record.formId !== "string" ||
+      typeof record.submissionKey !== "string" ||
       typeof record.createdAt !== "number" ||
       !record.consent ||
       !isValidFormSlug(record.slug)

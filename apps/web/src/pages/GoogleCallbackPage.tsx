@@ -37,7 +37,9 @@ export default function GoogleCallbackPage() {
     if (
       !pending ||
       pending.attemptId !== oauth.attemptId ||
-      pending.slug !== oauth.slug
+      pending.slug !== oauth.slug ||
+      pending.formId !== oauth.formId ||
+      pending.submissionKey !== oauth.submissionKey
     ) {
       backToForm(true);
       return;

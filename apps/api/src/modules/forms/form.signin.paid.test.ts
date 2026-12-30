@@ -182,7 +182,7 @@ describe("linking the payment", () => {
     });
     const tx = makeTx(0);
     prismaMock.$transaction.mockImplementation((cb: (t: unknown) => unknown) => cb(tx));
-    await expect(submitFormResponse("my-form", paidInput, alice)).resolves.toMatchObject({ id: "resp_first" });
+    await expect(submitFormResponse("my-form", paidInput, alice)).resolves.toMatchObject({ id: "resp_first", replayed: true });
   });
 
   it("when linking fails and nobody owns the result, the payment is a mismatch (no double response)", async () => {
@@ -223,7 +223,7 @@ describe("in-transaction short-circuits (claim lost, unique violation)", () => {
     const tx = makeTx(1);
     tx.payment.updateMany = vi.fn().mockResolvedValueOnce({ count: 0 });
     prismaMock.$transaction.mockImplementation((cb: (t: unknown) => unknown) => cb(tx));
-    await expect(submitFormResponse("my-form", paidInput, alice)).resolves.toMatchObject({ id: "resp_first" });
+    await expect(submitFormResponse("my-form", paidInput, alice)).resolves.toMatchObject({ id: "resp_first", replayed: true });
     expect(tx.formResponse.create).not.toHaveBeenCalled();
     await new Promise((r) => setTimeout(r, 20));
     expect(prismaMock.formAnalytics.create).not.toHaveBeenCalled();
@@ -253,7 +253,7 @@ describe("in-transaction short-circuits (claim lost, unique violation)", () => {
       tx.formResponse.create = vi.fn().mockRejectedValue(violation);
       prismaMock.$transaction.mockImplementation((cb: (t: unknown) => unknown) => cb(tx));
       const outcome = submitFormResponse("my-form", paidInput, caller);
-      if (expected) await expect(outcome).resolves.toMatchObject({ id: expected });
+      if (expected) await expect(outcome).resolves.toMatchObject({ id: expected, replayed: true });
       else await expect(outcome).rejects.toMatchObject({ name: "PAYMENT_ORDER_MISMATCH" });
       await new Promise((r) => setTimeout(r, 20));
       expect(prismaMock.formAnalytics.create).not.toHaveBeenCalled();
@@ -280,7 +280,7 @@ describe("replay of an already linked payment (step 0)", () => {
 
   it("returns the response to its owner without a transaction", async () => {
     linked("alice", "alice");
-    await expect(submitFormResponse("my-form", paidInput, alice)).resolves.toMatchObject({ id: "resp_1" });
+    await expect(submitFormResponse("my-form", paidInput, alice)).resolves.toMatchObject({ id: "resp_1", replayed: true });
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
@@ -294,7 +294,7 @@ describe("replay of an already linked payment (step 0)", () => {
   it("keeps the anonymous legacy replay: both owner fields null, sign-in off", async () => {
     platformMock.state = { enabled: false, requireVerifiedEmail: false };
     linked(null, null);
-    await expect(submitFormResponse("my-form", paidInput)).resolves.toMatchObject({ id: "resp_1" });
+    await expect(submitFormResponse("my-form", paidInput)).resolves.toMatchObject({ id: "resp_1", replayed: true });
   });
 
   it("never returns an owned response to an anonymous caller (sign-in off)", async () => {

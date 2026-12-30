@@ -264,7 +264,12 @@ export function useRespondentFlow({ slug, form, snapshot, restore, autoSubmit }:
       window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
     }
     const hinted = attemptHint ? readPending(pendingKey(slug, attemptHint)) : null;
-    const record = hinted && hinted.formId === form.id ? hinted : findLatestPending(slug, form.id);
+    // An explicit hint that does not resolve fails closed: never fall back to another record.
+    const record = attemptHint
+      ? hinted && hinted.formId === form.id
+        ? hinted
+        : null
+      : findLatestPending(slug, form.id);
     if (record) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore after the form has loaded
       setPending(record);

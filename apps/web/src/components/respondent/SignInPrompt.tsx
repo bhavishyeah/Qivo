@@ -288,6 +288,14 @@ export default function SignInPrompt(props: Props) {
     if (!ok) setRedirectBlocked(true);
   }
 
+  // Accept removes the focused consent button; move focus to the first sign-in
+  // control so the keyboard stays inside the dialog.
+  useEffect(() => {
+    if (!consentAccepted || mode !== "signin") return;
+    const root = document.querySelector<HTMLElement>(".rsp .rsp-methods");
+    root?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled]), a[href]")?.focus();
+  }, [consentAccepted, mode]);
+
   const locked = busy;
   const redirectReason =
     redirectDisabledReason ??
@@ -554,13 +562,15 @@ export default function SignInPrompt(props: Props) {
           </p>
         ) : null}
 
-        <footer className="rsp-footer">
-          <p>
-            {CONSENT_SENTENCE}. <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a>
-            {" · "}
-            <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
-          </p>
-        </footer>
+        {mode === "signin" && consentAccepted ? (
+          <footer className="rsp-footer">
+            <p>
+              {CONSENT_SENTENCE}. <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a>
+              {" · "}
+              <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>
+            </p>
+          </footer>
+        ) : null}
         <p className="rsp-sr" aria-live="polite">
           {announce}
         </p>

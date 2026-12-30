@@ -371,6 +371,18 @@ describe("auto-submit after sign-in", () => {
     expect(body.submissionKey).toBe(mine.submissionKey);
     expect(window.location.search).not.toContain("attempt");
   });
+  it("an explicit ?attempt= hint that does not resolve fails closed: another record is never submitted", async () => {
+    signedIn();
+    const other = storeAuthedRecord();
+    window.history.replaceState(null, "", "/f/demo?attempt=does-not-exist");
+    mount("/f/demo");
+    await screen.findByLabelText(/your name/i);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(submitCalls()).toHaveLength(0);
+    expect(screen.queryByText("Response submitted")).toBeNull();
+    expect(localStorage.getItem(pendingKey("demo", other.attemptId))).not.toBeNull();
+    expect(window.location.search).not.toContain("attempt");
+  });
   it("does NOT submit for a token that belongs to someone else", async () => {
     signedIn();
     storeAuthedRecord({ userId: "someone-else" });
