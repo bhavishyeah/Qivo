@@ -1,6 +1,7 @@
 // Thin painter: PosterPlan -> Canvas 2D calls. All geometry was decided in layoutPoster.
 import type { PosterOp, PosterPlan, Rect } from "./layoutPoster";
 import { fontString } from "./posterFonts";
+import { paintTexture, type MakeCanvas } from "./posterTexture";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -35,12 +36,106 @@ function roundRectPath(ctx: Ctx, r: Rect, radius: number): void {
   ctx.closePath();
 }
 
+/** Rectangle path whose four corners are cut by concave quarter circles of radius n (ticket look). */
+function notchedPath(ctx: Ctx, r: Rect, n: number): void {
+  const x0 = r.x;
+  const y0 = r.y;
+  const x1 = r.x + r.w;
+  const y1 = r.y + r.h;
+  const q = Math.PI / 2;
+  ctx.beginPath();
+  ctx.moveTo(x0 + n, y0);
+  ctx.lineTo(x1 - n, y0);
+  ctx.arc(x1, y0, n, Math.PI, Math.PI - q, true);
+  ctx.lineTo(x1, y1 - n);
+  ctx.arc(x1, y1, n, -q, -Math.PI, true);
+  ctx.lineTo(x0 + n, y1);
+  ctx.arc(x0, y1, n, 0, -q, true);
+  ctx.lineTo(x0, y0 + n);
+  ctx.arc(x0, y0, n, q, 0, true);
+  ctx.closePath();
+}
+
+/** Four-point star with concave sides. */
+function starPath(ctx: Ctx, cx: number, cy: number, r: number): void {
+  const k = r * 0.28;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r);
+  ctx.quadraticCurveTo(cx + k, cy - k, cx + r, cy);
+  ctx.quadraticCurveTo(cx + k, cy + k, cx, cy + r);
+  ctx.quadraticCurveTo(cx - k, cy + k, cx - r, cy);
+  ctx.quadraticCurveTo(cx - k, cy - k, cx, cy - r);
+  ctx.closePath();
+}
+
 function setLang(ctx: Ctx, lang: string | undefined): void {
   if (lang && "lang" in ctx) (ctx as unknown as { lang: string }).lang = lang;
 }
 
-function paintOp(ctx: Ctx, op: PosterOp, qr: CanvasImageSource | null): void {
+type PaintEnv = { width: number; height: number; makeCanvas?: MakeCanvas | undefined };
+
+function paintOp(ctx: Ctx, op: PosterOp, qr: CanvasImageSource | null, env: PaintEnv): void {
   switch (op.kind) {
+    case "texture": {
+      if (env.makeCanvas) paintTexture(ctx, op, env.width, env.height, env.makeCanvas);
+      else paintTexture(ctx, op, env.width, env.height);
+      return;
+    }
+    case "arc": {
+      ctx.save();
+      ctx.globalAlpha = op.alpha;
+      ctx.strokeStyle = op.color;
+      ctx.lineWidth = op.width;
+      ctx.beginPath();
+      ctx.arc(op.cx, op.cy, op.r, op.from, op.to);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    case "ornament": {
+      ctx.save();
+      ctx.globalAlpha = op.alpha;
+      ctx.fillStyle = op.color;
+      if (op.shape === "star") {
+        starPath(ctx, op.cx, op.cy, op.r);
+      } else if (op.shape === "diamond") {
+        ctx.beginPath();
+        ctx.moveTo(op.cx, op.cy - op.r);
+        ctx.lineTo(op.cx + op.r, op.cy);
+        ctx.lineTo(op.cx, op.cy + op.r);
+        ctx.lineTo(op.cx - op.r, op.cy);
+        ctx.closePath();
+      } else {
+        ctx.beginPath();
+        ctx.arc(op.cx, op.cy, op.r * 0.6, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    case "band": {
+      ctx.save();
+      roundRectPath(ctx, op.rect, op.radius);
+      if (op.fill) {
+        ctx.fillStyle = op.fill;
+        ctx.fill();
+      }
+      ctx.clip();
+      for (const rule of op.rules) {
+        ctx.globalAlpha = rule.alpha ?? 1;
+        ctx.strokeStyle = rule.color;
+        ctx.lineWidth = rule.width;
+        const ys = [op.rect.y + rule.inset + rule.width / 2, op.rect.y + op.rect.h - rule.inset - rule.width / 2];
+        for (const y of ys) {
+          ctx.beginPath();
+          ctx.moveTo(op.rect.x, y);
+          ctx.lineTo(op.rect.x + op.rect.w, y);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+      return;
+    }
     case "rect": {
       ctx.save();
       ctx.globalAlpha = op.alpha ?? 1;
@@ -78,7 +173,8 @@ function paintOp(ctx: Ctx, op: PosterOp, qr: CanvasImageSource | null): void {
       ctx.globalAlpha = op.alpha ?? 1;
       ctx.strokeStyle = op.color;
       ctx.lineWidth = op.width;
-      roundRectPath(ctx, op.rect, op.radius);
+      if (op.notch) notchedPath(ctx, op.rect, op.notch);
+      else roundRectPath(ctx, op.rect, op.radius);
       ctx.stroke();
       ctx.restore();
       return;
@@ -163,6 +259,11 @@ function paintOp(ctx: Ctx, op: PosterOp, qr: CanvasImageSource | null): void {
     }
     case "text": {
       ctx.save();
+      if (op.clip) {
+        ctx.beginPath();
+        ctx.rect(op.clip.x, op.clip.y, op.clip.w, op.clip.h);
+        ctx.clip();
+      }
       ctx.font = fontString(op.weight, op.size, op.fontId);
       ctx.fillStyle = op.color;
       ctx.textAlign = op.align;
@@ -180,11 +281,18 @@ function paintOp(ctx: Ctx, op: PosterOp, qr: CanvasImageSource | null): void {
  * Paint the plan. `qr` is the already drawn QR canvas (modules in plan.qr.modules on
  * plan.qr.plate). Never touches ctx.letterSpacing: it breaks cursive and conjunct shaping.
  */
-export function paintPlan(ctx: Ctx, plan: PosterPlan, qr: CanvasImageSource | null, lang?: string): void {
+export function paintPlan(
+  ctx: Ctx,
+  plan: PosterPlan,
+  qr: CanvasImageSource | null,
+  lang?: string,
+  opts?: { makeCanvas?: MakeCanvas },
+): void {
   setLang(ctx, lang);
   ctx.save();
   ctx.fillStyle = plan.bg;
   ctx.fillRect(0, 0, plan.width, plan.height);
-  for (const op of plan.ops) paintOp(ctx, op, qr);
+  const env: PaintEnv = { width: plan.width, height: plan.height, makeCanvas: opts?.makeCanvas };
+  for (const op of plan.ops) paintOp(ctx, op, qr, env);
   ctx.restore();
 }

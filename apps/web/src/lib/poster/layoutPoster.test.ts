@@ -30,12 +30,11 @@ const FULL_DETAILS = {
   dateText: "Sat, 14 March \u00B7 6:00 PM",
   venue: "The Grand Convention Centre, Block C, Sector 62, Near Metro Station, Noida, Uttar Pradesh",
   fee: "\u20B91,500",
-  limitedSeats: true,
-  host: "qivo.app/f/international-conference-2026",
+  seatsText: "Limited seats",
 };
 
 function spec(over: Partial<PosterSpec>): PosterSpec {
-  return { size: "story", layout: "plum", title: "Spring Fest", host: "qivo.app/f/spring", limitedSeats: false, ...over };
+  return { size: "story", layout: "plum", title: "Spring Fest", ...over };
 }
 
 const inside = (b: Rect, outer: Rect, eps = 0.5) =>
@@ -46,7 +45,7 @@ const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y
 function boxes(plan: PosterPlan): { id: string; box: Rect }[] {
   const out: { id: string; box: Rect }[] = [];
   for (const op of plan.ops) {
-    if (op.kind === "text") out.push({ id: op.block, box: op.box });
+    if (op.kind === "text" && !op.block.startsWith("marquee:")) out.push({ id: op.block, box: op.box });
     if (op.kind === "mark") out.push({ id: "mark", box: op.box });
   }
   return out;
@@ -102,7 +101,7 @@ describe("layoutPoster: invariants", () => {
   it("always draws the Made with Qivo mark, readable, for every layout and size", () => {
     for (const layout of LAYOUT_IDS) {
       for (const size of SIZE_IDS) {
-        for (const extra of [{}, { tagline: "x", venue: "y", dateText: "z", fee: "Free", limitedSeats: true }] as Partial<PosterSpec>[]) {
+        for (const extra of [{}, { tagline: "x", venue: "y", dateText: "z", fee: "Free", seatsText: "Limited seats" }] as Partial<PosterSpec>[]) {
           const plan = layoutPoster(spec({ layout, size, ...extra }), measure);
           const marks = plan.ops.filter((o) => o.kind === "mark");
           expect(marks).toHaveLength(1);
@@ -135,8 +134,8 @@ describe("layoutPoster: invariants", () => {
   });
 
   it("shows plain Limited seats text only when enabled, never a number", () => {
-    const on = layoutPoster(spec({ ...FULL_DETAILS, title: "Gala", limitedSeats: true }), measure);
-    const off = layoutPoster(spec({ ...FULL_DETAILS, title: "Gala", limitedSeats: false }), measure);
+    const on = layoutPoster(spec({ ...FULL_DETAILS, title: "Gala", seatsText: "Limited seats" }), measure);
+    const off = layoutPoster(spec({ ...FULL_DETAILS, title: "Gala", seatsText: undefined }), measure);
     expect(planText(on)).toContain("Limited seats");
     expect(planText(off)).not.toContain("Limited seats");
     expect(planText(on)).not.toMatch(/\b(250|100|47)\b/);
@@ -148,8 +147,8 @@ describe("layoutPoster: invariants", () => {
   });
 
   it("reflows without holes when optional fields are missing", () => {
-    const plan = layoutPoster(spec({ title: "Spring Fest", fee: null }), measure);
-    expect(textOps(plan).map((o) => o.block)).toEqual(["main:title", "qr:caption", "qr:host"]);
+    const plan = layoutPoster(spec({ title: "Spring Fest", fee: null, marqueeEnabled: false }), measure);
+    expect(textOps(plan).map((o) => o.block)).toEqual(["main:title", "qr:caption"]);
     checkPlan(plan);
   });
 

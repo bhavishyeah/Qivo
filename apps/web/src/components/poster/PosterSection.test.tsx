@@ -9,6 +9,12 @@ vi.mock("../../lib/api", async (importOriginal) => {
   return { ...actual, api };
 });
 
+const exportMock = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
+vi.mock("../../lib/poster/posterExport", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/poster/posterExport")>();
+  return { ...actual, downloadBlob: exportMock.downloadBlob };
+});
+
 import { PosterSection } from "./PosterSection";
 import type { FormRecord } from "../../types";
 
@@ -48,6 +54,7 @@ function renderSection(form: FormRecord) {
 }
 
 beforeEach(() => {
+  exportMock.downloadBlob.mockReset();
   api.get.mockReset();
   api.patch.mockReset();
   api.get.mockRejectedValue(new Error("no event"));
@@ -118,5 +125,81 @@ describe("PosterSection", () => {
     api.get.mockResolvedValue({ event: { name: "Grand Gala", startDate: null } });
     renderSection(makeForm({ eventId: "ev_1" }));
     expect(await screen.findByText("Grand Gala")).toBeTruthy();
+  });
+
+  it("leaves the word Free off the poster when the Show Free switch is turned off, and saves it", async () => {
+    renderSection(makeForm());
+    await waitFor(() => expect(screen.getByRole("img", { name: /Free/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole("switch", { name: /Show "Free" label/ }));
+    await waitFor(() => expect(screen.getByRole("img").getAttribute("aria-label")).not.toMatch(/Free/));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(api.patch.mock.calls[0]![1]).toEqual({ layout: "plum", size: "story", showFree: false });
+  });
+
+  it("draws Limited seats only with a seat limit", async () => {
+    renderSection(makeForm());
+    await waitFor(() => expect((screen.getByRole("button", { name: "Download PNG" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByRole("img").getAttribute("aria-label")).not.toMatch(/seats/i);
+    cleanup();
+    renderSection(makeForm({}, { capacity: { enabled: true, limit: 120 } }));
+    await waitFor(() => expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/Limited seats/));
+  });
+
+  describe("seats left (live)", () => {
+    const seatsForm = () => makeForm({}, { capacity: { enabled: true, limit: 120 }, poster: { seatsLabel: "left" } });
+    const livePath = "/api/forms/public/spring-fest?analytics=off";
+    function liveReads(reads: (number | Error)[]) {
+      let n = 0;
+      api.get.mockImplementation(async (path: string) => {
+        if (path !== livePath) throw new Error("no event");
+        const next = reads[Math.min(n++, reads.length - 1)]!;
+        if (next instanceof Error) throw next;
+        return { form: { capacity: { seatsLeft: next } } };
+      });
+    }
+
+    it("reads the number from the public form and draws it", async () => {
+      liveReads([7]);
+      renderSection(seatsForm());
+      await waitFor(() => expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/Seats left: 7/));
+      expect(api.get).toHaveBeenCalledWith(livePath, expect.objectContaining({ signal: expect.anything() }));
+    });
+
+    it("falls back to Limited seats with a note when the first read fails, and warns in the console", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      liveReads([new Error("404")]);
+      renderSection(seatsForm());
+      await waitFor(() => expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/Limited seats/));
+      expect(await screen.findByText(/Could not read the live count, showing Limited seats/)).toBeTruthy();
+      expect(warn).toHaveBeenCalled();
+    });
+
+    it("export with a failing read shows a notice and uses the last number", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      liveReads([7, new Error("down")]);
+      renderSection(seatsForm());
+      await waitFor(() => expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/Seats left: 7/));
+      await waitFor(() => expect((screen.getByRole("button", { name: "Download PNG" }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByRole("button", { name: "Download PNG" }));
+      expect((await screen.findAllByText(/Could not refresh the seat count, the file uses the last number read \(7\)/)).length).toBeGreaterThan(0);
+      expect(exportMock.downloadBlob).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/Seats left: 7/);
+    });
+
+    it("redraws with the fresh number before exporting when it changed", async () => {
+      liveReads([7, 5]);
+      renderSection(seatsForm());
+      await waitFor(() => expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/Seats left: 7/));
+      await waitFor(() => expect((screen.getByRole("button", { name: "Download PNG" }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByRole("button", { name: "Download PNG" }));
+      await waitFor(() => expect(exportMock.downloadBlob).toHaveBeenCalledTimes(1));
+      expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/Seats left: 5/);
+    });
+
+    it("says Fully booked at zero", async () => {
+      liveReads([0]);
+      renderSection(seatsForm());
+      await waitFor(() => expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/Fully booked/));
+    });
   });
 });

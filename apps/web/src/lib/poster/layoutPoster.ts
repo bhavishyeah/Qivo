@@ -1,10 +1,25 @@
 // Pure poster layout: (spec, measure) -> plan. No canvas here. Geometry and text
 // fitting are computed from an injected `measure`, so tests can check bounds,
 // overlap and contrast without a browser. paintPlan.ts turns the plan into ctx calls.
-import { mix } from "../editorTheme";
+//
+// Plan order (the painter relies on it): background decor, ornaments, over-ornament decor,
+// marquee bands, ONE texture op, then every text/icon/pill/QR op, then marquee text and
+// separators. Grain therefore never touches text, the QR plate or the marquee text.
+import { contrastRatio, mix } from "../editorTheme";
+import { checkDeadZone } from "./deadZone";
+import { fitMarquee, marqueeItems, marqueeMetrics, marqueeParts } from "./marquee";
+import { buildOrnaments } from "./ornaments";
 import { mutedOn, PALETTES, resolveAccentPalette } from "./posterColors";
-import { fontString, taglineFont } from "./posterFonts";
-import { SIZES, type PosterFontId, type PosterLayoutId, type PosterSize } from "./posterTypes";
+import {
+  FONT_CATALOGUE,
+  clampWeight,
+  elementWeight,
+  fontString,
+  resolvePosterFonts,
+  taglineFont,
+} from "./posterFonts";
+import type { TextureOp, TextureRegion, Tone } from "./posterTexture";
+import { SIZES, type PosterFontElement, type PosterFontId, type PosterFonts, type PosterLayoutId, type PosterSize } from "./posterTypes";
 import { fitText, scriptLineHeight, type FitResult, type Measure } from "./textLayout";
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -16,21 +31,28 @@ export type PosterSpec = {
   accent?: string | null | undefined;
   title: string;
   tagline?: string | undefined;
+  subheading?: string | undefined;
   dateText?: string | null | undefined;
   venue?: string | undefined;
   /** Fee text, or null when unknown (row hidden). */
   fee?: string | null | undefined;
-  /** Plain "Limited seats" text. Never a number. */
-  limitedSeats: boolean;
-  /** Short link text under the QR code, for example "qivo.app/f/my-event". */
-  host: string;
+  /** "Limited seats", "Seats left: 12", "Total seats: 120", "Fully booked", or undefined (not shown). */
+  seatsText?: string | undefined;
+  /** Default true. */
+  marqueeEnabled?: boolean | undefined;
+  marqueeText?: string | undefined;
+  /** Default true. */
+  texture?: boolean | undefined;
+  /** Index into TEXTURE_LEVELS (size fallback chain). Default 0. */
+  textureLevel?: number | undefined;
+  fonts?: PosterFonts | undefined;
   caption?: string | undefined;
   locale?: string | undefined;
 };
 
 export type MeasureFn = (font: string, text: string) => number;
 
-export type Concession = "tagline1" | "venue1" | "pillInline" | "taglineHidden";
+export type Concession = "tagline1" | "sub1" | "venue1" | "pillInline" | "taglineHidden" | "subHidden";
 
 export type TextOp = {
   kind: "text";
@@ -48,15 +70,23 @@ export type TextOp = {
   /** Solid colour the text sits on, used by the contrast tests. */
   bg: string;
   align: "left" | "center";
-  /** Tight box around the drawn text. */
+  /** Tight box around the drawn text (cut to `clip` when there is one). */
   box: Rect;
+  /** The painter clips the text to this rect (marquee ticker). */
+  clip?: Rect;
 };
 
+export type BandRule = { color: string; width: number; inset: number; alpha?: number };
+
 export type PosterOp =
-  | { kind: "rect"; rect: Rect; fill: string; alpha?: number; radius?: number }
+  | { kind: "rect"; rect: Rect; fill: string; alpha?: number; radius?: number; /** "rule" marks the short rule under the title. */ id?: string }
   | { kind: "circle"; cx: number; cy: number; r: number; fill: string; alpha: number }
   | { kind: "line"; x1: number; y1: number; x2: number; y2: number; color: string; width: number; alpha?: number; dash?: [number, number] }
-  | { kind: "frame"; rect: Rect; color: string; width: number; radius: number; alpha?: number }
+  | { kind: "frame"; rect: Rect; color: string; width: number; radius: number; alpha?: number; /** Concave quarter-circle corner cuts of this radius. */ notch?: number }
+  | { kind: "arc"; cx: number; cy: number; r: number; from: number; to: number; color: string; width: number; alpha: number }
+  | { kind: "ornament"; shape: "star" | "diamond" | "dot"; cx: number; cy: number; r: number; color: string; alpha: number }
+  | { kind: "band"; rect: Rect; fill: string | null; radius: number; rules: BandRule[] }
+  | TextureOp
   | { kind: "icon"; name: "calendar" | "pin" | "ticket"; x: number; y: number; size: number; color: string; disc: string; discAlpha: number }
   | { kind: "pill"; rect: Rect; fill: string; alpha: number; stroke?: string }
   | { kind: "qr"; rect: Rect; plate: string; modules: string; radius: number; border?: { color: string; width: number } }
@@ -86,6 +116,7 @@ type Tokens = {
   title: [number, number];
   titleLines: number;
   titleLh: number;
+  sub: [number, number];
   meta: [number, number];
   icon: number;
   rowGap: number;
@@ -93,8 +124,8 @@ type Tokens = {
   pillText: number;
   plate: number;
   caption: number;
-  host: [number, number];
   mark: number;
+  band: number;
   gapTagTitle: number;
   gapTitleRule: number;
   gapRuleMeta: number;
@@ -102,27 +133,34 @@ type Tokens = {
 
 const TOKENS: Record<PosterSize, Tokens> = {
   story: {
-    tag: [104, 56], title: [132, 60], titleLines: 6, titleLh: 1.04, meta: [46, 32], icon: 64, rowGap: 28,
-    pill: 64, pillText: 30, plate: 420, caption: 44, host: [30, 22], mark: 28,
+    tag: [104, 56], title: [132, 60], titleLines: 6, titleLh: 1.04, sub: [44, 34], meta: [46, 32], icon: 64, rowGap: 28,
+    pill: 64, pillText: 30, plate: 520, caption: 44, mark: 28, band: 72,
     gapTagTitle: 32, gapTitleRule: 48, gapRuleMeta: 48,
   },
   square: {
-    tag: [76, 44], title: [96, 44], titleLines: 5, titleLh: 1.06, meta: [36, 26], icon: 48, rowGap: 18,
-    pill: 48, pillText: 24, plate: 260, caption: 32, host: [24, 18], mark: 24,
+    tag: [76, 44], title: [96, 44], titleLines: 5, titleLh: 1.06, sub: [34, 26], meta: [36, 26], icon: 48, rowGap: 18,
+    pill: 48, pillText: 24, plate: 340, caption: 32, mark: 24, band: 56,
     gapTagTitle: 20, gapTitleRule: 32, gapRuleMeta: 32,
   },
   link: {
-    tag: [60, 38], title: [76, 36], titleLines: 4, titleLh: 1.06, meta: [28, 22], icon: 40, rowGap: 14,
-    pill: 40, pillText: 20, plate: 272, caption: 26, host: [20, 16], mark: 20,
+    tag: [60, 38], title: [76, 36], titleLines: 4, titleLh: 1.06, sub: [26, 20], meta: [28, 22], icon: 40, rowGap: 14,
+    pill: 40, pillText: 20, plate: 336, caption: 26, mark: 20, band: 44,
     gapTagTitle: 14, gapTitleRule: 22, gapRuleMeta: 22,
   },
 };
 
 const META_LH = 1.25;
 const TAG_LH = 1.1;
+const SUB_LH = 1.15;
 const RULE_H = 6;
 const RULE_W = 120;
 const STEPS = 8;
+/** Space between the text zone and the marquee band. */
+const BAND_GAP = 28;
+/** Space between the marquee band and the QR plate (24 px is the minimum clear gap). */
+const BAND_PLATE_GAP = 36;
+/** Share of the zone that may stay empty before the layout rebalances. */
+const LEFTOVER_LIMIT = 0.25;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -148,7 +186,7 @@ type ZoneCfg = {
   rule: boolean;
   meta: boolean;
   icons: boolean;
-  /** "Limited seats" is always appended to the fee row instead of a pill. */
+  /** The seats text is always appended to the fee row instead of a pill. */
   pillInline?: boolean;
   id: string;
 };
@@ -160,7 +198,7 @@ type QrCfg = {
   border?: { color: string; width: number };
   radius: number;
   mode: "side" | "stack" | "column";
-  /** Region for the caption/host/mark text. */
+  /** Region for the caption and mark text. */
   text: Rect;
   align: "left" | "center";
   colors: { fg: string; muted: string; bg: string };
@@ -168,13 +206,41 @@ type QrCfg = {
   captionY: number;
 };
 
+type MarqueeStyle = {
+  /** null = outline band (rules only). */
+  fill: string | null;
+  text: string;
+  textBg: string;
+  radius: number;
+  rules: BandRule[];
+  sep: "star" | "diamond" | "dot";
+  /** Extra decor painted with the band (for example a dotted rule). */
+  extra: PosterOp[];
+};
+
+type MarqueeSlot = { rect: Rect; style: MarqueeStyle };
+
 export type PosterGeometry = {
   bg: string;
   safe: Rect;
   decor: PosterOp[];
+  /** Decor painted after the ornaments (ticket notches). */
+  over: PosterOp[];
   zones: ZoneCfg[];
   qr: QrCfg;
-  /** Drawn after the zones and the QR (none today). */
+  slot: MarqueeSlot | null;
+  /** Texture regions before the marquee band is added. */
+  tex: TextureRegion[];
+  /** Colours and shapes the ornaments need. */
+  orn: {
+    fg: string;
+    bg: string;
+    bar?: number;
+    frame?: number;
+    darkRect?: Rect;
+    light?: string;
+    ticket?: Rect;
+  };
 };
 
 type Env = {
@@ -184,6 +250,9 @@ type Env = {
   size: PosterSize;
   measure: MeasureFn;
   spec: PosterSpec;
+  /** Resolved font ids per element. */
+  F: Record<PosterFontElement, PosterFontId>;
+  marquee: boolean;
 };
 
 const rect = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h });
@@ -204,6 +273,17 @@ function makeColors(bg: string, fg: string, pill: "outline" | "solid"): Colors {
   };
 }
 
+const toneOf = (hex: string): Tone => (contrastRatio(hex, "#FFFFFF") > contrastRatio(hex, "#000000") ? "dark" : "light");
+
+function fullRegion(env: Env, tone: Tone, holes: TextureRegion["holes"] = []): TextureRegion {
+  return { rect: rect(0, 0, env.W, env.H), radius: 0, tone, holes };
+}
+
+/** Solid ribbon: `fill` behind `text`. */
+function ribbon(fill: string, text: string, sep: MarqueeStyle["sep"], rules: BandRule[], radius = 0, extra: PosterOp[] = []): MarqueeStyle {
+  return { fill, text, textBg: fill, radius, rules, sep, extra };
+}
+
 // ---------------------------------------------------------------------------
 // Geometry per layout and size
 // ---------------------------------------------------------------------------
@@ -218,6 +298,11 @@ function baseGeometry(env: Env, layout: PosterLayoutId): PosterGeometry {
   let border: { color: string; width: number } | undefined;
   let pill: "outline" | "solid" = "outline";
   const decor: PosterOp[] = [];
+  const M = size === "story" ? 96 : size === "square" ? 72 : 56;
+  const bar = size === "story" ? 36 : size === "square" ? 28 : 20;
+  let bandLeft = 0;
+  let bandRight = W;
+  let styleFor: (band: Rect) => MarqueeStyle;
   if (layout === "forest") {
     bg = PALETTES.forest.light;
     fg = PALETTES.forest.dark;
@@ -225,9 +310,13 @@ function baseGeometry(env: Env, layout: PosterLayoutId): PosterGeometry {
     modules = fg;
     border = { color: fg, width: 3 };
     pill = "solid";
-    const bar = size === "story" ? 36 : size === "square" ? 28 : 20;
     decor.push({ kind: "rect", rect: rect(0, 0, bar, H), fill: fg });
     decor.push({ kind: "circle", cx: W, cy: H, r: 0.5 * W, fill: fg, alpha: 0.06 });
+    bandLeft = bar;
+    styleFor = (band) =>
+      ribbon(fg, bg, "diamond", [], 0, [
+        { kind: "line", x1: band.x, y1: band.y - 12, x2: band.x + band.w, y2: band.y - 12, color: fg, width: 3, alpha: 0.6, dash: [2, 10] },
+      ]);
   } else if (accent) {
     bg = accent.bg;
     fg = accent.fg;
@@ -236,6 +325,9 @@ function baseGeometry(env: Env, layout: PosterLayoutId): PosterGeometry {
     pill = "solid";
     decor.push({ kind: "circle", cx: 0.95 * W, cy: -0.04 * H, r: 0.62 * W, fill: fg, alpha: 0.08 });
     decor.push({ kind: "circle", cx: 0, cy: H, r: 0.4 * W, fill: fg, alpha: 0.06 });
+    bandLeft = M;
+    bandRight = W - M;
+    styleFor = (band) => ribbon(fg, bg, "dot", [], band.h / 2);
   } else {
     bg = PALETTES.plum.dark;
     fg = PALETTES.plum.light;
@@ -243,12 +335,18 @@ function baseGeometry(env: Env, layout: PosterLayoutId): PosterGeometry {
     modules = bg;
     decor.push({ kind: "circle", cx: 0.95 * W, cy: -0.04 * H, r: 0.62 * W, fill: fg, alpha: 0.06 });
     decor.push({ kind: "circle", cx: 0, cy: H, r: 0.4 * W, fill: fg, alpha: 0.04 });
+    styleFor = () => ribbon(fg, bg, "star", [{ color: bg, width: 1.5, inset: 8 }]);
   }
   const colors = makeColors(bg, fg, pill);
-  const M = size === "story" ? 96 : size === "square" ? 72 : 56;
   const top = size === "story" ? 120 : M;
   const radius = size === "story" ? 28 : size === "square" ? 24 : 20;
-  return columnLayout(env, { bg, safe: rect(M, top, W - 2 * M, H - top - M), decor, colors, plate, modules, border, radius, M, top, bottom: H - M });
+  const geo = columnLayout(env, {
+    bg, safe: rect(M, top, W - 2 * M, H - top - M), decor, colors, plate, modules, border, radius, M, top, bottom: H - M,
+    bandLeft, bandRight, styleFor,
+  });
+  geo.tex = [fullRegion(env, toneOf(bg))];
+  geo.orn = { fg, bg, bar };
+  return geo;
 }
 
 type Common = {
@@ -263,45 +361,57 @@ type Common = {
   M: number;
   top: number;
   bottom: number;
-  /** Left edge of content (differs from M only for ticket and frame layouts). */
-  left?: number;
-  right?: number;
+  /** x range of the marquee band on story and square. On link it starts at bandLeft and stops before the QR column. */
+  bandLeft: number;
+  bandRight: number;
+  styleFor: (band: Rect) => MarqueeStyle;
 };
 
-/** story/square: text zone on top, QR row at the bottom. link: text left, QR column right. */
+/** story/square: text zone on top, marquee, QR row at the bottom. link: text left (marquee at its bottom), QR column right. */
 function columnLayout(env: Env, c: Common): PosterGeometry {
   const { W, t, size } = env;
-  const left = c.left ?? c.M;
-  const right = c.right ?? W - c.M;
+  const left = c.M;
+  const right = W - c.M;
   const textMuted = { fg: c.colors.fg, muted: c.colors.muted, bg: c.colors.bg };
+  const bandH = env.marquee ? t.band : 0;
+  let slot: MarqueeSlot | null = null;
   if (size === "link") {
     const colX = right - t.plate;
     const plate = rect(colX, c.top + 16, t.plate, t.plate);
-    const zone = rect(left, c.top, colX - 92 - left, c.bottom - c.top);
+    let zoneBottom = c.bottom;
+    if (env.marquee) {
+      const band = rect(c.bandLeft, c.bottom - bandH, colX - 48 - c.bandLeft, bandH);
+      slot = { rect: band, style: c.styleFor(band) };
+      zoneBottom = band.y - BAND_GAP;
+    }
+    const zone = rect(left, c.top, colX - 92 - left, zoneBottom - c.top);
     return {
-      bg: c.bg,
-      safe: c.safe,
-      decor: c.decor,
+      bg: c.bg, safe: c.safe, decor: c.decor, over: [],
       zones: [zoneCfg("main", zone, c.colors, "left", "top", true, true, true, true, true)],
       qr: {
         plate, plateFill: c.plate, modules: c.modules, ...(c.border ? { border: c.border } : {}), radius: c.radius,
         mode: "column", text: rect(colX, plate.y + plate.h + 24, t.plate, 0), align: "left", colors: textMuted, captionY: 0,
       },
+      slot, tex: [], orn: { fg: c.colors.fg, bg: c.bg },
     };
   }
   const plate = rect(left, c.bottom - t.plate, t.plate, t.plate);
   const colX = plate.x + plate.w + 48;
-  const zoneBottom = plate.y - 64;
+  let zoneBottom = plate.y - 64;
+  if (env.marquee) {
+    const band = rect(c.bandLeft, plate.y - BAND_PLATE_GAP - bandH, c.bandRight - c.bandLeft, bandH);
+    slot = { rect: band, style: c.styleFor(band) };
+    zoneBottom = band.y - BAND_GAP;
+  }
   const zone = rect(left, c.top, right - left, zoneBottom - c.top);
   return {
-    bg: c.bg,
-    safe: c.safe,
-    decor: c.decor,
+    bg: c.bg, safe: c.safe, decor: c.decor, over: [],
     zones: [zoneCfg("main", zone, c.colors, "left", size === "story" ? "center" : "top", true, true, true, true, true)],
     qr: {
       plate, plateFill: c.plate, modules: c.modules, ...(c.border ? { border: c.border } : {}), radius: c.radius,
       mode: "side", text: rect(colX, plate.y, right - colX, plate.h), align: "left", colors: textMuted, captionY: plate.y + 8,
     },
+    slot, tex: [], orn: { fg: c.colors.fg, bg: c.bg },
   };
 }
 
@@ -325,35 +435,53 @@ function cherryGeometry(env: Env): PosterGeometry {
   ];
   const safe = rect(M, M, W - 2 * M, H - 2 * M);
   const textColors = { fg, muted: colors.muted, bg };
+  const bandH = env.marquee ? t.band : 0;
+  const style: MarqueeStyle = { fill: null, text: fg, textBg: bg, radius: 0, rules: [{ color: fg, width: 2, inset: 1 }], sep: "dot", extra: [] };
+  let slot: MarqueeSlot | null = null;
+  const orn = { fg, bg, frame: f };
   if (size === "link") {
     const colX = W - M - t.plate;
     const plate = rect(colX, M + 16, t.plate, t.plate);
-    const zone = rect(M, M, colX - 92 - M, H - 2 * M);
+    let zoneBottom = H - M;
+    if (env.marquee) {
+      const band = rect(M, H - M - bandH, colX - 48 - M, bandH);
+      slot = { rect: band, style };
+      zoneBottom = band.y - BAND_GAP;
+    }
+    const zone = rect(M, M, colX - 92 - M, zoneBottom - M);
     return {
-      bg, safe, decor,
+      bg, safe, decor, over: [],
       zones: [{ ...zoneCfg("main", zone, colors, "center", "top", true, true, true, true, false) }],
       qr: {
         plate, plateFill: "#FFFFFF", modules: fg, border: { color: fg, width: 3 }, radius: 20,
         mode: "column", text: rect(colX, plate.y + plate.h + 24, t.plate, 0), align: "center", colors: textColors, captionY: 0,
       },
+      slot, tex: [fullRegion(env, "light")], orn,
     };
   }
-  const plateSize = size === "story" ? 380 : 240;
+  const plateSize = size === "story" ? 470 : 300;
   const capH = t.caption * 1.2;
-  const hostH = t.host[0] * 1.2;
   const markH = t.mark * 1.2;
-  const stack = 20 + capH + 8 + hostH + 12 + markH;
+  const stack = 24 + capH + 12 + markH;
   const bottom = H - M;
   const plate = rect((W - plateSize) / 2, bottom - stack - plateSize, plateSize, plateSize);
-  const zone = rect(M, size === "story" ? 140 : 100, W - 2 * M, plate.y - 52 - (size === "story" ? 140 : 100));
+  const zoneTop = size === "story" ? 140 : 100;
+  let zoneBottom = plate.y - 52;
+  if (env.marquee) {
+    const band = rect(M, plate.y - BAND_PLATE_GAP + 4 - bandH, W - 2 * M, bandH);
+    slot = { rect: band, style };
+    zoneBottom = band.y - BAND_GAP;
+  }
+  const zone = rect(M, zoneTop, W - 2 * M, zoneBottom - zoneTop);
   return {
-    bg, safe, decor,
+    bg, safe, decor, over: [],
     zones: [zoneCfg("main", zone, colors, "center", size === "story" ? "center" : "top", true, true, true, true, false)],
     qr: {
       plate, plateFill: "#FFFFFF", modules: fg, border: { color: fg, width: 3 }, radius: size === "story" ? 28 : 24,
-      mode: "stack", text: rect(M, plate.y + plate.h + 20, W - 2 * M, stack - 20), align: "center", colors: textColors,
-      captionY: plate.y + plate.h + 20,
+      mode: "stack", text: rect(M, plate.y + plate.h + 24, W - 2 * M, stack - 24), align: "center", colors: textColors,
+      captionY: plate.y + plate.h + 24,
     },
+    slot, tex: [fullRegion(env, "light")], orn,
   };
 }
 
@@ -368,30 +496,55 @@ function indigoGeometry(env: Env): PosterGeometry {
   const radius = size === "story" ? 28 : size === "square" ? 24 : 20;
   const safe = rect(M, top, W - 2 * M, H - top - M);
   const qrText = { fg: dark, muted: metaColors.muted, bg: light };
+  const bandH = env.marquee ? t.band : 0;
+  const style = ribbon(light, dark, "star", [{ color: dark, width: 2, inset: 6 }]);
+  let slot: MarqueeSlot | null = null;
   if (size === "link") {
     const bandW = 760;
     const colX = W - M - t.plate;
     const plate = rect(colX, M + 16, t.plate, t.plate);
-    const zone = rect(M, M, bandW - 2 * M, H - 2 * M);
+    let zoneBottom = H - M;
+    if (env.marquee) {
+      const band = rect(0, H - M - bandH, bandW, bandH);
+      slot = { rect: band, style };
+      zoneBottom = band.y - BAND_GAP;
+    }
+    const zone = rect(M, M, bandW - 2 * M, zoneBottom - M);
+    const darkRect = rect(0, 0, bandW, H);
     return {
-      bg: light, safe,
-      decor: [{ kind: "rect", rect: rect(0, 0, bandW, H), fill: dark }],
+      bg: light, safe, over: [],
+      decor: [{ kind: "rect", rect: darkRect, fill: dark }],
       zones: [zoneCfg("band", zone, bandColors, "left", "top", true, true, false, true, true)],
       qr: {
         plate, plateFill: "#FFFFFF", modules: dark, border: { color: dark, width: 3 }, radius,
         mode: "column", text: rect(colX, plate.y + plate.h + 24, t.plate, 0), align: "left", colors: qrText, captionY: 0,
       },
+      slot,
+      tex: [
+        { rect: darkRect, radius: 0, tone: "dark", holes: [] },
+        { rect: rect(0, 0, W, H), radius: 0, tone: "light", holes: [{ rect: darkRect, radius: 0 }] },
+      ],
+      orn: { fg: dark, bg: light, darkRect, light },
     };
   }
-  const bandH = size === "story" ? 840 : 430;
-  const bandZone = rect(M, top, W - 2 * M, bandH - top - (size === "story" ? 60 : 60));
+  const bandH0 = size === "story" ? 840 : env.marquee ? 400 : 430;
+  let bandBottom = bandH0 - 60;
+  let metaTop = bandH0 + (size === "story" ? 80 : 36);
+  if (env.marquee) {
+    const band = rect(0, bandH0 - bandH / 2, W, bandH);
+    slot = { rect: band, style };
+    bandBottom = band.y - BAND_GAP;
+    metaTop = band.y + band.h + BAND_GAP;
+  }
+  const bandZone = rect(M, top, W - 2 * M, bandBottom - top);
   const plate = rect(M, H - M - t.plate, t.plate, t.plate);
   const colX = plate.x + plate.w + 48;
-  const metaTop = bandH + (size === "story" ? 80 : 36);
-  const metaZone = rect(M, metaTop, W - 2 * M, plate.y - 64 - metaTop);
+  const metaBottom = plate.y - (env.marquee && size === "square" ? 40 : 64);
+  const metaZone = rect(M, metaTop, W - 2 * M, metaBottom - metaTop);
+  const darkRect = rect(0, 0, W, bandH0);
   return {
-    bg: light, safe,
-    decor: [{ kind: "rect", rect: rect(0, 0, W, bandH), fill: dark }],
+    bg: light, safe, over: [],
+    decor: [{ kind: "rect", rect: darkRect, fill: dark }],
     zones: [
       zoneCfg("band", bandZone, bandColors, "left", "top", true, true, false, false, true),
       zoneCfg("meta", metaZone, metaColors, "left", "top", false, false, false, true, true),
@@ -400,6 +553,12 @@ function indigoGeometry(env: Env): PosterGeometry {
       plate, plateFill: "#FFFFFF", modules: dark, border: { color: dark, width: 3 }, radius,
       mode: "side", text: rect(colX, plate.y, W - M - colX, plate.h), align: "left", colors: qrText, captionY: plate.y + 8,
     },
+    slot,
+    tex: [
+      { rect: darkRect, radius: 0, tone: "dark", holes: [] },
+      { rect: rect(0, 0, W, H), radius: 0, tone: "light", holes: [{ rect: darkRect, radius: 0 }] },
+    ],
+    orn: { fg: dark, bg: light, darkRect, light },
   };
 }
 
@@ -409,7 +568,7 @@ function wineGeometry(env: Env): PosterGeometry {
   const card = PALETTES.wine.light;
   const colors = makeColors(card, bg, "solid");
   const inset = size === "story" ? 48 : size === "square" ? 40 : 32;
-  const pad = size === "story" ? 56 : size === "square" ? 40 : 40;
+  const pad = size === "story" ? 56 : 40;
   const ticket = rect(inset, inset, W - 2 * inset, H - 2 * inset);
   const r = size === "story" ? 28 : size === "square" ? 22 : 18;
   const cx0 = inset + pad;
@@ -420,16 +579,31 @@ function wineGeometry(env: Env): PosterGeometry {
   const qrText = { fg: bg, muted: colors.muted, bg: card };
   const radius = size === "story" ? 28 : size === "square" ? 24 : 20;
   const decorBase: PosterOp[] = [{ kind: "rect", rect: ticket, fill: card, radius: 32 }];
+  const bandH = env.marquee ? t.band : 0;
+  const style = ribbon(bg, card, "star", [{ color: card, width: 1.5, inset: 6, alpha: 0.6 }]);
+  const tex: TextureRegion[] = [
+    { rect: rect(0, 0, W, H), radius: 0, tone: "dark", holes: [{ rect: ticket, radius: 32 }] },
+    { rect: ticket, radius: 32, tone: "light", holes: [] },
+  ];
+  let slot: MarqueeSlot | null = null;
   if (size === "link") {
-    const perfX = 800;
-    const stub = rect(perfX, cy0, cx1 - perfX + 0, cy1 - cy0);
+    const perfX = 740;
+    const stub = rect(perfX, cy0, cx1 - perfX, cy1 - cy0);
     const plate = rect(stub.x + (stub.w - t.plate) / 2, cy0 + 16, t.plate, t.plate);
-    const zone = rect(cx0, cy0, perfX - 40 - cx0, cy1 - cy0);
+    let zoneBottom = cy1;
+    if (env.marquee) {
+      const band = rect(ticket.x, cy1 - bandH, perfX - 24 - ticket.x, bandH);
+      slot = { rect: band, style };
+      zoneBottom = band.y - BAND_GAP;
+    }
+    const zone = rect(cx0, cy0, perfX - 40 - cx0, zoneBottom - cy0);
     return {
       bg, safe,
       decor: [
         ...decorBase,
         { kind: "line", x1: perfX, y1: ticket.y + r + 8, x2: perfX, y2: ticket.y + ticket.h - r - 8, color: bg, width: 3, alpha: 0.35, dash: [14, 12] },
+      ],
+      over: [
         { kind: "circle", cx: perfX, cy: ticket.y, r, fill: bg, alpha: 1 },
         { kind: "circle", cx: perfX, cy: ticket.y + ticket.h, r, fill: bg, alpha: 1 },
       ],
@@ -438,17 +612,26 @@ function wineGeometry(env: Env): PosterGeometry {
         plate, plateFill: "#FFFFFF", modules: bg, border: { color: bg, width: 3 }, radius,
         mode: "column", text: rect(stub.x, plate.y + plate.h + 24, stub.w, 0), align: "center", colors: qrText, captionY: 0,
       },
+      slot, tex, orn: { fg: bg, bg: card, ticket },
     };
   }
   const plate = rect(cx0, cy1 - t.plate, t.plate, t.plate);
-  const perfY = plate.y - 24;
+  const perfY = plate.y - 28;
   const colX = plate.x + plate.w + 48;
-  const zone = rect(cx0, cy0, cx1 - cx0, perfY - 28 - cy0);
+  let zoneBottom = perfY - 28;
+  if (env.marquee) {
+    const band = rect(ticket.x, perfY - 36 - bandH, ticket.w, bandH);
+    slot = { rect: band, style };
+    zoneBottom = band.y - BAND_GAP;
+  }
+  const zone = rect(cx0, cy0, cx1 - cx0, zoneBottom - cy0);
   return {
     bg, safe,
     decor: [
       ...decorBase,
       { kind: "line", x1: ticket.x + r + 8, y1: perfY, x2: ticket.x + ticket.w - r - 8, y2: perfY, color: bg, width: 3, alpha: 0.35, dash: [14, 12] },
+    ],
+    over: [
       { kind: "circle", cx: ticket.x, cy: perfY, r, fill: bg, alpha: 1 },
       { kind: "circle", cx: ticket.x + ticket.w, cy: perfY, r, fill: bg, alpha: 1 },
     ],
@@ -457,6 +640,7 @@ function wineGeometry(env: Env): PosterGeometry {
       plate, plateFill: "#FFFFFF", modules: bg, border: { color: bg, width: 3 }, radius,
       mode: "side", text: rect(colX, plate.y, cx1 - colX, plate.h), align: "left", colors: qrText, captionY: plate.y + 8,
     },
+    slot, tex, orn: { fg: bg, bg: card, ticket },
   };
 }
 
@@ -484,16 +668,22 @@ function measureAtFor(env: Env, weight: number, fontId: PosterFontId) {
 function makeText(
   env: Env, o: {
     block: string; lines: string[]; size: number; lineHeight: number; weight: number; fontId: PosterFontId;
-    x: number; y: number; align: "left" | "center"; color: string; bg: string;
+    x: number; y: number; align: "left" | "center"; color: string; bg: string; clip?: Rect;
   },
 ): TextOp {
   const m = measureAtFor(env, o.weight, o.fontId)(o.size);
   const width = o.lines.reduce((max, l) => Math.max(max, m(l)), 0);
   const bx = o.align === "center" ? o.x - width / 2 : o.x;
+  let box = rect(bx, o.y, width, o.lines.length * o.lineHeight);
+  if (o.clip) {
+    const x0 = Math.max(box.x, o.clip.x);
+    const x1 = Math.min(box.x + box.w, o.clip.x + o.clip.w);
+    box = rect(x0, box.y, Math.max(0, x1 - x0), box.h);
+  }
   return {
     kind: "text", block: o.block, lines: o.lines, x: o.x, y: o.y, size: o.size, lineHeight: o.lineHeight,
-    weight: o.weight, fontId: o.fontId, color: o.color, bg: o.bg, align: o.align,
-    box: rect(bx, o.y, width, o.lines.length * o.lineHeight),
+    weight: o.weight, fontId: o.fontId, color: o.color, bg: o.bg, align: o.align, box,
+    ...(o.clip ? { clip: o.clip } : {}),
   };
 }
 
@@ -507,57 +697,89 @@ type Row = {
   iconSize: number;
 };
 
+type Gaps = { tagTitle: number; titleSub: number; titleRule: number; ruleMeta: number; row: number };
+
 type Built = {
   used: number;
   tagFit: FitResult | null;
+  subFit: FitResult | null;
   rows: Row[];
   pill: { h: number; text: FitResult; w: number } | null;
-  gaps: { tagTitle: number; titleRule: number; ruleMeta: number; row: number };
+  gaps: Gaps;
+  /** Sum of the gaps counted in `used`: the part that rebalancing may stretch. */
+  gapSum: number;
   metaSize: number;
   concessions: Concession[];
 };
 
-type ConcState = { tagline1: boolean; venue1: boolean; pillInline: boolean; taglineHidden: boolean };
+type ConcState = { tagline1: boolean; sub1: boolean; venue1: boolean; pillInline: boolean; taglineHidden: boolean; subHidden: boolean };
+
+/** Per-font size and line-height multipliers. */
+function scales(fontId: PosterFontId): { size: number; line: number } {
+  const f = FONT_CATALOGUE[fontId];
+  return { size: f.sizeScale, line: f.lineScale };
+}
 
 function buildStack(env: Env, z: ZoneCfg, s: number, conc: ConcState): Built {
-  const { t, spec } = env;
+  const { t, spec, F } = env;
   const g = (v: number) => lerp(v * 0.6, v, s);
-  const gaps = { tagTitle: g(t.gapTagTitle), titleRule: g(t.gapTitleRule), ruleMeta: g(t.gapRuleMeta), row: g(t.rowGap) };
+  const gaps: Gaps = { tagTitle: g(t.gapTagTitle), titleSub: g(t.gapTagTitle), titleRule: g(t.gapTitleRule), ruleMeta: g(t.gapRuleMeta), row: g(t.rowGap) };
 
   let tagFit: FitResult | null = null;
   const tagText = spec.tagline?.trim() ?? "";
   if (z.tagline && tagText !== "" && !conc.taglineHidden) {
-    const tf = taglineFont(tagText);
+    const tf = taglineFont(tagText, F.tagline);
+    const sc = scales(tf.fontId);
     tagFit = fitText({
       text: tagText,
       measureAt: measureAtFor(env, tf.weight, tf.fontId),
       maxWidth: z.rect.w,
       maxHeight: Number.POSITIVE_INFINITY,
       maxLines: conc.tagline1 ? 1 : 2,
-      maxSize: lerp(t.tag[1], t.tag[0], s),
-      minSize: t.tag[1],
-      lineHeight: scriptLineHeight(tagText, TAG_LH),
+      maxSize: lerp(t.tag[1], t.tag[0], s) * sc.size,
+      minSize: t.tag[1] * sc.size,
+      lineHeight: scriptLineHeight(tagText, TAG_LH) * sc.line,
       locale: spec.locale ?? "en",
     });
   }
 
+  let subFit: FitResult | null = null;
+  const subText = spec.subheading?.trim() ?? "";
+  if (z.title && subText !== "" && !conc.subHidden) {
+    const sc = scales(F.subheading);
+    subFit = fitText({
+      text: subText,
+      measureAt: measureAtFor(env, elementWeight("subheading", F.subheading), F.subheading),
+      maxWidth: z.rect.w,
+      maxHeight: Number.POSITIVE_INFINITY,
+      maxLines: conc.sub1 ? 1 : 2,
+      maxSize: lerp(t.sub[1], t.sub[0], s) * sc.size,
+      minSize: t.sub[1] * sc.size,
+      lineHeight: scriptLineHeight(subText, SUB_LH) * sc.line,
+      locale: spec.locale ?? "en",
+    });
+  }
+
+  const dsc = scales(F.details);
+  const dWeight = elementWeight("details", F.details);
   const metaSize = lerp(t.meta[1], t.meta[0], s);
   const iconSize = z.icons ? lerp(t.icon * 0.8, t.icon, s) : 0;
   const iconGap = z.icons ? iconSize * 0.4 : 0;
   const rows: Row[] = [];
   const inline = z.pillInline || conc.pillInline;
-  const showPill = z.meta && spec.limitedSeats && !inline;
+  const seatsText = spec.seatsText?.trim() ?? "";
+  const showPill = z.meta && seatsText !== "" && !inline;
   const addRow = (block: string, icon: Row["icon"], text: string, maxLines: number) => {
     const textW = z.rect.w - (z.icons ? iconSize + iconGap : 0);
     const fit = fitText({
       text,
-      measureAt: measureAtFor(env, 600, "inter"),
+      measureAt: measureAtFor(env, dWeight, F.details),
       maxWidth: textW,
       maxHeight: Number.POSITIVE_INFINITY,
       maxLines,
-      maxSize: metaSize,
-      minSize: t.meta[1],
-      lineHeight: scriptLineHeight(text, META_LH),
+      maxSize: metaSize * dsc.size,
+      minSize: t.meta[1] * dsc.size,
+      lineHeight: scriptLineHeight(text, META_LH) * dsc.line,
       locale: spec.locale ?? "en",
     });
     rows.push({ block, icon, text, fit, h: Math.max(z.icons ? iconSize : 0, fit.height), textW, iconSize });
@@ -565,19 +787,20 @@ function buildStack(env: Env, z: ZoneCfg, s: number, conc: ConcState): Built {
   if (z.meta) {
     if (spec.dateText) addRow("date", "calendar", spec.dateText, 1);
     if (spec.venue?.trim()) addRow("venue", "pin", spec.venue.trim(), conc.venue1 ? 1 : 2);
-    const seats = spec.limitedSeats && inline;
-    if (spec.fee) addRow("fee", "ticket", seats ? `${spec.fee} ${DOT} ${SEATS_TEXT}` : spec.fee, 1);
-    else if (seats) addRow("fee", "ticket", SEATS_TEXT, 1);
+    const seats = seatsText !== "" && inline;
+    if (spec.fee) addRow("fee", "ticket", seats ? `${spec.fee} ${DOT} ${seatsText}` : spec.fee, 1);
+    else if (seats) addRow("fee", "ticket", seatsText, 1);
   }
   let pill: Built["pill"] = null;
   if (showPill) {
     const ph = lerp(t.pill * 0.8, t.pill, s);
     const ps = lerp(t.pillText * 0.85, t.pillText, s);
+    const pw = clampWeight(F.details, dWeight + 100);
     const pf = fitText({
-      text: SEATS_TEXT, measureAt: measureAtFor(env, 700, "inter"), maxWidth: z.rect.w, maxHeight: Number.POSITIVE_INFINITY,
-      maxLines: 1, maxSize: ps, minSize: t.pillText * 0.85, lineHeight: 1.2,
+      text: seatsText, measureAt: measureAtFor(env, pw, F.details), maxWidth: z.rect.w, maxHeight: Number.POSITIVE_INFINITY,
+      maxLines: 1, maxSize: ps * dsc.size, minSize: t.pillText * 0.85 * dsc.size, lineHeight: 1.2,
     });
-    const tw = measureAtFor(env, 700, "inter")(pf.size)(SEATS_TEXT);
+    const tw = measureAtFor(env, pw, F.details)(pf.size)(seatsText);
     pill = { h: ph, text: pf, w: tw + ph };
   }
 
@@ -585,41 +808,81 @@ function buildStack(env: Env, z: ZoneCfg, s: number, conc: ConcState): Built {
   const metaH =
     rows.reduce((sum, r) => sum + r.h, 0) + (pill ? pill.h : 0) + Math.max(0, metaItems - 1) * gaps.row;
   let used = 0;
-  if (tagFit) used += tagFit.height + (z.title ? gaps.tagTitle : 0);
+  let gapSum = 0;
+  if (tagFit) {
+    used += tagFit.height + (z.title ? gaps.tagTitle : 0);
+    if (z.title) gapSum += gaps.tagTitle;
+  }
+  if (subFit) {
+    used += gaps.titleSub + subFit.height;
+    gapSum += gaps.titleSub;
+  }
   const hasMeta = metaItems > 0;
-  if (z.title) used += z.rule && hasMeta ? gaps.titleRule + RULE_H + gaps.ruleMeta : hasMeta ? gaps.titleRule : 0;
-  else if (tagFit && hasMeta) used += gaps.ruleMeta;
+  if (z.title) {
+    if (z.rule && hasMeta) {
+      used += gaps.titleRule + RULE_H + gaps.ruleMeta;
+      gapSum += gaps.titleRule + gaps.ruleMeta;
+    } else if (hasMeta) {
+      used += gaps.titleRule;
+      gapSum += gaps.titleRule;
+    }
+  } else if (tagFit && hasMeta) {
+    used += gaps.ruleMeta;
+    gapSum += gaps.ruleMeta;
+  }
   used += metaH;
+  gapSum += Math.max(0, metaItems - 1) * gaps.row;
   const concessions: Concession[] = [];
   if (conc.tagline1) concessions.push("tagline1");
+  if (conc.sub1) concessions.push("sub1");
   if (conc.venue1) concessions.push("venue1");
   if (conc.pillInline) concessions.push("pillInline");
   if (conc.taglineHidden) concessions.push("taglineHidden");
-  return { used, tagFit, rows, pill, gaps, metaSize, concessions };
+  if (conc.subHidden) concessions.push("subHidden");
+  return { used, tagFit, subFit, rows, pill, gaps, gapSum, metaSize, concessions };
 }
 
+/** Order from the design: tagline 1 line, sub-heading 1 line, venue 1 line, seats inline, tagline hidden, sub-heading hidden. */
 const CONCESSION_STEPS: ConcState[] = [
-  { tagline1: false, venue1: false, pillInline: false, taglineHidden: false },
-  { tagline1: true, venue1: false, pillInline: false, taglineHidden: false },
-  { tagline1: true, venue1: true, pillInline: false, taglineHidden: false },
-  { tagline1: true, venue1: true, pillInline: true, taglineHidden: false },
-  { tagline1: true, venue1: true, pillInline: true, taglineHidden: true },
+  { tagline1: false, sub1: false, venue1: false, pillInline: false, taglineHidden: false, subHidden: false },
+  { tagline1: true, sub1: false, venue1: false, pillInline: false, taglineHidden: false, subHidden: false },
+  { tagline1: true, sub1: true, venue1: false, pillInline: false, taglineHidden: false, subHidden: false },
+  { tagline1: true, sub1: true, venue1: true, pillInline: false, taglineHidden: false, subHidden: false },
+  { tagline1: true, sub1: true, venue1: true, pillInline: true, taglineHidden: false, subHidden: false },
+  { tagline1: true, sub1: true, venue1: true, pillInline: true, taglineHidden: true, subHidden: false },
+  { tagline1: true, sub1: true, venue1: true, pillInline: true, taglineHidden: true, subHidden: true },
 ];
 
 /** Height the title keeps no matter what: its minimum size, at most 3 lines. */
 function titleFloor(env: Env, z: ZoneCfg): number {
   if (!z.title) return 0;
-  const { t, spec } = env;
-  const lh = scriptLineHeight(spec.title, t.titleLh);
+  const { t, spec, F } = env;
+  const sc = scales(F.title);
+  const lh = scriptLineHeight(spec.title, t.titleLh) * sc.line;
   const probe = fitText({
-    text: spec.title, measureAt: measureAtFor(env, 800, "inter"), maxWidth: z.rect.w, maxHeight: Number.POSITIVE_INFINITY,
-    maxLines: 99, maxSize: t.title[1], minSize: t.title[1], lineHeight: lh, locale: env.spec.locale ?? "en",
+    text: spec.title, measureAt: measureAtFor(env, elementWeight("title", F.title), F.title), maxWidth: z.rect.w,
+    maxHeight: Number.POSITIVE_INFINITY, maxLines: 99, maxSize: t.title[1] * sc.size, minSize: t.title[1] * sc.size,
+    lineHeight: lh, locale: env.spec.locale ?? "en",
   });
-  return Math.min(3, probe.lines.length, t.titleLines) * t.title[1] * lh;
+  return Math.min(3, probe.lines.length, t.titleLines) * t.title[1] * sc.size * lh;
 }
 
-function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Concession[]; truncated: boolean } {
-  const { t, spec } = env;
+/**
+ * Rebalancing levels, tried in order until the dead-zone check passes. Each only acts when more
+ * than 25% of the zone would stay empty: 0 = as designed, 1 = title up to 1.2x and gaps up to
+ * 1.5x, 2 = also centre the block, 3 = spread the gaps over the whole zone.
+ */
+type Balance = { titleBoost: number; gapMax: number; center: boolean; justify: boolean };
+const BALANCES: Balance[] = [
+  { titleBoost: 1, gapMax: 1, center: false, justify: false },
+  { titleBoost: 1.2, gapMax: 1.5, center: false, justify: false },
+  { titleBoost: 1.2, gapMax: 1.5, center: true, justify: false },
+  { titleBoost: 1.2, gapMax: 1.5, center: true, justify: true },
+];
+const JUSTIFY_MAX = 4;
+
+function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[], bal: Balance): { concessions: Concession[]; truncated: boolean } {
+  const { t, spec, F } = env;
   const floor = titleFloor(env, z);
   let chosen: { built: Built; s: number } | null = null;
   let last: { built: Built; s: number } | null = null;
@@ -638,47 +901,74 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Conce
   const { rect: zr, colors } = z;
   const ax = z.align === "center" ? zr.x + zr.w / 2 : zr.x;
 
-  let titleFit: FitResult | null = null;
-  if (z.title && spec.title.trim() !== "") {
-    titleFit = fitText({
+  const tsc = scales(F.title);
+  const tWeight = elementWeight("title", F.title);
+  const fitTitle = (boost: number): FitResult | null => {
+    if (!z.title || spec.title.trim() === "") return null;
+    return fitText({
       text: spec.title.trim(),
-      measureAt: measureAtFor(env, 800, "inter"),
+      measureAt: measureAtFor(env, tWeight, F.title),
       maxWidth: zr.w,
       maxHeight: Math.max(0, zr.h - built.used),
       maxLines: t.titleLines,
-      maxSize: t.title[0],
-      minSize: t.title[1],
-      lineHeight: scriptLineHeight(spec.title, t.titleLh),
+      maxSize: t.title[0] * tsc.size * boost,
+      minSize: t.title[1] * tsc.size,
+      lineHeight: scriptLineHeight(spec.title, t.titleLh) * tsc.line,
       locale: spec.locale ?? "en",
     });
+  };
+  let titleFit = fitTitle(1);
+  let stretch = 1;
+  let center = z.valign === "center";
+  const leftover = zr.h - (built.used + (titleFit?.height ?? 0));
+  if (bal !== BALANCES[0] && leftover > LEFTOVER_LIMIT * zr.h) {
+    titleFit = fitTitle(bal.titleBoost);
+    const left = zr.h - built.used - (titleFit?.height ?? 0);
+    if (built.gapSum > 0 && left > 0) {
+      stretch = bal.justify ? Math.min(JUSTIFY_MAX, 1 + left / built.gapSum) : Math.min(bal.gapMax, 1 + left / built.gapSum);
+    }
+    center = center || bal.center;
   }
-  const total = built.used + (titleFit?.height ?? 0);
-  let y = z.valign === "center" ? zr.y + Math.max(0, (zr.h - total) / 2) : zr.y;
+  const gaps: Gaps = {
+    tagTitle: built.gaps.tagTitle * stretch, titleSub: built.gaps.titleSub * stretch, titleRule: built.gaps.titleRule * stretch,
+    ruleMeta: built.gaps.ruleMeta * stretch, row: built.gaps.row * stretch,
+  };
+  const total = built.used + (titleFit?.height ?? 0) + (stretch - 1) * built.gapSum;
+  let y = center ? zr.y + Math.max(0, (zr.h - total) / 2) : zr.y;
 
   if (built.tagFit && built.tagFit.lines.length > 0) {
-    const tf = taglineFont(spec.tagline ?? "");
+    const tf = taglineFont(spec.tagline ?? "", F.tagline);
     ops.push(makeText(env, {
       block: `${z.id}:tagline`, lines: built.tagFit.lines, size: built.tagFit.size, lineHeight: built.tagFit.lineHeightPx,
       weight: tf.weight, fontId: tf.fontId, x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
     }));
-    y += built.tagFit.height + (z.title ? built.gaps.tagTitle : built.gaps.ruleMeta);
+    y += built.tagFit.height + (z.title ? gaps.tagTitle : gaps.ruleMeta);
   }
   if (titleFit && titleFit.lines.length > 0) {
     ops.push(makeText(env, {
       block: `${z.id}:title`, lines: titleFit.lines, size: titleFit.size, lineHeight: titleFit.lineHeightPx,
-      weight: 800, fontId: "inter", x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
+      weight: tWeight, fontId: F.title, x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
     }));
     y += titleFit.height;
   }
+  if (built.subFit && built.subFit.lines.length > 0) {
+    y += gaps.titleSub;
+    ops.push(makeText(env, {
+      block: `${z.id}:subheading`, lines: built.subFit.lines, size: built.subFit.size, lineHeight: built.subFit.lineHeightPx,
+      weight: elementWeight("subheading", F.subheading), fontId: F.subheading, x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
+    }));
+    y += built.subFit.height;
+  }
   const hasMeta = built.rows.length > 0 || built.pill !== null;
   if (titleFit && hasMeta) {
-    y += built.gaps.titleRule;
+    y += gaps.titleRule;
     if (z.rule) {
       const rx = z.align === "center" ? ax - RULE_W / 2 : ax;
-      ops.push({ kind: "rect", rect: rect(rx, y, RULE_W, RULE_H), fill: colors.fg });
-      y += RULE_H + built.gaps.ruleMeta;
+      ops.push({ kind: "rect", rect: rect(rx, y, RULE_W, RULE_H), fill: colors.fg, id: "rule" });
+      y += RULE_H + gaps.ruleMeta;
     }
   }
+  const dWeight = elementWeight("details", F.details);
   built.rows.forEach((row) => {
     const textH = row.fit.height;
     if (z.icons) {
@@ -688,16 +978,16 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Conce
       });
       ops.push(makeText(env, {
         block: `${z.id}:${row.block}`, lines: row.fit.lines, size: row.fit.size, lineHeight: row.fit.lineHeightPx,
-        weight: 600, fontId: "inter", x: zr.x + row.iconSize * 1.4, y: y + (row.h - textH) / 2, align: "left",
+        weight: dWeight, fontId: F.details, x: zr.x + row.iconSize * 1.4, y: y + (row.h - textH) / 2, align: "left",
         color: colors.fg, bg: colors.bg,
       }));
     } else {
       ops.push(makeText(env, {
         block: `${z.id}:${row.block}`, lines: row.fit.lines, size: row.fit.size, lineHeight: row.fit.lineHeightPx,
-        weight: 600, fontId: "inter", x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
+        weight: dWeight, fontId: F.details, x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
       }));
     }
-    y += row.h + built.gaps.row;
+    y += row.h + gaps.row;
   });
   if (built.pill) {
     const p = built.pill;
@@ -707,7 +997,8 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Conce
       ...(colors.pillStroke ? { stroke: colors.pillStroke } : {}),
     });
     ops.push(makeText(env, {
-      block: `${z.id}:pill`, lines: [SEATS_TEXT], size: p.text.size, lineHeight: p.text.lineHeightPx, weight: 700, fontId: "inter",
+      block: `${z.id}:pill`, lines: [spec.seatsText?.trim() ?? ""], size: p.text.size, lineHeight: p.text.lineHeightPx,
+      weight: clampWeight(F.details, dWeight + 100), fontId: F.details,
       x: px + p.w / 2, y: y + (p.h - p.text.lineHeightPx) / 2, align: "center", color: colors.pillText, bg: colors.pillTextBg,
     }));
   }
@@ -728,10 +1019,6 @@ function layoutQr(env: Env, q: QrCfg, ops: PosterOp[]): void {
     text: caption, measureAt: measureAtFor(env, 700, "inter"), maxWidth: w, maxHeight: Number.POSITIVE_INFINITY,
     maxLines: 2, maxSize: t.caption, minSize: t.caption * 0.7, lineHeight: 1.2,
   });
-  const hostFit = fitText({
-    text: spec.host, measureAt: measureAtFor(env, 500, "inter"), maxWidth: w, maxHeight: Number.POSITIVE_INFINITY,
-    maxLines: 1, maxSize: t.host[0], minSize: t.host[1], lineHeight: 1.2,
-  });
   const markSize = t.mark;
   let capY: number;
   let markY: number;
@@ -743,20 +1030,13 @@ function layoutQr(env: Env, q: QrCfg, ops: PosterOp[]): void {
     markY = q.text.y + q.text.h - markSize * 1.2;
   } else {
     capY = q.text.y;
-    markY = 0; // set below
+    markY = capY + capFit.height + 24;
   }
   const colors = q.colors;
-  const capOp = makeText(env, {
+  ops.push(makeText(env, {
     block: "qr:caption", lines: capFit.lines, size: capFit.size, lineHeight: capFit.lineHeightPx, weight: 700, fontId: "inter",
     x: tx, y: capY, align: q.align, color: colors.fg, bg: colors.bg,
-  });
-  ops.push(capOp);
-  const hostY = capY + capFit.height + 8;
-  ops.push(makeText(env, {
-    block: "qr:host", lines: hostFit.lines, size: hostFit.size, lineHeight: hostFit.lineHeightPx, weight: 500, fontId: "inter",
-    x: tx, y: hostY, align: q.align, color: colors.muted, bg: colors.bg,
   }));
-  if (q.mode === "column") markY = hostY + hostFit.height + 30;
   // The mark is ALWAYS drawn. There is no input that can turn it off.
   const leadW = env.measure(fontString(600, markSize, "inter"), BRAND_LEAD);
   const brandW = env.measure(fontString(800, markSize, "inter"), BRAND_NAME);
@@ -768,34 +1048,132 @@ function layoutQr(env: Env, q: QrCfg, ops: PosterOp[]): void {
   });
 }
 
-export function layoutPoster(spec: PosterSpec, measure: MeasureFn): PosterPlan {
+/** Marquee text and separators, drawn after the texture. The text is cut by the band like a ticker. */
+function layoutMarquee(env: Env, slot: MarqueeSlot): PosterOp[] {
+  const { F, spec } = env;
+  const band = slot.rect;
+  const dsc = scales(F.details);
+  const weight = elementWeight("details", F.details);
+  const baseSize = Math.round(band.h * 0.5) * dsc.size;
+  const custom = (spec.marqueeText ?? "").trim() !== "";
+  const measureAt = (size: number): Measure => (s) => env.measure(fontString(weight, size, F.details), s);
+  const fit = fitMarquee({
+    parts: marqueeParts(spec.marqueeText, spec.title), custom, size: baseSize, bandWidth: band.w, measureAt,
+  });
+  const metrics = marqueeMetrics(fit.parts, fit.size, measureAt(fit.size));
+  const lh = fit.size * 1.2;
+  const y = band.y + (band.h - lh) / 2;
+  const ops: PosterOp[] = [];
+  let n = 0;
+  for (const item of marqueeItems(metrics, band.x, band.w)) {
+    if (item.kind === "text") {
+      const op = makeText(env, {
+        block: `marquee:${n++}`, lines: [fit.parts[item.part] ?? ""], size: fit.size, lineHeight: lh, weight, fontId: F.details,
+        x: item.x, y, align: "left", color: slot.style.text, bg: slot.style.textBg, clip: band,
+      });
+      if (op.box.w > 0) ops.push(op);
+    } else if (item.cx - item.w / 2 >= band.x && item.cx + item.w / 2 <= band.x + band.w) {
+      ops.push({
+        kind: "ornament", shape: slot.style.sep, cx: item.cx, cy: band.y + band.h / 2, r: fit.size * 0.38,
+        color: slot.style.text, alpha: 1,
+      });
+    }
+  }
+  return ops;
+}
+
+function buildTexture(env: Env, geo: PosterGeometry): TextureOp | null {
+  if (env.spec.texture === false) return null;
+  const regions: TextureRegion[] = geo.tex.map((r) => ({ ...r, holes: [...r.holes] }));
+  const band = geo.slot;
+  if (band && band.style.fill) {
+    const b = band.rect;
+    const intersects = (a: Rect, c: Rect) => a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h;
+    const contains = (outer: Rect, inner: Rect) =>
+      inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+    for (const r of regions) {
+      if (contains(r.rect, b) && !r.holes.some((h) => intersects(h.rect, b))) r.holes.push({ rect: b, radius: band.style.radius });
+    }
+    regions.push({ rect: b, radius: band.style.radius, tone: toneOf(band.style.fill), holes: [] });
+  }
+  const halftone = geo.decor
+    .filter((o): o is Extract<PosterOp, { kind: "circle" }> => o.kind === "circle" && o.r > 0.25 * env.W)
+    .map((o) => ({ cx: o.cx, cy: o.cy, r: o.r, tone: regions[0]?.tone ?? ("dark" as Tone) }));
+  return {
+    kind: "texture", seed: `${env.spec.layout}:${env.spec.size}`, level: env.spec.textureLevel ?? 0, regions, halftone,
+  };
+}
+
+function buildPlan(spec: PosterSpec, measure: MeasureFn, bal: Balance): PosterPlan {
   const { w: W, h: H } = SIZES[spec.size];
-  const env: Env = { W, H, t: TOKENS[spec.size], size: spec.size, measure, spec };
+  const env: Env = {
+    W, H, t: TOKENS[spec.size], size: spec.size, measure, spec,
+    F: resolvePosterFonts(spec.fonts), marquee: spec.marqueeEnabled !== false,
+  };
   const geo = buildGeometry(env);
-  const ops: PosterOp[] = [...geo.decor];
+  const body: PosterOp[] = [];
   const concessions: Concession[] = [];
   let titleTruncated = false;
   for (const zone of geo.zones) {
-    const r = layoutZone(env, zone, ops);
+    const r = layoutZone(env, zone, body, bal);
     for (const c of r.concessions) if (!concessions.includes(c)) concessions.push(c);
     titleTruncated = titleTruncated || r.truncated;
   }
-  layoutQr(env, geo.qr, ops);
+  layoutQr(env, geo.qr, body);
+
+  const avoid: Rect[] = [];
+  for (const op of body) {
+    if (op.kind === "text") avoid.push(op.box);
+    if (op.kind === "mark") avoid.push(op.box);
+    if (op.kind === "pill") avoid.push(op.rect);
+    if (op.kind === "icon") avoid.push(rect(op.x, op.y, op.size, op.size));
+    if (op.kind === "rect") avoid.push(op.rect);
+    if (op.kind === "qr") avoid.push(op.rect);
+  }
+  if (geo.slot) avoid.push(geo.slot.rect);
+  const ornaments = buildOrnaments({ layout: spec.layout, size: spec.size, W, H, ...geo.orn, avoid });
+
+  const bandOps: PosterOp[] = [];
+  if (geo.slot) {
+    bandOps.push(...geo.slot.style.extra);
+    bandOps.push({ kind: "band", rect: geo.slot.rect, fill: geo.slot.style.fill, radius: geo.slot.style.radius, rules: geo.slot.style.rules });
+  }
+  const texture = buildTexture(env, geo);
+  const ops: PosterOp[] = [
+    ...geo.decor, ...ornaments, ...geo.over, ...bandOps, ...(texture ? [texture] : []), ...body,
+    ...(geo.slot ? layoutMarquee(env, geo.slot) : []),
+  ];
   return {
     width: W, height: H, bg: geo.bg, safe: geo.safe, ops, concessions, titleTruncated,
     qr: { plate: geo.qr.plateFill, modules: geo.qr.modules },
   };
 }
 
+/**
+ * Lay the poster out. When the finished plan leaves a vertical gap between drawn elements that
+ * is larger than the per-size limit (see deadZone.ts), the next rebalancing level is tried.
+ * If none passes, the plan with the smallest gap is returned.
+ */
+export function layoutPoster(spec: PosterSpec, measure: MeasureFn): PosterPlan {
+  let best: { plan: PosterPlan; gap: number } | null = null;
+  for (const bal of BALANCES) {
+    const plan = buildPlan(spec, measure, bal);
+    const check = checkDeadZone(plan, spec.size);
+    if (check.ok) return plan;
+    if (!best || check.gap < best.gap) best = { plan, gap: check.gap };
+  }
+  return (best as { plan: PosterPlan; gap: number }).plan;
+}
+
 export function textOps(plan: PosterPlan): TextOp[] {
   return plan.ops.filter((o): o is TextOp => o.kind === "text");
 }
 
-/** Everything the plan prints, for the canvas aria-label and tests. */
+/** Everything the plan prints, for the canvas aria-label and tests. The repeated marquee text is left out. */
 export function planText(plan: PosterPlan): string {
   const parts: string[] = [];
   for (const op of plan.ops) {
-    if (op.kind === "text") parts.push(op.lines.join(" "));
+    if (op.kind === "text" && !op.block.startsWith("marquee:")) parts.push(op.lines.join(" "));
     else if (op.kind === "mark") parts.push(op.lead + op.brand);
   }
   return parts.join(". ");
