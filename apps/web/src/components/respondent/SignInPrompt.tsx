@@ -89,8 +89,6 @@ export default function SignInPrompt(props: Props) {
     mode,
     slug,
     attemptId,
-    workspaceName,
-    logoUrl,
     notice,
     busy = false,
     busyLabel = "Submitting your response",
@@ -317,12 +315,23 @@ export default function SignInPrompt(props: Props) {
     >
       <div className="rsp-body" aria-busy={locked || undefined} style={accent ? ({ "--rsp-accent": accent } as CSSProperties) : undefined}>
         <header className="rsp-header">
-          <div className="rsp-brand" aria-hidden="true">
-            {logoUrl ? (
-              <img src={logoUrl} alt="" width={36} height={36} />
-            ) : (
-              <span>{(workspaceName ?? "Q").trim().charAt(0).toUpperCase() || "Q"}</span>
-            )}
+          <div className="rsp-top">
+            <span className="rsp-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+                <circle cx="11" cy="11" r="7.5" />
+                <path d="M14.5 14.5 20 20" />
+              </svg>
+            </span>
+            <span className="rsp-accent-label" aria-hidden="true">
+              Almost there
+            </span>
+            {!locked ? (
+              <button type="button" className="rsp-close" aria-label="Close and keep my answers" onClick={props.onClose}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </button>
+            ) : null}
           </div>
           <div className="rsp-heading">
             <h3 ref={headingRef} id={headingId} tabIndex={-1} data-autofocus className="rsp-title">
@@ -334,13 +343,6 @@ export default function SignInPrompt(props: Props) {
                 : "Sign in once to submit. Your answers are saved."}
             </p>
           </div>
-          {!locked ? (
-            <button type="button" className="rsp-close" aria-label="Close and keep my answers" onClick={props.onClose}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
-            </button>
-          ) : null}
         </header>
 
         <ol className="rsp-steps" aria-label="Step 2 of 3: Sign in">
@@ -386,14 +388,17 @@ export default function SignInPrompt(props: Props) {
                 {useGisButton ? (
                   <>
                     <div ref={gisHostRef} className="rsp-gis" data-testid="gis-button" />
-                    <button
-                      type="button"
-                      className="rsp-link"
-                      onClick={handleRedirect}
-                      disabled={Boolean(redirectReason) || working}
-                    >
-                      Continue with Google in this tab
-                    </button>
+                    <p className="rsp-trouble">
+                      Trouble signing in?{" "}
+                      <button
+                        type="button"
+                        className="rsp-link"
+                        onClick={handleRedirect}
+                        disabled={Boolean(redirectReason) || working}
+                      >
+                        Continue in this tab
+                      </button>
+                    </p>
                   </>
                 ) : (
                   <button
@@ -453,6 +458,10 @@ export default function SignInPrompt(props: Props) {
               role="tabpanel"
               aria-labelledby={tab === "create" ? "rsp-tab-create" : "rsp-tab-login"}
               className="rsp-form"
+              onFocusCapture={(e) => {
+                const target = e.target as HTMLElement;
+                if (target.tagName === "INPUT") target.scrollIntoView?.({ block: "center", behavior: "smooth" });
+              }}
               onSubmit={(e) => void handleEmailSubmit(e)}
               noValidate
             >
@@ -512,9 +521,14 @@ export default function SignInPrompt(props: Props) {
                     type="button"
                     className="rsp-toggle"
                     aria-pressed={showPassword}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                     onClick={() => setShowPassword((v) => !v)}
                   >
-                    {showPassword ? "Hide" : "Show"}
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                      <circle cx="12" cy="12" r="3" />
+                      {showPassword ? <path d="M3 3l18 18" /> : null}
+                    </svg>
                   </button>
                 </div>
                 {errors.password ? (

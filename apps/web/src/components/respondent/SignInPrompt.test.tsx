@@ -275,3 +275,56 @@ describe("closing", () => {
     expect(document.activeElement).toBe(heading);
   });
 });
+
+describe("one Google control", () => {
+  const HINT = /trouble signing in\?/i;
+  function googleControls(dialog: HTMLElement) {
+    return dialog.querySelectorAll('[data-testid="gis-button"], .rsp-google-btn').length;
+  }
+  async function accept() {
+    await userEvent.setup().click(screen.getByRole("button", { name: "Accept" }));
+    return screen.getByRole("dialog");
+  }
+
+  it("desktop with the popup button ready: one control plus the in-tab hint", async () => {
+    window.matchMedia = ((query: string) => ({ matches: true, media: query })) as unknown as typeof window.matchMedia;
+    mount({ googleClientId: "client" });
+    const dialog = await accept();
+    expect(googleControls(dialog)).toBe(1);
+    expect(dialog.querySelector('[data-testid="gis-button"]')).toBeTruthy();
+    expect(within(dialog).getByText(HINT)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Continue in this tab" })).toBeTruthy();
+  });
+
+  it("desktop after the popup button fails: the redirect button replaces it and the hint is gone", async () => {
+    const { loadGoogleIdentity } = await import("../../lib/gis");
+    let fail: (reason?: unknown) => void = () => {};
+    vi.mocked(loadGoogleIdentity).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    window.matchMedia = ((query: string) => ({ matches: true, media: query })) as unknown as typeof window.matchMedia;
+    mount({ googleClientId: "client" });
+    const dialog = await accept();
+    fail(new Error("blocked"));
+    await screen.findByRole("button", { name: /continue with google/i });
+    expect(googleControls(dialog)).toBe(1);
+    expect(dialog.querySelector('[data-testid="gis-button"]')).toBeNull();
+    expect(within(dialog).queryByText(HINT)).toBeNull();
+  });
+
+  it("phone or coarse pointer: one redirect button and no hint", async () => {
+    mount({ googleClientId: "client" });
+    const dialog = await accept();
+    expect(await screen.findByRole("button", { name: /continue with google/i })).toBeTruthy();
+    expect(googleControls(dialog)).toBe(1);
+    expect(within(dialog).queryByText(HINT)).toBeNull();
+  });
+
+  it("the password eye toggle exposes its state", async () => {
+    mount();
+    await accept();
+    const u = userEvent.setup();
+    const toggle = screen.getByRole("button", { name: "Show password" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await u.click(toggle);
+    expect(screen.getByRole("button", { name: "Hide password" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});

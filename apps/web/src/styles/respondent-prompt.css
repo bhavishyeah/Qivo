@@ -6,23 +6,26 @@
  * brand colour when the page passes one.
  */
 .modal-panel.rsp {
-  --rsp-accent: #42005f;
+  --rsp-accent: #381932;
   --rsp-accent-ink: #ffffff;
-  --rsp-surface: #ffffff;
-  --rsp-text: #1f2937;
-  --rsp-muted: #5b6472;
-  --rsp-border: #e5e7eb;
-  --rsp-soft: #f6f7f9;
+  --rsp-surface: #fff3e6;
+  --rsp-field: #ffffff;
+  --rsp-text: #381932;
+  --rsp-muted: #5f4a5a;
+  --rsp-border: rgba(56, 25, 50, 0.18);
+  --rsp-soft: #f8e7d4;
   --rsp-danger: #b42318;
-  width: min(440px, 100%);
-  max-height: min(92dvh, 760px);
+  width: min(420px, 100%);
+  max-height: min(92dvh, 720px);
+  display: flex;
+  flex-direction: column;
   padding: 0;
-  border-radius: 20px;
+  border-radius: 24px;
   background: var(--rsp-surface);
   color: var(--rsp-text);
-  border: 1px solid var(--rsp-border);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 12px 32px rgba(15, 23, 42, 0.16), 0 32px 64px rgba(15, 23, 42, 0.12);
-  overflow: auto;
+  border: 1.5px solid var(--rsp-text);
+  box-shadow: 6px 6px 0 var(--rsp-text);
+  overflow: hidden;
   overscroll-behavior: contain;
 }
 .modal-backdrop:has(> .modal-panel.rsp) {
@@ -33,24 +36,32 @@
 .rsp-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px 22px max(18px, env(safe-area-inset-bottom));
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px max(16px, env(safe-area-inset-bottom));
   font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.45;
 }
+/* Scoped scrollbar: overrides the global lime style for this prompt only. */
+.modal-panel.rsp, .rsp-body { scrollbar-width: thin; scrollbar-color: rgba(56, 25, 50, 0.28) transparent; }
+.modal-panel.rsp ::-webkit-scrollbar, .rsp-body::-webkit-scrollbar { width: 6px; height: 6px; }
+.modal-panel.rsp ::-webkit-scrollbar-track, .rsp-body::-webkit-scrollbar-track { background: transparent; }
+.modal-panel.rsp ::-webkit-scrollbar-thumb, .rsp-body::-webkit-scrollbar-thumb { background: rgba(56, 25, 50, 0.28); border: 0; border-radius: 99px; }
+.modal-panel.rsp ::-webkit-scrollbar-thumb:hover, .rsp-body::-webkit-scrollbar-thumb:hover { background: rgba(56, 25, 50, 0.45); }
 .rsp * { box-sizing: border-box; }
 .rsp a { color: var(--rsp-accent); text-underline-offset: 2px; }
-.rsp-header { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; }
-.rsp-brand {
-  width: 40px; height: 40px; border-radius: 12px; background: var(--rsp-soft); border: 1px solid var(--rsp-border);
-  display: grid; place-items: center; font-weight: 700; color: var(--rsp-accent); overflow: hidden;
-}
-.rsp-brand img { width: 100%; height: 100%; object-fit: cover; }
+.rsp-header { display: grid; gap: 6px; }
+.rsp-top { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.rsp-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--rsp-text); color: var(--rsp-surface); flex: none; }
+.rsp-accent-label { font-family: Allura, cursive; font-size: 24px; line-height: 1; color: var(--rsp-text); }
 .rsp-title { margin: 0; font-size: 20px; line-height: 1.2; letter-spacing: -0.01em; }
 .rsp-title:focus { outline: none; }
 .rsp-subtitle { margin: 2px 0 0; color: var(--rsp-muted); font-size: 14px; }
 .rsp-close {
-  width: 44px; height: 44px; margin: -8px -10px 0 0; display: grid; place-items: center; border: 0; border-radius: 12px;
+  width: 44px; height: 44px; margin: -6px -10px -6px auto; display: grid; place-items: center; border: 0; border-radius: 12px;
   background: transparent; color: var(--rsp-muted); cursor: pointer;
 }
 .rsp-close:hover { background: var(--rsp-soft); color: var(--rsp-text); }
@@ -74,42 +85,45 @@
   min-height: 48px; padding: 0 16px; border-radius: 12px; border: 1.5px solid var(--rsp-text); background: var(--rsp-surface);
   color: var(--rsp-text); font: inherit; font-weight: 600; cursor: pointer;
 }
-.rsp-choice:hover:not(:disabled) { background: #eef0f3; }
+.rsp-choice:hover:not(:disabled) { background: var(--rsp-soft); }
 .rsp-choice:disabled { opacity: 0.6; cursor: default; }
 .rsp .rsp-choice:focus-visible, .rsp-primary:focus-visible, .rsp-google-btn:focus-visible, .rsp-secondary:focus-visible, .rsp-tabs button:focus-visible,
 .rsp-field input:focus-visible, .rsp-toggle:focus-visible, .rsp-link:focus-visible, .rsp-close:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--rsp-accent) 55%, white); outline-offset: 2px;
 }
 
-.rsp-methods { display: grid; gap: 12px; }
-.rsp-google { display: grid; gap: 8px; justify-items: stretch; }
+.rsp-methods { display: grid; gap: 10px; }
+.rsp-google { display: grid; gap: 4px; justify-items: stretch; }
+.rsp-trouble { margin: 0; text-align: center; font-size: 13px; color: var(--rsp-muted); }
+.rsp-trouble .rsp-link { min-height: 32px; padding: 0 2px; font-size: 13px; }
 .rsp-gis { min-height: 44px; display: grid; justify-items: center; }
 .rsp-google-btn {
-  min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 12px; border: 1.5px solid var(--rsp-border);
-  background: var(--rsp-surface); color: var(--rsp-text); font: inherit; font-weight: 600; cursor: pointer;
+  min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 12px; border: 1.5px solid var(--rsp-border);
+  background: var(--rsp-field); color: var(--rsp-text); font: inherit; font-weight: 600; cursor: pointer;
 }
 .rsp-google-btn:hover:not(:disabled) { background: var(--rsp-soft); }
 .rsp-google-btn:disabled { opacity: 0.6; cursor: default; }
 .rsp-divider { display: flex; align-items: center; gap: 10px; color: var(--rsp-muted); font-size: 13px; }
 .rsp-divider::before, .rsp-divider::after { content: ""; flex: 1; height: 1px; background: var(--rsp-border); }
 .rsp-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 12px; background: var(--rsp-soft); border: 1px solid var(--rsp-border); }
-.rsp-tabs button { min-height: 40px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-weight: 600; color: var(--rsp-muted); cursor: pointer; }
-.rsp-tabs button.is-active { background: var(--rsp-surface); color: var(--rsp-text); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12); }
-.rsp-form { display: grid; gap: 12px; padding: 0; }
-.rsp-field { display: grid; gap: 6px; }
+.rsp-tabs button { min-height: 38px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-weight: 600; color: var(--rsp-muted); cursor: pointer; }
+.rsp-tabs button.is-active { background: var(--rsp-field); color: var(--rsp-text); box-shadow: 0 1px 2px rgba(56, 25, 50, 0.16); }
+.rsp-form { display: grid; gap: 10px; padding: 0; }
+.rsp-field { display: grid; gap: 4px; }
 .rsp-field label { font-size: 14px; font-weight: 600; }
 .rsp-field input {
-  width: 100%; min-height: 46px; padding: 0 12px; border-radius: 12px; border: 1.5px solid #cbd2dc; background: #fff; color: var(--rsp-text); font: inherit;
+  width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1.5px solid var(--rsp-border); background: var(--rsp-field); color: var(--rsp-text); font: inherit; font-size: 16px;
 }
 .rsp-field input[aria-invalid="true"] { border-color: var(--rsp-danger); }
 .rsp-password { position: relative; display: grid; }
-.rsp-password input { padding-right: 64px; }
-.rsp-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 36px; padding: 0 10px; border: 0; background: transparent; color: var(--rsp-accent); font: inherit; font-weight: 600; cursor: pointer; border-radius: 8px; }
+.rsp-password input { padding-right: 48px; }
+.rsp-toggle { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--rsp-muted); cursor: pointer; border-radius: 10px; }
+.rsp-toggle[aria-pressed="true"] { color: var(--rsp-text); }
 .rsp-hint { margin: 0; font-size: 13px; color: var(--rsp-muted); }
 .rsp-error { margin: 0; font-size: 13.5px; color: var(--rsp-danger); }
 .rsp-form-error { padding: 10px 12px; border-radius: 12px; background: #fef3f2; border: 1px solid #fecdca; }
 .rsp-primary {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 18px; border-radius: 12px; border: 0;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 18px; border-radius: 12px; border: 0;
   background: var(--rsp-accent); color: var(--rsp-accent-ink); font: inherit; font-weight: 700; cursor: pointer; text-decoration: none;
 }
 .rsp-primary:disabled { opacity: 0.65; cursor: default; }
@@ -120,7 +134,7 @@
 }
 .rsp-link { justify-self: center; min-height: 40px; padding: 0 8px; border: 0; background: transparent; color: var(--rsp-accent); font: inherit; font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; display: inline-flex; align-items: center; }
 .rsp-link:disabled { opacity: 0.5; cursor: default; }
-.rsp-footer { margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--rsp-border); color: var(--rsp-muted); font-size: 12.5px; }
+.rsp-footer { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--rsp-border); color: var(--rsp-muted); font-size: 12.5px; }
 .rsp-footer p { margin: 0; }
 .rsp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
 
@@ -128,11 +142,12 @@
 @media (max-width: 560px) {
   .modal-backdrop:has(> .modal-panel.rsp) { align-items: end; padding: 0; }
   .modal-panel.rsp {
-    width: 100%; max-height: 92dvh; border-radius: 20px 20px 0 0; border-bottom: 0;
+    width: 100%; max-height: min(92dvh, 720px); border-radius: 24px 24px 0 0; border-width: 1.5px 0 0; box-shadow: 0 -8px 32px rgba(56, 25, 50, 0.22);
     animation: rsp-slide-up 0.2s ease-out;
   }
-  .rsp-consent-actions { grid-template-columns: 1fr; }
-  .rsp-footer { position: sticky; bottom: 0; background: var(--rsp-surface); }
+  .modal-panel.rsp::before { content: ""; display: block; flex: none; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 99px; background: rgba(56, 25, 50, 0.28); }
+  .rsp-body { padding-bottom: 12px; }
+  .rsp-footer { position: sticky; bottom: -12px; background: var(--rsp-surface); }
 }
 @keyframes rsp-slide-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {

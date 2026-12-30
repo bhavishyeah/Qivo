@@ -32,7 +32,7 @@ test.describe('respondent sign-in prompt', () => {
     await dialog.getByRole('button', { name: 'Accept' }).click()
     await dialog.getByLabel('Full name').fill('Asha Rao')
     await dialog.getByLabel('Email').fill('asha@example.com')
-    await dialog.getByLabel('Password').fill(TEST_PASSWORD)
+    await dialog.getByLabel('Password', { exact: true }).fill(TEST_PASSWORD)
     await dialog.getByRole('button', { name: 'Create account and submit' }).click()
 
     await expect(page.getByRole('heading', { name: 'Response submitted' })).toBeVisible()
@@ -88,7 +88,7 @@ test.describe('respondent sign-in prompt', () => {
     await dialog.getByRole('button', { name: 'Accept' }).click()
     await dialog.getByRole('tab', { name: 'Log in' }).click()
     await dialog.getByLabel('Email').fill(TEST_USER.email)
-    await dialog.getByLabel('Password').fill(TEST_PASSWORD)
+    await dialog.getByLabel('Password', { exact: true }).fill(TEST_PASSWORD)
     await dialog.getByRole('button', { name: 'Log in and submit' }).click()
     await expect(page.getByRole('heading', { name: 'Response submitted' })).toBeVisible()
   })
