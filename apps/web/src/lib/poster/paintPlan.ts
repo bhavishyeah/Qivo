@@ -154,16 +154,16 @@ function paintOp(ctx: Ctx, op: PosterOp, qr: CanvasImageSource | null): void {
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       const cy = op.y + op.box.h / 2;
-      ctx.font = fontString(600, op.size, "sans");
+      ctx.font = fontString(600, op.size, "inter");
       ctx.fillText(op.lead, op.x, cy);
-      ctx.font = fontString(800, op.size, "sans");
+      ctx.font = fontString(800, op.size, "inter");
       ctx.fillText(op.brand, op.x + op.leadWidth, cy);
       ctx.restore();
       return;
     }
     case "text": {
       ctx.save();
-      ctx.font = fontString(op.weight, op.size, op.role);
+      ctx.font = fontString(op.weight, op.size, op.fontId);
       ctx.fillStyle = op.color;
       ctx.textAlign = op.align;
       ctx.textBaseline = "middle";

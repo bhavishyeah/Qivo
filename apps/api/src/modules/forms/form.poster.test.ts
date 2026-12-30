@@ -50,7 +50,21 @@ vi.mock("../../services/razorpay.js", () => ({
 const service = await import("./form.service.js");
 const { clock } = await import("../entitlements/entitlements.service.js");
 const { updateFormPosterSchema } = await import("./form.schemas.js");
-const { POSTER_LAYOUTS, POSTER_SIZES, hasUnsafeChar, isRealLocalDateTime, sanitizePoster } = await import("./poster.js");
+const {
+  POSTER_DETAILS_FONTS,
+  POSTER_FONT_DEFAULTS,
+  POSTER_LAYOUTS,
+  POSTER_MARQUEE_MAX,
+  POSTER_SEATS_LABELS,
+  POSTER_SIZES,
+  POSTER_SUBHEADING_FONTS,
+  POSTER_SUBHEADING_MAX,
+  POSTER_TAGLINE_FONTS,
+  POSTER_TITLE_FONTS,
+  hasUnsafeChar,
+  isRealLocalDateTime,
+  sanitizePoster,
+} = await import("./poster.js");
 
 const NOW = new Date("2026-06-10T00:00:00.000Z");
 type Over = Record<string, unknown>;
@@ -124,6 +138,25 @@ describe("poster literal lists (drift guard, mirrored in the web tests)", () => 
     expect([...POSTER_LAYOUTS]).toEqual(["plum", "forest", "cherry", "indigo", "wine", "accent"]);
     expect([...POSTER_SIZES]).toEqual(["story", "square", "link"]);
   });
+  it("matches the agreed limits, seat labels and font pools", () => {
+    expect(POSTER_SUBHEADING_MAX).toBe(100);
+    expect(POSTER_MARQUEE_MAX).toBe(60);
+    expect([...POSTER_SEATS_LABELS]).toEqual(["limited", "left", "total", "hide"]);
+    expect([...POSTER_TAGLINE_FONTS]).toEqual(["allura", "greatvibes", "dancing", "pacifico"]);
+    expect([...POSTER_TITLE_FONTS]).toEqual([
+      "inter", "fraunces", "playfair", "dmserif", "bebas", "anton", "outfit", "nunito", "bitter",
+    ]);
+    expect([...POSTER_SUBHEADING_FONTS]).toEqual([
+      "inter", "fraunces", "playfair", "dmserif", "outfit", "nunito", "bitter",
+    ]);
+    expect([...POSTER_DETAILS_FONTS]).toEqual(["inter", "fraunces", "playfair", "nunito", "bitter"]);
+    expect(POSTER_FONT_DEFAULTS).toEqual({
+      tagline: "allura",
+      title: "inter",
+      subheading: "inter",
+      details: "inter",
+    });
+  });
 });
 
 describe("hasUnsafeChar", () => {
@@ -183,6 +216,43 @@ describe("updateFormPosterSchema", () => {
     expect(() => updateFormPosterSchema.parse({ venue: "a\u202Eb" })).toThrow();
     expect(() => updateFormPosterSchema.parse({ venue: "a\u0000b" })).toThrow();
   });
+  it("accepts the new keys and an old payload without them", () => {
+    const next = {
+      ...POSTER,
+      subheading: "Doors open at five",
+      showFree: false,
+      seatsLabel: "left",
+      marqueeEnabled: false,
+      marqueeText: "Join the fun",
+      texture: false,
+      fonts: { tagline: "dancing", title: "bebas", subheading: "dmserif", details: "nunito" },
+    };
+    expect(updateFormPosterSchema.parse(next)).toEqual(next);
+    expect(updateFormPosterSchema.parse(POSTER)).toEqual(POSTER);
+    expect(updateFormPosterSchema.parse({ showFree: true, fonts: {} })).toEqual({ showFree: true, fonts: {} });
+  });
+  it("limits the sub-heading to 100 and the marquee text to 60", () => {
+    expect(updateFormPosterSchema.parse({ subheading: "s".repeat(100) }).subheading).toHaveLength(100);
+    expect(() => updateFormPosterSchema.parse({ subheading: "s".repeat(101) })).toThrow();
+    expect(updateFormPosterSchema.parse({ marqueeText: "m".repeat(60) }).marqueeText).toHaveLength(60);
+    expect(() => updateFormPosterSchema.parse({ marqueeText: "m".repeat(61) })).toThrow();
+    expect(updateFormPosterSchema.parse({ subheading: "  ", marqueeText: "" })).toEqual({});
+    expect(() => updateFormPosterSchema.parse({ subheading: "a\nb" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ marqueeText: "a\u202Eb" })).toThrow();
+  });
+  it("rejects a font outside the element's pool, wrong types and unknown font keys", () => {
+    expect(() => updateFormPosterSchema.parse({ fonts: { title: "allura" } })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ fonts: { tagline: "inter" } })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ fonts: { subheading: "bebas" } })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ fonts: { details: "outfit" } })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ fonts: { title: "comic-sans" } })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ fonts: { body: "inter" } })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ fonts: "inter" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ seatsLabel: "some" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ showFree: "false" })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ texture: 0 })).toThrow();
+    expect(() => updateFormPosterSchema.parse({ marqueeEnabled: "no" })).toThrow();
+  });
   it("rejects unknown keys, so the Made with Qivo mark cannot be switched off", () => {
     expect(() => updateFormPosterSchema.parse({ hideBranding: true })).toThrow();
     expect(() => updateFormPosterSchema.parse({ watermark: false })).toThrow();
@@ -204,6 +274,55 @@ describe("sanitizePoster", () => {
   });
 });
 
+describe("sanitizePoster (new keys)", () => {
+  it("drops defaults so an untouched poster stays byte-identical", () => {
+    expect(
+      sanitizePoster({
+        showFree: true,
+        seatsLabel: "limited",
+        marqueeEnabled: true,
+        texture: true,
+        fonts: { tagline: "allura", title: "inter", subheading: "inter", details: "inter" },
+      }),
+    ).toBeUndefined();
+    expect(sanitizePoster({ ...POSTER, fonts: {} })).toEqual(POSTER);
+  });
+  it("keeps non-default values", () => {
+    expect(
+      sanitizePoster({
+        subheading: " Doors open ",
+        showFree: false,
+        seatsLabel: "total",
+        marqueeEnabled: false,
+        marqueeText: "Join us",
+        texture: false,
+        fonts: { tagline: "pacifico", title: "anton" },
+      }),
+    ).toEqual({
+      subheading: "Doors open",
+      showFree: false,
+      seatsLabel: "total",
+      marqueeEnabled: false,
+      marqueeText: "Join us",
+      texture: false,
+      fonts: { tagline: "pacifico", title: "anton" },
+    });
+  });
+  it("drops corrupt or out-of-pool values (a removed font falls back to the default)", () => {
+    expect(
+      sanitizePoster({
+        subheading: "s".repeat(101),
+        marqueeText: "a\u202Eb",
+        showFree: "false",
+        texture: 0,
+        seatsLabel: "x",
+        fonts: { title: "allura", tagline: "inter", subheading: "bebas", details: "outfit" },
+      }),
+    ).toBeUndefined();
+    expect(sanitizePoster({ fonts: "x" })).toBeUndefined();
+    expect(sanitizePoster({ fonts: { title: "bebas", details: "nope" } })).toEqual({ fonts: { title: "bebas" } });
+  });
+});
 describe("updateFormPoster", () => {
   it("stores the poster, keeps unrelated settings and rebuilds from the locked fresh read", async () => {
     prismaMock.form.findFirst.mockResolvedValue(formRow({ allowPartialSave: true, theme: { accentColor: "#112233" } }));

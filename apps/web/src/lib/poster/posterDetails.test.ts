@@ -14,7 +14,19 @@ import {
   sanitizePoster,
   validatePosterDetails,
 } from "./posterDetails";
-import { LAYOUT_IDS, SIZE_IDS } from "./posterTypes";
+import apiPosterSource from "../../../../api/src/modules/forms/poster.ts?raw";
+import {
+  DETAILS_FONT_IDS,
+  FONT_DEFAULTS,
+  LAYOUT_IDS,
+  MARQUEE_MAX,
+  SEATS_LABELS,
+  SIZE_IDS,
+  SUBHEADING_FONT_IDS,
+  SUBHEADING_MAX,
+  TAGLINE_FONT_IDS,
+  TITLE_FONT_IDS,
+} from "./posterTypes";
 
 type Settings = FormSchema["settings"];
 const base: Settings = { collectEmail: false, allowMultipleResponses: true };
@@ -23,6 +35,33 @@ describe("literal lists (drift guard, mirrored in the API test)", () => {
   it("matches the agreed enums", () => {
     expect([...LAYOUT_IDS]).toEqual(["plum", "forest", "cherry", "indigo", "wine", "accent"]);
     expect(SIZE_IDS).toEqual(["story", "square", "link"]);
+  });
+  it("matches the API limits, seat labels and font pools", () => {
+    expect(SUBHEADING_MAX).toBe(100);
+    expect(MARQUEE_MAX).toBe(60);
+    expect([...SEATS_LABELS]).toEqual(["limited", "left", "total", "hide"]);
+    expect([...TAGLINE_FONT_IDS]).toEqual(["allura", "greatvibes", "dancing", "pacifico"]);
+    expect([...TITLE_FONT_IDS]).toEqual([
+      "inter", "fraunces", "playfair", "dmserif", "bebas", "anton", "outfit", "nunito", "bitter",
+    ]);
+    expect([...SUBHEADING_FONT_IDS]).toEqual(["inter", "fraunces", "playfair", "dmserif", "outfit", "nunito", "bitter"]);
+    expect([...DETAILS_FONT_IDS]).toEqual(["inter", "fraunces", "playfair", "nunito", "bitter"]);
+    expect(FONT_DEFAULTS).toEqual({ tagline: "allura", title: "inter", subheading: "inter", details: "inter" });
+  });
+  it("reads the same literal lists as the API file", () => {
+    const api = apiPosterSource;
+    for (const id of [...TAGLINE_FONT_IDS, ...TITLE_FONT_IDS, ...SUBHEADING_FONT_IDS, ...DETAILS_FONT_IDS]) {
+      expect(api).toContain(`"${id}"`);
+    }
+    expect(api).toContain("POSTER_SUBHEADING_MAX = 100");
+    expect(api).toContain("POSTER_MARQUEE_MAX = 60");
+    const list = (name: string) =>
+      [...(new RegExp(`${name} = \\[([^\\]]*)\\]`).exec(api)?.[1] ?? "").matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+    expect(list("POSTER_TAGLINE_FONTS")).toEqual([...TAGLINE_FONT_IDS]);
+    expect(list("POSTER_TITLE_FONTS")).toEqual([...TITLE_FONT_IDS]);
+    expect(list("POSTER_SUBHEADING_FONTS")).toEqual([...SUBHEADING_FONT_IDS]);
+    expect(list("POSTER_DETAILS_FONTS")).toEqual([...DETAILS_FONT_IDS]);
+    expect(list("POSTER_SEATS_LABELS")).toEqual([...SEATS_LABELS]);
   });
 });
 
@@ -66,6 +105,21 @@ describe("validatePosterDetails", () => {
     expect(validatePosterDetails({ startsAt: "1999-01-01T10:00" }).errors.startsAt).toBeTruthy();
     expect(validatePosterDetails({ venue: "a\nb" }).errors.venue).toBeTruthy();
   });
+  it("enforces 100 / 60 for the sub-heading and marquee text with the design messages", () => {
+    expect(validatePosterDetails({ subheading: "s".repeat(100), marqueeText: "m".repeat(60) }).ok).toBe(true);
+    expect(validatePosterDetails({ subheading: "s".repeat(101) }).errors.subheading).toBe(
+      "Keep the sub-heading to 100 characters.",
+    );
+    expect(validatePosterDetails({ marqueeText: "m".repeat(61) }).errors.marqueeText).toBe(
+      "Keep the marquee text to 60 characters.",
+    );
+    expect(validatePosterDetails({ subheading: "a\nb" }).errors.subheading).toBe(
+      "Remove line breaks and special control characters.",
+    );
+    expect(validatePosterDetails({ marqueeText: "a\u202Eb" }).errors.marqueeText).toBe(
+      "Remove line breaks and special control characters.",
+    );
+  });
 });
 
 describe("sanitizePoster and posterPayload", () => {
@@ -78,6 +132,54 @@ describe("sanitizePoster and posterPayload", () => {
       layout: "wine",
       size: "link",
     });
+  });
+  it("reads and drops the new keys like the API", () => {
+    expect(
+      sanitizePoster({
+        showFree: true,
+        seatsLabel: "limited",
+        marqueeEnabled: true,
+        texture: true,
+        fonts: { tagline: "allura", title: "inter", subheading: "inter", details: "inter" },
+      }),
+    ).toEqual({});
+    expect(
+      sanitizePoster({
+        subheading: " Doors open ",
+        showFree: false,
+        seatsLabel: "left",
+        marqueeEnabled: false,
+        marqueeText: "Join us",
+        texture: false,
+        fonts: { tagline: "pacifico", title: "anton", subheading: "bebas", details: "outfit" },
+      }),
+    ).toEqual({
+      subheading: "Doors open",
+      showFree: false,
+      seatsLabel: "left",
+      marqueeEnabled: false,
+      marqueeText: "Join us",
+      texture: false,
+      fonts: { tagline: "pacifico", title: "anton" },
+    });
+    expect(sanitizePoster({ subheading: "s".repeat(101), marqueeText: "m".repeat(61), fonts: "x" })).toEqual({});
+  });
+  it("payload omits default values so old posters stay byte-identical", () => {
+    expect(
+      posterPayload({
+        layout: "plum",
+        showFree: undefined,
+        seatsLabel: "limited",
+        fonts: { title: "inter", tagline: "allura" },
+        subheading: "  ",
+        marqueeText: " ",
+      }),
+    ).toEqual({ layout: "plum" });
+    expect(
+      posterPayload({ subheading: " Hi ", seatsLabel: "hide", texture: false, fonts: { title: "bebas" } }),
+    ).toEqual({ subheading: "Hi", seatsLabel: "hide", texture: false, fonts: { title: "bebas" } });
+    expect(posterEquals({ fonts: { title: "inter" } }, {})).toBe(true);
+    expect(posterEquals({ texture: false }, {})).toBe(false);
   });
   it("payload omits blank fields (replace semantics, blanks never stored)", () => {
     expect(posterPayload({ tagline: "  ", venue: " Hall ", layout: "plum" })).toEqual({ venue: "Hall", layout: "plum" });

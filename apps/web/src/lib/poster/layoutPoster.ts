@@ -3,8 +3,8 @@
 // overlap and contrast without a browser. paintPlan.ts turns the plan into ctx calls.
 import { mix } from "../editorTheme";
 import { mutedOn, PALETTES, resolveAccentPalette } from "./posterColors";
-import { fontString, taglineFont, type FontRole } from "./posterFonts";
-import { SIZES, type PosterLayoutId, type PosterSize } from "./posterTypes";
+import { fontString, taglineFont } from "./posterFonts";
+import { SIZES, type PosterFontId, type PosterLayoutId, type PosterSize } from "./posterTypes";
 import { fitText, scriptLineHeight, type FitResult, type Measure } from "./textLayout";
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -43,7 +43,7 @@ export type TextOp = {
   size: number;
   lineHeight: number;
   weight: number;
-  role: FontRole;
+  fontId: PosterFontId;
   color: string;
   /** Solid colour the text sits on, used by the contrast tests. */
   bg: string;
@@ -477,22 +477,22 @@ function buildGeometry(env: Env): PosterGeometry {
 // Text helpers
 // ---------------------------------------------------------------------------
 
-function measureAtFor(env: Env, weight: number, role: FontRole) {
-  return (size: number): Measure => (s: string) => env.measure(fontString(weight, size, role), s);
+function measureAtFor(env: Env, weight: number, fontId: PosterFontId) {
+  return (size: number): Measure => (s: string) => env.measure(fontString(weight, size, fontId), s);
 }
 
 function makeText(
   env: Env, o: {
-    block: string; lines: string[]; size: number; lineHeight: number; weight: number; role: FontRole;
+    block: string; lines: string[]; size: number; lineHeight: number; weight: number; fontId: PosterFontId;
     x: number; y: number; align: "left" | "center"; color: string; bg: string;
   },
 ): TextOp {
-  const m = measureAtFor(env, o.weight, o.role)(o.size);
+  const m = measureAtFor(env, o.weight, o.fontId)(o.size);
   const width = o.lines.reduce((max, l) => Math.max(max, m(l)), 0);
   const bx = o.align === "center" ? o.x - width / 2 : o.x;
   return {
     kind: "text", block: o.block, lines: o.lines, x: o.x, y: o.y, size: o.size, lineHeight: o.lineHeight,
-    weight: o.weight, role: o.role, color: o.color, bg: o.bg, align: o.align,
+    weight: o.weight, fontId: o.fontId, color: o.color, bg: o.bg, align: o.align,
     box: rect(bx, o.y, width, o.lines.length * o.lineHeight),
   };
 }
@@ -530,7 +530,7 @@ function buildStack(env: Env, z: ZoneCfg, s: number, conc: ConcState): Built {
     const tf = taglineFont(tagText);
     tagFit = fitText({
       text: tagText,
-      measureAt: measureAtFor(env, tf.weight, tf.role),
+      measureAt: measureAtFor(env, tf.weight, tf.fontId),
       maxWidth: z.rect.w,
       maxHeight: Number.POSITIVE_INFINITY,
       maxLines: conc.tagline1 ? 1 : 2,
@@ -551,7 +551,7 @@ function buildStack(env: Env, z: ZoneCfg, s: number, conc: ConcState): Built {
     const textW = z.rect.w - (z.icons ? iconSize + iconGap : 0);
     const fit = fitText({
       text,
-      measureAt: measureAtFor(env, 600, "sans"),
+      measureAt: measureAtFor(env, 600, "inter"),
       maxWidth: textW,
       maxHeight: Number.POSITIVE_INFINITY,
       maxLines,
@@ -574,10 +574,10 @@ function buildStack(env: Env, z: ZoneCfg, s: number, conc: ConcState): Built {
     const ph = lerp(t.pill * 0.8, t.pill, s);
     const ps = lerp(t.pillText * 0.85, t.pillText, s);
     const pf = fitText({
-      text: SEATS_TEXT, measureAt: measureAtFor(env, 700, "sans"), maxWidth: z.rect.w, maxHeight: Number.POSITIVE_INFINITY,
+      text: SEATS_TEXT, measureAt: measureAtFor(env, 700, "inter"), maxWidth: z.rect.w, maxHeight: Number.POSITIVE_INFINITY,
       maxLines: 1, maxSize: ps, minSize: t.pillText * 0.85, lineHeight: 1.2,
     });
-    const tw = measureAtFor(env, 700, "sans")(pf.size)(SEATS_TEXT);
+    const tw = measureAtFor(env, 700, "inter")(pf.size)(SEATS_TEXT);
     pill = { h: ph, text: pf, w: tw + ph };
   }
 
@@ -612,7 +612,7 @@ function titleFloor(env: Env, z: ZoneCfg): number {
   const { t, spec } = env;
   const lh = scriptLineHeight(spec.title, t.titleLh);
   const probe = fitText({
-    text: spec.title, measureAt: measureAtFor(env, 800, "sans"), maxWidth: z.rect.w, maxHeight: Number.POSITIVE_INFINITY,
+    text: spec.title, measureAt: measureAtFor(env, 800, "inter"), maxWidth: z.rect.w, maxHeight: Number.POSITIVE_INFINITY,
     maxLines: 99, maxSize: t.title[1], minSize: t.title[1], lineHeight: lh, locale: env.spec.locale ?? "en",
   });
   return Math.min(3, probe.lines.length, t.titleLines) * t.title[1] * lh;
@@ -642,7 +642,7 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Conce
   if (z.title && spec.title.trim() !== "") {
     titleFit = fitText({
       text: spec.title.trim(),
-      measureAt: measureAtFor(env, 800, "sans"),
+      measureAt: measureAtFor(env, 800, "inter"),
       maxWidth: zr.w,
       maxHeight: Math.max(0, zr.h - built.used),
       maxLines: t.titleLines,
@@ -659,14 +659,14 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Conce
     const tf = taglineFont(spec.tagline ?? "");
     ops.push(makeText(env, {
       block: `${z.id}:tagline`, lines: built.tagFit.lines, size: built.tagFit.size, lineHeight: built.tagFit.lineHeightPx,
-      weight: tf.weight, role: tf.role, x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
+      weight: tf.weight, fontId: tf.fontId, x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
     }));
     y += built.tagFit.height + (z.title ? built.gaps.tagTitle : built.gaps.ruleMeta);
   }
   if (titleFit && titleFit.lines.length > 0) {
     ops.push(makeText(env, {
       block: `${z.id}:title`, lines: titleFit.lines, size: titleFit.size, lineHeight: titleFit.lineHeightPx,
-      weight: 800, role: "sans", x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
+      weight: 800, fontId: "inter", x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
     }));
     y += titleFit.height;
   }
@@ -688,13 +688,13 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Conce
       });
       ops.push(makeText(env, {
         block: `${z.id}:${row.block}`, lines: row.fit.lines, size: row.fit.size, lineHeight: row.fit.lineHeightPx,
-        weight: 600, role: "sans", x: zr.x + row.iconSize * 1.4, y: y + (row.h - textH) / 2, align: "left",
+        weight: 600, fontId: "inter", x: zr.x + row.iconSize * 1.4, y: y + (row.h - textH) / 2, align: "left",
         color: colors.fg, bg: colors.bg,
       }));
     } else {
       ops.push(makeText(env, {
         block: `${z.id}:${row.block}`, lines: row.fit.lines, size: row.fit.size, lineHeight: row.fit.lineHeightPx,
-        weight: 600, role: "sans", x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
+        weight: 600, fontId: "inter", x: ax, y, align: z.align, color: colors.fg, bg: colors.bg,
       }));
     }
     y += row.h + built.gaps.row;
@@ -707,7 +707,7 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[]): { concessions: Conce
       ...(colors.pillStroke ? { stroke: colors.pillStroke } : {}),
     });
     ops.push(makeText(env, {
-      block: `${z.id}:pill`, lines: [SEATS_TEXT], size: p.text.size, lineHeight: p.text.lineHeightPx, weight: 700, role: "sans",
+      block: `${z.id}:pill`, lines: [SEATS_TEXT], size: p.text.size, lineHeight: p.text.lineHeightPx, weight: 700, fontId: "inter",
       x: px + p.w / 2, y: y + (p.h - p.text.lineHeightPx) / 2, align: "center", color: colors.pillText, bg: colors.pillTextBg,
     }));
   }
@@ -725,11 +725,11 @@ function layoutQr(env: Env, q: QrCfg, ops: PosterOp[]): void {
   const w = q.text.w;
   const caption = spec.caption ?? DEFAULT_CAPTION;
   const capFit = fitText({
-    text: caption, measureAt: measureAtFor(env, 700, "sans"), maxWidth: w, maxHeight: Number.POSITIVE_INFINITY,
+    text: caption, measureAt: measureAtFor(env, 700, "inter"), maxWidth: w, maxHeight: Number.POSITIVE_INFINITY,
     maxLines: 2, maxSize: t.caption, minSize: t.caption * 0.7, lineHeight: 1.2,
   });
   const hostFit = fitText({
-    text: spec.host, measureAt: measureAtFor(env, 500, "sans"), maxWidth: w, maxHeight: Number.POSITIVE_INFINITY,
+    text: spec.host, measureAt: measureAtFor(env, 500, "inter"), maxWidth: w, maxHeight: Number.POSITIVE_INFINITY,
     maxLines: 1, maxSize: t.host[0], minSize: t.host[1], lineHeight: 1.2,
   });
   const markSize = t.mark;
@@ -747,19 +747,19 @@ function layoutQr(env: Env, q: QrCfg, ops: PosterOp[]): void {
   }
   const colors = q.colors;
   const capOp = makeText(env, {
-    block: "qr:caption", lines: capFit.lines, size: capFit.size, lineHeight: capFit.lineHeightPx, weight: 700, role: "sans",
+    block: "qr:caption", lines: capFit.lines, size: capFit.size, lineHeight: capFit.lineHeightPx, weight: 700, fontId: "inter",
     x: tx, y: capY, align: q.align, color: colors.fg, bg: colors.bg,
   });
   ops.push(capOp);
   const hostY = capY + capFit.height + 8;
   ops.push(makeText(env, {
-    block: "qr:host", lines: hostFit.lines, size: hostFit.size, lineHeight: hostFit.lineHeightPx, weight: 500, role: "sans",
+    block: "qr:host", lines: hostFit.lines, size: hostFit.size, lineHeight: hostFit.lineHeightPx, weight: 500, fontId: "inter",
     x: tx, y: hostY, align: q.align, color: colors.muted, bg: colors.bg,
   }));
   if (q.mode === "column") markY = hostY + hostFit.height + 30;
   // The mark is ALWAYS drawn. There is no input that can turn it off.
-  const leadW = env.measure(fontString(600, markSize, "sans"), BRAND_LEAD);
-  const brandW = env.measure(fontString(800, markSize, "sans"), BRAND_NAME);
+  const leadW = env.measure(fontString(600, markSize, "inter"), BRAND_LEAD);
+  const brandW = env.measure(fontString(800, markSize, "inter"), BRAND_NAME);
   const totalW = leadW + brandW;
   const mx = centre ? tx - totalW / 2 : tx;
   ops.push({

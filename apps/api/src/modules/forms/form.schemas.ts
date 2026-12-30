@@ -8,9 +8,16 @@ import {
 } from "./manualPayment.js";
 import { SELF_HOSTED_FONT_FAMILIES } from "./formFonts.generated.js";
 import {
+  POSTER_DETAILS_FONTS,
   POSTER_LAYOUTS,
+  POSTER_MARQUEE_MAX,
+  POSTER_SEATS_LABELS,
   POSTER_SIZES,
+  POSTER_SUBHEADING_FONTS,
+  POSTER_SUBHEADING_MAX,
+  POSTER_TAGLINE_FONTS,
   POSTER_TAGLINE_MAX,
+  POSTER_TITLE_FONTS,
   POSTER_VENUE_MAX,
   hasUnsafeChar,
   isRealLocalDateTime,
@@ -248,6 +255,22 @@ export const updateFormPosterSchema = z.strictObject({
   venue: posterLine(POSTER_VENUE_MAX),
   layout: z.enum(POSTER_LAYOUTS).optional(),
   size: z.enum(POSTER_SIZES).optional(),
+  subheading: posterLine(POSTER_SUBHEADING_MAX),
+  // `true` is accepted and dropped by sanitizePoster: only the non-default is stored.
+  showFree: z.boolean().optional(),
+  seatsLabel: z.enum(POSTER_SEATS_LABELS).optional(),
+  marqueeEnabled: z.boolean().optional(),
+  marqueeText: posterLine(POSTER_MARQUEE_MAX),
+  texture: z.boolean().optional(),
+  // Each element has its own pool, so a wrong-category font (a script as title) is a 400.
+  fonts: z
+    .strictObject({
+      tagline: z.enum(POSTER_TAGLINE_FONTS).optional(),
+      title: z.enum(POSTER_TITLE_FONTS).optional(),
+      subheading: z.enum(POSTER_SUBHEADING_FONTS).optional(),
+      details: z.enum(POSTER_DETAILS_FONTS).optional(),
+    })
+    .optional(),
 });
 
 export type UpdateFormPosterInput = z.infer<typeof updateFormPosterSchema>;
