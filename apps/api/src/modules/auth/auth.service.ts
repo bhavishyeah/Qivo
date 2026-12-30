@@ -412,12 +412,26 @@ export async function changePassword(
   }
 
   const passwordHash = await bcrypt.hash(input.newPassword, 12);
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: { passwordHash },
+  // Same row-lock protocol as Google linking (google.service.ts): the hash we
+  // verified above must still be the stored one, or a concurrent Google
+  // recovery (which removes an unproven password) could be undone by writing
+  // a new password hash over it.
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    const locked = await tx.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true },
+    });
+    if (!locked || locked.passwordHash !== user.passwordHash) {
+      const error = new Error("Your account changed while updating the password. Please try again.");
+      error.name = "UNAUTHORIZED";
+      throw error;
+    }
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash },
+    });
   });
-
   // Invalidate every other session so a stolen/old session can't survive a
   // password change. Keep the caller's current session so they stay logged in.
   await prisma.session.deleteMany({

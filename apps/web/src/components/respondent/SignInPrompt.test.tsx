@@ -245,6 +245,7 @@ describe("closing", () => {
     const u = userEvent.setup();
     await u.click(screen.getByRole("button", { name: "Accept" }));
     expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(within(dialog).getByRole("heading", { name: "Almost done" }));
     expect(dialog.querySelector(".rsp-footer")?.textContent).toContain(CONSENT_SENTENCE);
     for (let i = 0; i < 12; i++) await u.tab();
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -254,5 +255,23 @@ describe("closing", () => {
     (document.activeElement as HTMLElement).blur();
     await u.tab();
     expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it("keeps focus on the heading when the desktop Google button branch swaps after Accept", async () => {
+    // Desktop (fine pointer, wide) renders the GIS button; a load failure swaps it for the
+    // redirect button after Accept. Focus must not drop to <body>.
+    const { loadGoogleIdentity } = await import("../../lib/gis");
+    let fail: (reason?: unknown) => void = () => {};
+    vi.mocked(loadGoogleIdentity).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    window.matchMedia = ((query: string) => ({ matches: true, media: query })) as unknown as typeof window.matchMedia;
+    mount({ googleClientId: "client" });
+    const dialog = screen.getByRole("dialog");
+    const u = userEvent.setup();
+    await u.click(screen.getByRole("button", { name: "Accept" }));
+    const heading = within(dialog).getByRole("heading", { name: "Almost done" });
+    expect(document.activeElement).toBe(heading);
+    fail(new Error("blocked"));
+    await screen.findByRole("button", { name: /continue with google/i });
+    expect(document.activeElement).toBe(heading);
   });
 });

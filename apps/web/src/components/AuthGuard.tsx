@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { getToken, api, setToken, ApiRequestError } from "../lib/api";
 
-type UserInfo = { id: string; name: string; email: string };
+type UserInfo = { id: string; name: string; email: string; signupSource?: string | null; hasWorkspace?: boolean };
 
 /**
  * Wraps protected routes. Redirects to /login if not authenticated.

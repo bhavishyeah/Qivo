@@ -162,9 +162,18 @@ describe("enforcement on the submit endpoint", () => {
     const who = await respondent();
     const sameKey = key();
     const results = await Promise.all(Array.from({ length: 20 }, () => submit(form, who, { submissionKey: sameKey })));
-    expect(results.every((r) => r.status === 201 || r.status === 200)).toBe(true);
+    // Exactly one request creates (201); every replay is exactly 200.
+    const codes = results.map((r) => r.status);
+    expect(codes.filter((c) => c === 201)).toHaveLength(1);
+    expect(codes.filter((c) => c === 200)).toHaveLength(19);
+    expect(new Set(results.map((r) => r.body.data.response.id)).size).toBe(1);
     const prisma = await getPrisma();
     expect(await prisma.formResponse.count({ where: { formId: form.id } })).toBe(1);
+    // A later replay is 200 too and runs no side effects: one "submission" event only.
+    const later = await submit(form, who, { submissionKey: sameKey });
+    expect(later.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await prisma.formAnalytics.count({ where: { formId: form.id, event: "submission" } })).toBe(1);
   });
 
   it("another account's submissionKey is a validation error and never discloses the response", async () => {

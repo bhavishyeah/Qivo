@@ -288,12 +288,15 @@ export default function SignInPrompt(props: Props) {
     if (!ok) setRedirectBlocked(true);
   }
 
-  // Accept removes the focused consent button; move focus to the first sign-in
-  // control so the keyboard stays inside the dialog.
+  // Accept removes the focused consent button. Move focus to the dialog heading,
+  // which is stable: the sign-in controls below it can swap (Google button
+  // branch) after this runs, and a focused node that is replaced drops focus to
+  // <body>. Screen readers announce the heading; the next Tab reaches the first
+  // sign-in control.
+  const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!consentAccepted || mode !== "signin") return;
-    const root = document.querySelector<HTMLElement>(".rsp .rsp-methods");
-    root?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled]), a[href]")?.focus();
+    headingRef.current?.focus();
   }, [consentAccepted, mode]);
 
   const locked = busy;
@@ -322,7 +325,7 @@ export default function SignInPrompt(props: Props) {
             )}
           </div>
           <div className="rsp-heading">
-            <h3 id={headingId} tabIndex={-1} data-autofocus className="rsp-title">
+            <h3 ref={headingRef} id={headingId} tabIndex={-1} data-autofocus className="rsp-title">
               {mode === "consent" ? "One more step" : "Almost done"}
             </h3>
             <p className="rsp-subtitle">

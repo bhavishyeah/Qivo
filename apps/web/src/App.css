@@ -1153,6 +1153,12 @@ form {
   accent-color: var(--color-primary);
 }
 
+.settings-toggle input.switch {
+  width: 36px;
+  height: 20px;
+  margin-top: 0;
+}
+
 .settings-toggle strong,
 .settings-toggle small {
   display: block;
