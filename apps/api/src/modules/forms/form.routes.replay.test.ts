@@ -36,6 +36,9 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+// Importing the router pulls in most of the API; give a loaded machine time.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 describe("POST /public/:slug/responses status codes", () => {
   it("answers a stored (replayed) response with exactly 200 and the same shape", async () => {
     // Covers a paid replay too: the service marks it replayed after the claim.

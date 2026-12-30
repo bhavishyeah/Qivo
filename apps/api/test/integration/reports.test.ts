@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { as, buildPublishedForm, getPrisma, publicApi, signupUser } from "./helpers.js";
+import { as, buildPublishedForm, getPrisma, platformAdminUser, publicApi, signupUser } from "./helpers.js";
 
 async function reportableForm() {
   const owner = await signupUser();
@@ -50,7 +50,7 @@ describe("public form reports", () => {
     const publicView = await pub.get(`/api/forms/public/${form.slug}`);
     expect(publicView.body.data.form.flagged).toBe(true);
 
-    const admin = await signupUser("admin@it.test");
+    const admin = await platformAdminUser("admin@it.test");
     const list = await (await as(admin)).get("/api/admin/reports?status=OPEN");
     expect(list.status, JSON.stringify(list.body)).toBe(200);
     expect(JSON.stringify(list.body)).toContain(form.id);

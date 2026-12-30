@@ -11,6 +11,7 @@ const prismaMock = vi.hoisted(() => {
     workspace: { findUnique: vi.fn(), count: vi.fn() },
     workspaceMember: { findUnique: vi.fn(), findMany: vi.fn() },
     user: { findUnique: vi.fn() },
+    platformSetting: { findUnique: vi.fn() },
     $transaction: vi.fn(),
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
@@ -107,6 +108,7 @@ beforeEach(() => {
   prismaMock.form.create.mockImplementation(async (a: { data: Over }) => ({ id: "new", ...a.data }));
   prismaMock.formVersion.create.mockResolvedValue({});
   prismaMock.formAnalytics.create.mockResolvedValue({});
+  prismaMock.platformSetting.findUnique.mockResolvedValue(null);
 });
 
 const POSTER = {

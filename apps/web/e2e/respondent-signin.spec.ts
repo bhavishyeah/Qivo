@@ -222,6 +222,26 @@ test.describe('My registrations', () => {
     await page.getByRole('menuitem', { name: 'My registrations' }).click()
     await expect(page).toHaveURL(/\/me\/registrations$/)
   })
+  test('a respondent-only account sees respondent navigation and is never given a workspace by an organiser tab', async ({ page, api }) => {
+    await loginAs(page)
+    api.respondentOnly = true
+    const ensureCalls: string[] = []
+    page.on('request', (req) => {
+      if (req.url().includes('/api/workspaces')) ensureCalls.push(`${req.method()} ${new URL(req.url()).pathname}`)
+    })
+    await page.goto('/me/registrations')
+    await expect(page.getByRole('link', { name: 'Create your first form' })).toBeVisible()
+    for (const name of ['Forms', 'Folders', 'Shared with me', 'Team', 'Events', 'Audit', 'Admin']) {
+      await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0)
+    }
+    // Typing an organiser URL lands back on My registrations.
+    await page.goto('/folders')
+    await expect(page).toHaveURL(/\/me\/registrations$/)
+    expect(ensureCalls).toEqual([])
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.locator('.app-bottom-nav').getByRole('link', { name: 'Registrations' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+  })
 })
 
 test.describe('switches', () => {

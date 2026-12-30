@@ -3855,11 +3855,11 @@ function SettingsGroup({
           <strong className="settings-group-title">{title}</strong>
           <span className="settings-group-desc">{description}</span>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div className="settings-group-meta">
           {!expanded ? (
             <span className="settings-group-summary">{summary}</span>
           ) : null}
-          <span style={{ fontSize: "0.9rem", color: "var(--color-text-subtle)" }}>{expanded ? "▲" : "▼"}</span>
+          <span className="settings-group-chevron" aria-hidden="true">{expanded ? "▲" : "▼"}</span>
         </div>
       </button>
       {expanded ? (

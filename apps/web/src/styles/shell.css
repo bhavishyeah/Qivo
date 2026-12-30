@@ -41,6 +41,13 @@
   display: none;
 }
 
+/* Respondent-only accounts: the upgrade button sits centred in the nav row. */
+.app-nav-links .respondent-create-cta {
+  align-self: center;
+  margin-left: var(--space-2);
+  white-space: nowrap;
+}
+
 .app-nav-link {
   position: relative;
   display: inline-flex;

@@ -381,11 +381,26 @@ form.invite-form {
     flex-wrap: wrap;
     gap: 8px;
   }
+  /* Title and chevron share the first row; the summary chip wraps below. */
+  .settings-group-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
   .settings-group-header > div:first-child {
-    flex: 1 1 100%;
     min-width: 0;
   }
+  .settings-group-meta {
+    display: contents;
+  }
+  .settings-group-chevron {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 2px;
+  }
   .settings-group-summary {
+    grid-column: 1 / -1;
+    justify-self: start;
     white-space: normal;
   }
   .invite-form,

@@ -2192,6 +2192,17 @@ form {
   white-space: nowrap;
 }
 
+.settings-group-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-group-chevron {
+  font-size: 0.9rem;
+  color: var(--color-text-subtle);
+}
+
 .settings-group-body {
   padding: 4px 4px 16px;
   animation: settings-expand 200ms ease;

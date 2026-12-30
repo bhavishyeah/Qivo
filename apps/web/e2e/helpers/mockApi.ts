@@ -188,6 +188,8 @@ export class MockApi {
   platformSigninEnabled = true
   /** Consent version the signed-in account holds (null = none yet). */
   meConsentVersion: string | null = '2026-12-v1'
+  /** GET /api/auth/me reports a form-signup account with no workspace. */
+  respondentOnly = false
   /** Forms on which the account has already responded (one-per-account). */
   alreadyResponded = new Set<string>()
   /** Rows behind GET /api/me/registrations. */
@@ -403,7 +405,14 @@ export class MockApi {
     }
     if (method === 'GET' && path === '/api/auth/me') {
       return authed
-        ? ok({ user: { ...TEST_USER, consentVersion: this.meConsentVersion, signupSource: null, hasWorkspace: true } })
+        ? ok({
+            user: {
+              ...TEST_USER,
+              consentVersion: this.meConsentVersion,
+              signupSource: this.respondentOnly ? 'form' : null,
+              hasWorkspace: !this.respondentOnly,
+            },
+          })
         : fail(401, 'UNAUTHORIZED', 'Not signed in.')
     }
     if (method === 'POST' && path === '/api/auth/logout') return ok({})

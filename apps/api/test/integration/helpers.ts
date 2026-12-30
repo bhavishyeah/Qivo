@@ -46,6 +46,22 @@ export async function signupUser(email = uniqueEmail(), name = "Test User"): Pro
   };
 }
 
+/**
+ * A platform-admin account (PLATFORM_ADMIN_EMAILS). Password signup is reserved
+ * for these addresses (they may only sign in through Google), so the user is
+ * created directly, without a password, and given a fresh session.
+ */
+export async function platformAdminUser(email: string, name = "Platform Admin"): Promise<TestUser> {
+  const prisma = await getPrisma();
+  const { createSession, NO_PASSWORD_SENTINEL } = await import("../../src/modules/auth/auth.service.js");
+  const user =
+    (await prisma.user.findUnique({ where: { email } })) ??
+    (await prisma.user.create({ data: { name, email, passwordHash: NO_PASSWORD_SENTINEL, emailVerified: true } }));
+  const { token } = await createSession(prisma, user.id);
+  const member = await prisma.workspaceMember.findFirst({ where: { userId: user.id } });
+  return { token, id: user.id, email, workspaceId: member?.workspaceId ?? "" };
+}
+
 /** Authenticated request helpers (Bearer token, so no Origin header is needed). */
 export async function as(user: { token: string }) {
   const app = await getApp();

@@ -7,6 +7,7 @@ import {
   buildPublishedForm,
   getApp,
   getPrisma,
+  platformAdminUser,
   signupUser,
   uniqueEmail,
   type BuiltForm,
@@ -201,7 +202,7 @@ describe("enforcement on the submit endpoint", () => {
 describe("switches (platform x form)", () => {
   it("the public payload and the submit endpoint agree for every combination", async () => {
     const app = await getApp();
-    const admin = await signupUser("admin@it.test");
+    const admin = await platformAdminUser("admin@it.test");
     const adminApi = await as(admin);
     const prisma = await getPrisma();
     const { form: on } = await organiserForm();
