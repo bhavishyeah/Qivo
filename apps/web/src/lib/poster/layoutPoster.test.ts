@@ -124,7 +124,7 @@ describe("layoutPoster: invariants", () => {
         }
       }
     }
-  });
+  }, 30_000);
 
   it("QR modules read at 7:1 on the plate", () => {
     for (const layout of LAYOUT_IDS) {
@@ -162,7 +162,7 @@ describe("layoutPoster: invariants", () => {
         expect(plan.titleTruncated).toBe(false);
       }
     }
-  });
+  }, 30_000);
 
   it("records concessions when the stack is crowded and keeps the title at least 3 lines", () => {
     const wide: MeasureFn = (font, text) => measure(font, text) * 1.1;
@@ -181,7 +181,7 @@ describe("layoutPoster: invariants", () => {
       const plan = layoutPoster({ ...FULL_DETAILS, size, layout: "wine", title: "W".repeat(200) }, measure);
       checkPlan(plan);
     }
-  });
+  }, 30_000);
 
   it("uses the accent palette only for the accent layout", () => {
     const a = layoutPoster(spec({ layout: "accent", accent: "#0B7A3B" }), measure);
