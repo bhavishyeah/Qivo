@@ -16,7 +16,7 @@
   --rsp-soft: #f8e7d4;
   --rsp-danger: #b42318;
   width: min(420px, 100%);
-  max-height: min(92dvh, 720px);
+  max-height: min(96dvh, 720px);
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -142,11 +142,13 @@
 @media (max-width: 560px) {
   .modal-backdrop:has(> .modal-panel.rsp) { align-items: end; padding: 0; }
   .modal-panel.rsp {
-    width: 100%; max-height: min(92dvh, 720px); border-radius: 24px 24px 0 0; border-width: 1.5px 0 0; box-shadow: 0 -8px 32px rgba(56, 25, 50, 0.22);
+    width: 100%; max-height: min(96dvh, 720px); border-radius: 24px 24px 0 0; border-width: 1.5px 0 0; box-shadow: 0 -8px 32px rgba(56, 25, 50, 0.22);
     animation: rsp-slide-up 0.2s ease-out;
   }
   .modal-panel.rsp::before { content: ""; display: block; flex: none; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 99px; background: rgba(56, 25, 50, 0.28); }
   .rsp-body { padding-bottom: 12px; }
+  .rsp-methods, .rsp-form { gap: 8px; }
+  .rsp-field { gap: 2px; }
   .rsp-footer { position: sticky; bottom: -12px; background: var(--rsp-surface); }
 }
 @keyframes rsp-slide-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
