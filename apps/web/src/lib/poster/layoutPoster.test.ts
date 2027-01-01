@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contrastRatio } from "../editorTheme";
 import {
   layoutPoster,
+  layoutPosterExhaustive,
   planText,
   textOps,
   type MeasureFn,
@@ -93,6 +94,35 @@ describe("layoutPoster: every layout x size x stress input", () => {
           expect(titleOp!.lines.length).toBeGreaterThanOrEqual(3);
         });
       }
+    }
+  }
+});
+
+describe("layoutPoster: fast path", () => {
+  // The stub is pure, so memoising it here only saves test time; both paths see the same widths.
+  const widths = new Map<string, number>();
+  const memoMeasure: MeasureFn = (font, text) => {
+    const key = `${font}\u0000${text}`;
+    if (!widths.has(key)) widths.set(key, measure(font, text));
+    return widths.get(key)!;
+  };
+  const titles: [string, string][] = [
+    ["200 Latin characters", LONG_LATIN],
+    ["200 Devanagari characters", HINDI],
+    ["emoji and ZWJ sequences", EMOJI],
+    ["a short title with no details", "Hack Night"],
+  ];
+  for (const layout of LAYOUT_IDS) {
+    for (const size of SIZE_IDS) {
+      it(`${layout} / ${size}: returns the same plan as building every level from scratch, for each stress input`, () => {
+        for (const [label, title] of titles) {
+          const s: PosterSpec = label.startsWith("a short")
+            ? { size, layout, title }
+            : { ...FULL_DETAILS, size, layout, title, accent: "#6D28D9" };
+          const fast = JSON.stringify(layoutPoster(s, memoMeasure));
+          expect(fast, label).toBe(JSON.stringify(layoutPosterExhaustive(s, memoMeasure)));
+        }
+      }, 30_000);
     }
   }
 });

@@ -884,7 +884,10 @@ const BALANCES: Balance[] = [
 ];
 const JUSTIFY_MAX = 4;
 
-function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[], bal: Balance): { concessions: Concession[]; truncated: boolean } {
+/** The part of a zone's layout that no rebalancing level changes: the stack, the base title fit and whether a level acts. */
+type ZonePrep = { built: Built; fitTitle: (boost: number) => FitResult | null; titleFit: FitResult | null; rebalance: boolean };
+
+function prepareZone(env: Env, z: ZoneCfg): ZonePrep {
   const { t, spec, F } = env;
   const floor = titleFloor(env, z);
   let chosen: { built: Built; s: number } | null = null;
@@ -901,9 +904,7 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[], bal: Balance): { conc
     }
   }
   const { built } = chosen ?? (last as { built: Built; s: number });
-  const { rect: zr, colors } = z;
-  const ax = z.align === "center" ? zr.x + zr.w / 2 : zr.x;
-
+  const zr = z.rect;
   const tsc = scales(F.title);
   const tWeight = elementWeight("title", F.title);
   const fitTitle = (boost: number): FitResult | null => {
@@ -920,11 +921,21 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[], bal: Balance): { conc
       locale: spec.locale ?? "en",
     });
   };
-  let titleFit = fitTitle(1);
+  const titleFit = fitTitle(1);
+  const leftover = zr.h - (built.used + (titleFit?.height ?? 0));
+  return { built, fitTitle, titleFit, rebalance: leftover > LEFTOVER_LIMIT * zr.h };
+}
+
+function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[], bal: Balance, prep: ZonePrep): { concessions: Concession[]; truncated: boolean } {
+  const { spec, F } = env;
+  const { built, fitTitle } = prep;
+  const tWeight = elementWeight("title", F.title);
+  const { rect: zr, colors } = z;
+  const ax = z.align === "center" ? zr.x + zr.w / 2 : zr.x;
+  let titleFit = prep.titleFit;
   let stretch = 1;
   let center = z.valign === "center";
-  const leftover = zr.h - (built.used + (titleFit?.height ?? 0));
-  if (leftover > LEFTOVER_LIMIT * zr.h) {
+  if (prep.rebalance) {
     titleFit = fitTitle(bal.titleBoost);
     const left = zr.h - built.used - (titleFit?.height ?? 0);
     if (built.gapSum > 0 && left > 0) {
@@ -1129,7 +1140,11 @@ function buildTexture(env: Env, geo: PosterGeometry): TextureOp | null {
   };
 }
 
-function buildPlan(spec: PosterSpec, measure: MeasureFn, bal: Balance): PosterPlan {
+/** Level-independent work shared by the rebalancing levels of one layoutPoster call. */
+type Memo = { zones: ZonePrep[] | null };
+type BuiltPlan = { plan: PosterPlan; rebalanced: boolean };
+
+function buildPlan(spec: PosterSpec, measure: MeasureFn, bal: Balance, memo: Memo | null): BuiltPlan {
   const { w: W, h: H } = SIZES[spec.size];
   const env: Env = {
     W, H, t: TOKENS[spec.size], size: spec.size, measure, spec,
@@ -1139,8 +1154,10 @@ function buildPlan(spec: PosterSpec, measure: MeasureFn, bal: Balance): PosterPl
   const body: PosterOp[] = [];
   const concessions: Concession[] = [];
   let titleTruncated = false;
-  for (const zone of geo.zones) {
-    const r = layoutZone(env, zone, body, bal);
+  const preps = memo?.zones ?? geo.zones.map((zone) => prepareZone(env, zone));
+  if (memo) memo.zones = preps;
+  for (const [i, zone] of geo.zones.entries()) {
+    const r = layoutZone(env, zone, body, bal, preps[i] as ZonePrep);
     for (const c of r.concessions) if (!concessions.includes(c)) concessions.push(c);
     titleTruncated = titleTruncated || r.truncated;
   }
@@ -1168,21 +1185,50 @@ function buildPlan(spec: PosterSpec, measure: MeasureFn, bal: Balance): PosterPl
     ...geo.decor, ...ornaments, ...geo.over, ...bandOps, ...(texture ? [texture] : []), ...body,
     ...(geo.slot ? layoutMarquee(env, geo.slot) : []),
   ];
-  return {
+  const plan: PosterPlan = {
     width: W, height: H, bg: geo.bg, safe: geo.safe, ops, concessions, titleTruncated,
     qr: { plate: geo.qr.plateFill, modules: geo.qr.modules },
+  };
+  return { plan, rebalanced: preps.some((p) => p.rebalance) };
+}
+
+/** Memoise a measure function for one layout call: the same font and text are measured many times. */
+function cachedMeasure(measure: MeasureFn): MeasureFn {
+  const cache = new Map<string, number>();
+  return (font, text) => {
+    const key = `${font}\u0000${text}`;
+    let w = cache.get(key);
+    if (w === undefined) {
+      w = measure(font, text);
+      cache.set(key, w);
+    }
+    return w;
   };
 }
 
 /**
- * Lay the poster out. Every rebalancing level is tried and the plan with the smallest vertical gap
+ * Lay the poster out. Every rebalancing level is considered and the plan with the smallest vertical gap
  * between drawn elements (see deadZone.ts) is returned. A later level with a bigger title wins unless its gap is more than 1% of the height worse.
+ * Measurements and the level-independent part of each zone are shared between levels, and when no zone
+ * has enough empty space for a level to act, every level would build the same plan, so only the first is built.
  */
 export function layoutPoster(spec: PosterSpec, measure: MeasureFn): PosterPlan {
+  const m = cachedMeasure(measure);
+  const memo: Memo = { zones: null };
+  const first = buildPlan(spec, m, BALANCES[0] as Balance, memo);
+  if (!first.rebalanced) return first.plan;
+  return pickBest(BALANCES.map((bal, i) => (i === 0 ? first.plan : buildPlan(spec, m, bal, memo).plan)), spec);
+}
+
+/** The same choice as layoutPoster with every level built from scratch, for tests of the fast path. */
+export function layoutPosterExhaustive(spec: PosterSpec, measure: MeasureFn): PosterPlan {
+  return pickBest(BALANCES.map((bal) => buildPlan(spec, measure, bal, null).plan), spec);
+}
+
+function pickBest(plans: PosterPlan[], spec: PosterSpec): PosterPlan {
   let best: { plan: PosterPlan; gap: number } | null = null;
   let minGap = Number.POSITIVE_INFINITY;
-  for (const bal of BALANCES) {
-    const plan = buildPlan(spec, measure, bal);
+  for (const plan of plans) {
     const check = checkDeadZone(plan, spec.size);
     minGap = Math.min(minGap, check.gap);
     // A later level (bigger title) wins unless its gap is more than 1% of the height worse than the best seen.
