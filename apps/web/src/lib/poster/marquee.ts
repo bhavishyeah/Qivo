@@ -87,23 +87,36 @@ export type MarqueeItem =
   | { kind: "sep"; cx: number; w: number };
 
 /**
- * Repeat `TEXT sep TEXT sep` so that the run is centred on the band and cut by it at both ends
- * (like a ticker). Items completely outside the band are dropped.
+ * Lay out whole units only: `TEXT sep TEXT sep TEXT`, never a cut glyph. The largest number of texts that
+ * fits in the band minus `pad` on each side is used, and the run is centred so the left and right padding match.
+ * Spare width is spread over the separator gaps (up to half a gap each side) so the band reads evenly.
  */
-export function marqueeItems(m: MarqueeMetrics, bandX: number, bandWidth: number): MarqueeItem[] {
-  const unit = unitWidth(m);
-  if (unit <= 0) return [];
-  const units = Math.max(1, Math.ceil(bandWidth / unit) + 1);
-  let x = bandX + (bandWidth - units * unit) / 2;
+export function marqueeItems(m: MarqueeMetrics, bandX: number, bandWidth: number, pad = 0): MarqueeItem[] {
+  const count = m.partWidths.length;
+  if (count === 0 || unitWidth(m) <= 0) return [];
+  const room = bandWidth - 2 * pad;
+  const sepSpan = m.sepW + 2 * m.gap;
+  const widthOf = (n: number) => {
+    let total = 0;
+    for (let k = 0; k < n; k++) total += (m.partWidths[k % count] ?? 0) + (k > 0 ? sepSpan : 0);
+    return total;
+  };
+  let n = 1;
+  while (n < 60 && widthOf(n + 1) <= room) n++;
+  const total = widthOf(n);
+  const extra = n > 1 ? Math.min(m.gap * 0.5, Math.max(0, room - total) / (2 * (n - 1))) : 0;
+  let x = bandX + (bandWidth - (total + 2 * extra * (n - 1))) / 2;
   const items: MarqueeItem[] = [];
-  const end = bandX + bandWidth;
-  for (let u = 0; u < units; u++) {
-    m.partWidths.forEach((w, part) => {
-      if (x + w > bandX && x < end) items.push({ kind: "text", part, x, w });
-      x += w + m.gap;
-      if (x + m.sepW > bandX && x < end) items.push({ kind: "sep", cx: x + m.sepW / 2, w: m.sepW });
-      x += m.sepW + m.gap;
-    });
+  for (let k = 0; k < n; k++) {
+    const part = k % count;
+    const w = m.partWidths[part] ?? 0;
+    if (k > 0) {
+      x += m.gap + extra;
+      items.push({ kind: "sep", cx: x + m.sepW / 2, w: m.sepW });
+      x += m.sepW + m.gap + extra;
+    }
+    items.push({ kind: "text", part, x, w });
+    x += w;
   }
   return items;
 }

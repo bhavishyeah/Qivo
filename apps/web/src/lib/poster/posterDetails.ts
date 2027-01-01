@@ -237,5 +237,5 @@ export function feeLabel(settings: FormSchema["settings"]): string | null {
 }
 
 export function posterFilename(slug: string, size: string): string {
-  return `${slug}-poster-${size}.png`;
+  return `${slug}-poster-${size === "link" ? "landscape" : size}.png`;
 }

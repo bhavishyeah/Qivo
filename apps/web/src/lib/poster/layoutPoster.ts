@@ -160,7 +160,7 @@ const BAND_GAP = 28;
 /** Space between the marquee band and the QR plate (24 px is the minimum clear gap). */
 const BAND_PLATE_GAP = 36;
 /** Share of the zone that may stay empty before the layout rebalances. */
-const LEFTOVER_LIMIT = 0.25;
+const LEFTOVER_LIMIT = 0.08;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -380,7 +380,8 @@ function columnLayout(env: Env, c: Common): PosterGeometry {
     const plate = rect(colX, c.top + 16, t.plate, t.plate);
     let zoneBottom = c.bottom;
     if (env.marquee) {
-      const band = rect(c.bandLeft, c.bottom - bandH, colX - 48 - c.bandLeft, bandH);
+      const bandX = Math.max(c.bandLeft, c.M);
+      const band = rect(bandX, c.bottom - bandH, colX - 48 - bandX, bandH);
       slot = { rect: band, style: c.styleFor(band) };
       zoneBottom = band.y - BAND_GAP;
     }
@@ -505,7 +506,7 @@ function indigoGeometry(env: Env): PosterGeometry {
     const plate = rect(colX, M + 16, t.plate, t.plate);
     let zoneBottom = H - M;
     if (env.marquee) {
-      const band = rect(0, H - M - bandH, bandW, bandH);
+      const band = rect(M, H - M - bandH, bandW - 2 * M, bandH);
       slot = { rect: band, style };
       zoneBottom = band.y - BAND_GAP;
     }
@@ -527,7 +528,10 @@ function indigoGeometry(env: Env): PosterGeometry {
       orn: { fg: dark, bg: light, darkRect, light },
     };
   }
-  const bandH0 = size === "story" ? 840 : env.marquee ? 400 : 430;
+  // Without fee, seats, date or venue the light area below the dark panel has nothing to show: give the panel that room.
+  const sp = env.spec;
+  const noMeta = !sp.fee && !sp.seatsText?.trim() && !sp.dateText && !sp.venue?.trim();
+  const bandH0 = noMeta ? (size === "story" ? 1140 : env.marquee ? 540 : 580) : size === "story" ? 840 : env.marquee ? 400 : 430;
   let bandBottom = bandH0 - 60;
   let metaTop = bandH0 + (size === "story" ? 80 : 36);
   if (env.marquee) {
@@ -567,7 +571,7 @@ function wineGeometry(env: Env): PosterGeometry {
   const bg = PALETTES.wine.dark;
   const card = PALETTES.wine.light;
   const colors = makeColors(card, bg, "solid");
-  const inset = size === "story" ? 48 : size === "square" ? 40 : 32;
+  const inset = size === "story" ? 52 : size === "square" ? 40 : 32;
   const pad = size === "story" ? 56 : 40;
   const ticket = rect(inset, inset, W - 2 * inset, H - 2 * inset);
   const r = size === "story" ? 28 : size === "square" ? 22 : 18;
@@ -592,7 +596,7 @@ function wineGeometry(env: Env): PosterGeometry {
     const plate = rect(stub.x + (stub.w - t.plate) / 2, cy0 + 16, t.plate, t.plate);
     let zoneBottom = cy1;
     if (env.marquee) {
-      const band = rect(ticket.x, cy1 - bandH, perfX - 24 - ticket.x, bandH);
+      const band = rect(cx0, cy1 - bandH, perfX - 40 - cx0, bandH);
       slot = { rect: band, style };
       zoneBottom = band.y - BAND_GAP;
     }
@@ -868,16 +872,15 @@ function titleFloor(env: Env, z: ZoneCfg): number {
 }
 
 /**
- * Rebalancing levels, tried in order until the dead-zone check passes. Each only acts when more
- * than 25% of the zone would stay empty: 0 = as designed, 1 = title up to 1.2x and gaps up to
- * 1.5x, 2 = also centre the block, 3 = spread the gaps over the whole zone.
+ * Rebalancing levels, tried in order until the dead-zone check passes. Each acts when more than 8%
+ * of the zone would stay empty: 0 = title up to 1.25x, gaps up to 2x and the block centred,
+ * 1 = title up to 1.7x and gaps up to 3x, 2 = title up to 2.4x and the gaps spread over the whole zone.
  */
 type Balance = { titleBoost: number; gapMax: number; center: boolean; justify: boolean };
 const BALANCES: Balance[] = [
-  { titleBoost: 1, gapMax: 1, center: false, justify: false },
-  { titleBoost: 1.2, gapMax: 1.5, center: false, justify: false },
-  { titleBoost: 1.2, gapMax: 1.5, center: true, justify: false },
-  { titleBoost: 1.2, gapMax: 1.5, center: true, justify: true },
+  { titleBoost: 1.25, gapMax: 2, center: true, justify: false },
+  { titleBoost: 1.7, gapMax: 3, center: true, justify: false },
+  { titleBoost: 2.4, gapMax: 3, center: true, justify: true },
 ];
 const JUSTIFY_MAX = 4;
 
@@ -921,7 +924,7 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[], bal: Balance): { conc
   let stretch = 1;
   let center = z.valign === "center";
   const leftover = zr.h - (built.used + (titleFit?.height ?? 0));
-  if (bal !== BALANCES[0] && leftover > LEFTOVER_LIMIT * zr.h) {
+  if (leftover > LEFTOVER_LIMIT * zr.h) {
     titleFit = fitTitle(bal.titleBoost);
     const left = zr.h - built.used - (titleFit?.height ?? 0);
     if (built.gapSum > 0 && left > 0) {
@@ -1005,6 +1008,18 @@ function layoutZone(env: Env, z: ZoneCfg, ops: PosterOp[], bal: Balance): { conc
   return { concessions: built.concessions, truncated: titleFit?.truncated ?? false };
 }
 
+/** Short hint under "Scan to register", centred in the space between the caption and the brand mark. No URL. */
+export const CTA_TEXT = "Point your phone camera at the code";
+function sideCta(env: Env, width: number, capBottom: number, markY: number): { fit: FitResult; y: number } | null {
+  const { t } = env;
+  const fit = fitText({
+    text: CTA_TEXT, measureAt: measureAtFor(env, 500, "inter"), maxWidth: width, maxHeight: Number.POSITIVE_INFINITY,
+    maxLines: 4, maxSize: t.caption * 0.74, minSize: t.caption * 0.5, lineHeight: 1.3,
+  });
+  const room = markY - capBottom;
+  if (fit.truncated || fit.height + 40 > room) return null;
+  return { fit, y: capBottom + (room - fit.height) / 2 };
+}
 function layoutQr(env: Env, q: QrCfg, ops: PosterOp[]): void {
   const { t, spec } = env;
   ops.push({
@@ -1033,10 +1048,18 @@ function layoutQr(env: Env, q: QrCfg, ops: PosterOp[]): void {
     markY = capY + capFit.height + 24;
   }
   const colors = q.colors;
+  const capBottom = capY + capFit.height;
+  const cta = q.mode === "side" ? sideCta(env, w, capBottom, markY) : null;
   ops.push(makeText(env, {
     block: "qr:caption", lines: capFit.lines, size: capFit.size, lineHeight: capFit.lineHeightPx, weight: 700, fontId: "inter",
     x: tx, y: capY, align: q.align, color: colors.fg, bg: colors.bg,
   }));
+  if (cta) {
+    ops.push(makeText(env, {
+      block: "qr:cta", lines: cta.fit.lines, size: cta.fit.size, lineHeight: cta.fit.lineHeightPx, weight: 500, fontId: "inter",
+      x: tx, y: cta.y, align: q.align, color: colors.fg, bg: colors.bg,
+    }));
+  }
   // The mark is ALWAYS drawn. There is no input that can turn it off.
   const leadW = env.measure(fontString(600, markSize, "inter"), BRAND_LEAD);
   const brandW = env.measure(fontString(800, markSize, "inter"), BRAND_NAME);
@@ -1055,17 +1078,19 @@ function layoutMarquee(env: Env, slot: MarqueeSlot): PosterOp[] {
   const dsc = scales(F.details);
   const weight = elementWeight("details", F.details);
   const baseSize = Math.round(band.h * 0.5) * dsc.size;
+  // Clear space inside the band: a pill needs its rounded ends, a flat band a little air.
+  const pad = Math.max(band.h * 0.6, slot.style.radius);
   const custom = (spec.marqueeText ?? "").trim() !== "";
   const measureAt = (size: number): Measure => (s) => env.measure(fontString(weight, size, F.details), s);
   const fit = fitMarquee({
-    parts: marqueeParts(spec.marqueeText, spec.title), custom, size: baseSize, bandWidth: band.w, measureAt,
+    parts: marqueeParts(spec.marqueeText, spec.title), custom, size: baseSize, bandWidth: band.w - 2 * pad, measureAt,
   });
   const metrics = marqueeMetrics(fit.parts, fit.size, measureAt(fit.size));
   const lh = fit.size * 1.2;
   const y = band.y + (band.h - lh) / 2;
   const ops: PosterOp[] = [];
   let n = 0;
-  for (const item of marqueeItems(metrics, band.x, band.w)) {
+  for (const item of marqueeItems(metrics, band.x, band.w, pad)) {
     if (item.kind === "text") {
       const op = makeText(env, {
         block: `marquee:${n++}`, lines: [fit.parts[item.part] ?? ""], size: fit.size, lineHeight: lh, weight, fontId: F.details,
@@ -1150,17 +1175,18 @@ function buildPlan(spec: PosterSpec, measure: MeasureFn, bal: Balance): PosterPl
 }
 
 /**
- * Lay the poster out. When the finished plan leaves a vertical gap between drawn elements that
- * is larger than the per-size limit (see deadZone.ts), the next rebalancing level is tried.
- * If none passes, the plan with the smallest gap is returned.
+ * Lay the poster out. Every rebalancing level is tried and the plan with the smallest vertical gap
+ * between drawn elements (see deadZone.ts) is returned. A later level with a bigger title wins unless its gap is more than 1% of the height worse.
  */
 export function layoutPoster(spec: PosterSpec, measure: MeasureFn): PosterPlan {
   let best: { plan: PosterPlan; gap: number } | null = null;
+  let minGap = Number.POSITIVE_INFINITY;
   for (const bal of BALANCES) {
     const plan = buildPlan(spec, measure, bal);
     const check = checkDeadZone(plan, spec.size);
-    if (check.ok) return plan;
-    if (!best || check.gap < best.gap) best = { plan, gap: check.gap };
+    minGap = Math.min(minGap, check.gap);
+    // A later level (bigger title) wins unless its gap is more than 1% of the height worse than the best seen.
+    if (check.gap <= minGap + 0.01 * plan.height) best = { plan, gap: check.gap };
   }
   return (best as { plan: PosterPlan; gap: number }).plan;
 }

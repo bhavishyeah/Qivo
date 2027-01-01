@@ -262,6 +262,9 @@ describe("feeLabel", () => {
 });
 
 describe("posterFilename", () => {
+  it("names the wide size landscape, whatever its stored key", () => {
+    expect(posterFilename("spring-fest", "link")).toBe("spring-fest-poster-landscape.png");
+  });
   it("is slug-poster-size.png", () => {
     expect(posterFilename("spring-fest", "story")).toBe("spring-fest-poster-story.png");
   });

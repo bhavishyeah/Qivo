@@ -148,7 +148,7 @@ describe("layoutPoster: invariants", () => {
 
   it("reflows without holes when optional fields are missing", () => {
     const plan = layoutPoster(spec({ title: "Spring Fest", fee: null, marqueeEnabled: false }), measure);
-    expect(textOps(plan).map((o) => o.block)).toEqual(["main:title", "qr:caption"]);
+    expect(textOps(plan).map((o) => o.block)).toEqual(["main:title", "qr:caption", "qr:cta"]);
     checkPlan(plan);
   });
 

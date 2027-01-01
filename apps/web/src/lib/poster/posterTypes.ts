@@ -16,7 +16,7 @@ export type PosterSizeSpec = {
 export const SIZES: Record<PosterSize, PosterSizeSpec> = {
   story: { w: 1080, h: 1920, label: "Story", hint: "WhatsApp status, Instagram" },
   square: { w: 1080, h: 1080, label: "Square", hint: "Feeds and chats" },
-  link: { w: 1200, h: 630, label: "Link preview", hint: "Wide banner" },
+  link: { w: 1200, h: 630, label: "Landscape", hint: "Wide banner for sharing" },
 };
 
 export const SIZE_IDS = Object.keys(SIZES) as PosterSize[];

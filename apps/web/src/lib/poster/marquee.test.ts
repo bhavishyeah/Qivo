@@ -73,20 +73,39 @@ describe("marquee fit rule", () => {
 });
 
 describe("marquee items", () => {
-  it("fills the band and cuts the run at both ends", () => {
+  const extent = (i: ReturnType<typeof marqueeItems>[number]) =>
+    i.kind === "text" ? [i.x, i.x + i.w] : [i.cx - i.w / 2, i.cx + i.w / 2];
+  it("lays out whole units inside the band with equal padding on both sides", () => {
     const m = marqueeMetrics(["REGISTER NOW", "GALA"], 36, at(36));
-    const items = marqueeItems(m, 0, 1080);
-    const texts = items.filter((i) => i.kind === "text");
-    expect(texts.length).toBeGreaterThan(2);
-    for (const i of items) {
-      const x0 = i.kind === "text" ? i.x : i.cx - i.w / 2;
-      const x1 = i.kind === "text" ? i.x + i.w : i.cx + i.w / 2;
-      expect(x1 > 0 && x0 < 1080).toBe(true);
+    for (const width of [500, 700, 1080, 1200]) {
+      const items = marqueeItems(m, 100, width, 30);
+      expect(items.length).toBeGreaterThan(0);
+      const first = extent(items[0]!)[0]!;
+      const last = extent(items[items.length - 1]!)[1]!;
+      expect(first - 100).toBeGreaterThanOrEqual(30 - 0.001);
+      expect(100 + width - last).toBeGreaterThanOrEqual(30 - 0.001);
+      expect(first - 100).toBeCloseTo(100 + width - last, 3);
     }
+  });
+  it("starts and ends on a text, never on a separator", () => {
+    const m = marqueeMetrics(["A", "B"], 30, at(30));
+    const items = marqueeItems(m, 0, 600, 20);
+    expect(items[0]!.kind).toBe("text");
+    expect(items[items.length - 1]!.kind).toBe("text");
   });
   it("alternates text and separator", () => {
     const m = marqueeMetrics(["A"], 30, at(30));
     const kinds = marqueeItems(m, 0, 300).map((i) => i.kind);
     for (let i = 1; i < kinds.length; i++) expect(kinds[i]).not.toBe(kinds[i - 1]);
+  });
+  it("cycles through the parts in order", () => {
+    const m = marqueeMetrics(["ONE", "TWO"], 30, at(30));
+    const parts = marqueeItems(m, 0, 900, 20).flatMap((i) => (i.kind === "text" ? [i.part] : []));
+    parts.forEach((p, k) => expect(p).toBe(k % 2));
+  });
+  it("keeps one text when only one fits", () => {
+    const m = marqueeMetrics(["REGISTER NOW"], 36, at(36));
+    const items = marqueeItems(m, 0, 300, 20);
+    expect(items).toHaveLength(1);
   });
 });

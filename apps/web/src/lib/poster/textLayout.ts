@@ -158,8 +158,12 @@ export function fitText(input: FitInput): FitResult {
   const locale = input.locale ?? "en";
   if (text.trim() === "") return { size: minSize, lines: [], lineHeightPx: minSize * lineHeight, height: 0, truncated: false };
 
+  const tokens = segmentWords(text, locale);
   for (let size = maxSize; size >= minSize; size -= step) {
-    const lines = wrapText(text, maxWidth, measureAt(size), locale);
+    const measure = measureAt(size);
+    // A size that would split a word is skipped; only the smallest size may break one.
+    if (size > minSize && tokens.some((tk) => measure(tk.text) > maxWidth)) continue;
+    const lines = wrapText(text, maxWidth, measure, locale);
     const lh = size * lineHeight;
     if (lines.length <= maxLines && lines.length * lh <= maxHeight) {
       return { size, lines, lineHeightPx: lh, height: lines.length * lh, truncated: false };
