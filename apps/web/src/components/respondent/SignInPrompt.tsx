@@ -69,6 +69,8 @@ type Props = {
   /** Answers are only in memory (storage failed): shown as a one-line note. */
   answersInMemoryOnly?: boolean;
   googleClientId?: string | undefined;
+  /** Only Google sign-in is accepted (domain / approved-email forms): no password form. */
+  googleOnly?: boolean;
   /** Workspace brand colour for the primary button. */
   accent?: string | null | undefined;
   onAccept: () => void;
@@ -95,6 +97,7 @@ export default function SignInPrompt(props: Props) {
     redirectDisabledReason,
     answersInMemoryOnly,
     googleClientId,
+    googleOnly = false,
     accent,
   } = props;
   const [consentAccepted, setConsentAccepted] = useState(props.initialConsentAccepted === true);
@@ -340,7 +343,9 @@ export default function SignInPrompt(props: Props) {
             <p className="rsp-subtitle">
               {mode === "consent"
                 ? "Confirm below to submit your response."
-                : "Sign in once to submit. Your answers are saved."}
+                : googleOnly
+                  ? "This form needs a Google account. Your answers are saved."
+                  : "Sign in once to submit. Your answers are saved."}
             </p>
           </div>
         </header>
@@ -418,8 +423,15 @@ export default function SignInPrompt(props: Props) {
                 ) : null}
               </div>
             ) : null}
-            {googleAvailable ? <div className="rsp-divider">or use email</div> : null}
-
+            {googleOnly && !googleAvailable ? (
+              <p className="rsp-note" role="alert" data-testid="google-unavailable">
+                This form needs Google sign-in, which is not available in this browser. Open this page in Chrome or
+                Safari to continue.
+              </p>
+            ) : null}
+            {!googleOnly && googleAvailable ? <div className="rsp-divider">or use email</div> : null}
+            {!googleOnly ? (
+            <>
             <div className="rsp-tabs" role="tablist" aria-label="Sign in method">
               <button
                 type="button"
@@ -570,6 +582,8 @@ export default function SignInPrompt(props: Props) {
                 </a>
               ) : null}
             </form>
+            </>
+            ) : null}
           </div>
         )}
 

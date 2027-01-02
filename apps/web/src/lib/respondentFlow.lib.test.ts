@@ -169,6 +169,16 @@ describe("submit error handling table", () => {
   });
 });
 
+describe("access error codes", () => {
+  it("routes the access codes to the access card without rotating the key or deleting answers", () => {
+    for (const code of ["ACCESS_DENIED", "ACCESS_GOOGLE_REQUIRED", "ACCESS_RATE_LIMITED"]) {
+      expect(actionForSubmitError(code)).toEqual({ kind: "access" });
+      expect(deletesPendingOn(code)).toBe(false);
+      expect(rotatesSubmissionKeyOn(code)).toBe(false);
+      expect(keepsPaymentOn(code)).toBe(true);
+    }
+  });
+});
 describe("in-app webview detection", () => {
   it("flags the browsers Google refuses", () => {
     expect(isInAppWebview("Mozilla/5.0 (iPhone) Instagram 300.0")).toBe(true);

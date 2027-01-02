@@ -46,6 +46,8 @@ import { BlockGalleryEditor } from "../components/BlockGalleryEditor";
 import { getBlockImages, type BlockImage } from "../lib/blockImages";
 import Modal from "../components/Modal";
 import Select from "../components/Select";
+import WhoCanRespond from "../components/WhoCanRespond";
+import { fetchAccess, isIdentityMode, MODE_LABELS, type AccessMode } from "../lib/formAccess";
 import FontPicker from "../components/FontPicker";
 import ColorPicker from "../components/ColorPicker";
 import { InvitePeople } from "../components/InvitePeople";
@@ -304,6 +306,22 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   const [requireRespondentSignin, setRequireRespondentSignin] = useState(true);
   const loadedRequireSigninRef = useRef(true);
   const [platformSigninEnabled, setPlatformSigninEnabled] = useState(true);
+  // Saved "Who can respond" mode. Domain and approved-email forms always need a
+  // Google sign-in, so the sign-in switch below is locked on for them.
+  const [accessMode, setAccessMode] = useState<AccessMode>("anyone");
+  const identityLocked = isIdentityMode(accessMode);
+  useEffect(() => {
+    if (!formId) return;
+    let cancelled = false;
+    fetchAccess(formId)
+      .then((c) => {
+        if (!cancelled) setAccessMode(c.mode);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [formId]);
   useEffect(() => {
     let cancelled = false;
     publicGet<{ platformEnabled: boolean }>("/api/public/respondent-signin")
@@ -2584,10 +2602,13 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
             </button>
           </div>
           <form onSubmit={saveFormSettings}>
+            <SettingsGroup title="Who can respond" description="Limit the form to a domain, a list or a code" summary={MODE_LABELS[accessMode]}>
+              {formId ? <WhoCanRespond formId={formId} onModeChange={setAccessMode} /> : null}
+            </SettingsGroup>
             <SettingsGroup title="Collection" description="How responses are collected" summary={`${collectEmail ? "Email required" : requireRespondentSignin ? "Signed-in respondents" : "Anonymous"} · ${allowMultipleResponses ? "Multiple allowed" : "One per person"}`}>
               <label className="settings-toggle"><input type="checkbox" checked={collectEmail} onChange={(e) => setCollectEmail(e.target.checked)} /><span><strong>Collect email addresses</strong><small>Ask respondents to provide their email.</small></span></label>
               <label className="settings-toggle"><input type="checkbox" checked={allowMultipleResponses} onChange={(e) => setAllowMultipleResponses(e.target.checked)} /><span><strong>Allow multiple responses</strong><small>Let the same person submit more than once.</small></span></label>
-<label className="settings-toggle"><input type="checkbox" role="switch" className="switch" checked={requireRespondentSignin} onChange={(e) => setRequireRespondentSignin(e.target.checked)} /><span><strong>Ask respondents to sign in before submitting</strong><small>Respondents sign in with Qivo or Google when they press Submit, and you see their name and email with each response. Turn off for anonymous surveys.</small>{!platformSigninEnabled ? <small data-testid="signin-paused">Sign-in is paused platform-wide, so respondents are not asked to sign in right now.</small> : null}</span></label>
+<label className="settings-toggle"><input type="checkbox" role="switch" className="switch" checked={requireRespondentSignin || identityLocked} disabled={identityLocked} onChange={(e) => setRequireRespondentSignin(e.target.checked)} /><span><strong>Ask respondents to sign in before submitting</strong><small>Respondents sign in with Qivo or Google when they press Submit, and you see their name and email with each response. Turn off for anonymous surveys.</small>{identityLocked ? <small data-testid="signin-locked">Always on because only Google accounts can respond to this form (see Who can respond).</small> : null}{!platformSigninEnabled && !identityLocked ? <small data-testid="signin-paused">Sign-in is paused platform-wide, so respondents are not asked to sign in right now.</small> : null}</span></label>
               <label className="settings-toggle"><input type="checkbox" checked={allowPartialSave} onChange={(e) => setAllowPartialSave(e.target.checked)} /><span><strong>Let respondents save and resume later</strong><small>They get a link to come back and finish.</small></span></label>
               <label className="settings-toggle"><input type="checkbox" checked={quizMode} onChange={(e) => setQuizMode(e.target.checked)} /><span><strong>Quiz mode</strong><small>Enable scoring — set correct answers per question.</small></span></label>
               {quizMode ? (<label className="settings-toggle"><input type="checkbox" checked={showScore} onChange={(e) => setShowScore(e.target.checked)} /><span><strong>Show score after submission</strong><small>Respondent sees their score.</small></span></label>) : null}

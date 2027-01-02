@@ -1,5 +1,6 @@
 import { getItem, keysWithPrefix, removeItem, setItem, setStrict } from "./safeStorage";
 import { randomClientId } from "./formSlug";
+import type { AccessSupplied } from "./formAccess";
 
 /**
  * The pending submission: everything needed to restore a form and submit it
@@ -49,12 +50,14 @@ export type PendingRecord = {
   /** A paid-but-unsaved payment awaiting a retry; reused so there is never a second charge. */
   payment?: PaymentTriple;
   resumeToken?: string | null;
+  /** Verified access code / roll number, kept so the Google redirect does not ask again. */
+  access?: AccessSupplied | null;
 };
 
 /** The fields that change while the respondent fills the form. */
 export type PendingSnapshot = Pick<
   PendingRecord,
-  "answers" | "email" | "history" | "shuffleSeed" | "respondentAmount" | "manualPay" | "resumeToken"
+  "answers" | "email" | "history" | "shuffleSeed" | "respondentAmount" | "manualPay" | "resumeToken" | "access"
 >;
 
 export function pendingKey(slug: string, attemptId: string): string {

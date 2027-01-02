@@ -62,6 +62,7 @@ export function decideAutoSubmit(input: {
 export type SubmitErrorAction =
   | { kind: "prompt"; mode: "signin" | "consent"; message: string }
   | { kind: "already-responded" }
+  | { kind: "access" }
   | { kind: "full" }
   | { kind: "verify-email" }
   | { kind: "field-errors" }
@@ -77,6 +78,10 @@ export function actionForSubmitError(code: string | null): SubmitErrorAction {
       return { kind: "prompt", mode: "consent", message: "Please confirm before submitting." };
     case "ALREADY_RESPONDED":
       return { kind: "already-responded" };
+    case "ACCESS_DENIED":
+    case "ACCESS_GOOGLE_REQUIRED":
+    case "ACCESS_RATE_LIMITED":
+      return { kind: "access" };
     case "FORM_FULL":
     case "FORM_CLOSED":
     case "FORM_UNAVAILABLE":
@@ -121,7 +126,14 @@ export function deletesPendingOn(code: string | null): boolean {
  */
 export function rotatesSubmissionKeyOn(code: string | null): boolean {
   if (code === null || code === "UNKNOWN" || code === "PARSE_ERROR") return false;
-  return !(code === "SIGNIN_REQUIRED" || code === "CONSENT_REQUIRED" || code === "EMAIL_NOT_VERIFIED");
+  return !(
+    code === "SIGNIN_REQUIRED" ||
+    code === "CONSENT_REQUIRED" ||
+    code === "EMAIL_NOT_VERIFIED" ||
+    code === "ACCESS_DENIED" ||
+    code === "ACCESS_GOOGLE_REQUIRED" ||
+    code === "ACCESS_RATE_LIMITED"
+  );
 }
 
 /** Errors on the paid path that must keep the saved payment triple (money was taken). */

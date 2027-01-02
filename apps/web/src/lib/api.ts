@@ -1,4 +1,5 @@
 import type { ManualPaymentStatus, ResponseRecord } from "../types";
+import type { AccessSupplied } from "./formAccess";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ?? "";
@@ -162,6 +163,12 @@ export const api = {
     });
   },
 
+  put<T>(path: string, data?: unknown): Promise<T> {
+    return request<T>(path, {
+      method: "PUT",
+      body: data ? JSON.stringify(data) : undefined,
+    });
+  },
   patch<T>(path: string, data?: unknown): Promise<T> {
     return request<T>(path, {
       method: "PATCH",
@@ -245,6 +252,7 @@ export async function createPaymentOrder(
     answers: Record<string, unknown>;
     email?: string;
     requestedAmount?: number;
+    access?: AccessSupplied;
   },
 ): Promise<{
   orderId: string;
@@ -278,9 +286,11 @@ export async function saveDraft(
     currentSection?: number;
     shuffleSeed?: string;
     token?: string;
+    access?: AccessSupplied;
   },
 ): Promise<{ token: string; expiresAt: string }> {
-  return publicPost(`/api/forms/public/${slug}/draft`, body);
+  // Authed so an identity-mode form (domain / email list) sees the account.
+  return publicAuthedPost(`/api/forms/public/${slug}/draft`, body);
 }
 
 // Load a saved draft by token. Rejects (ApiRequestError) on an unknown/expired

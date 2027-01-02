@@ -223,6 +223,14 @@ export type PublicForm = {
     requireVerifiedEmail: boolean;
     consentVersion: string;
   };
+  // "Who can respond" block derived by the server (never carries a list or code).
+  access?: {
+    mode: "anyone" | "domain" | "email_list" | "roll_list" | "code";
+    domains: string[];
+    googleOnly: boolean;
+    needsCode: boolean;
+    needsRoll: boolean;
+  };
   branding?: {
     workspaceName: string;
     logoUrl?: string | null;

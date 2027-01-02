@@ -83,6 +83,8 @@ import { scrollToSectionTop } from "../lib/sectionScroll";
 import { isAnswerMissing } from "../lib/questionTypes";
 import { answerableQuestions } from "../lib/questionKinds";
 import SignInPrompt, { type AuthSuccess } from "../components/respondent/SignInPrompt";
+import AccessGate from "../components/respondent/AccessGate";
+import { isIdentityMode, type AccessSupplied } from "../lib/formAccess";
 import StorageNotice from "../components/respondent/StorageNotice";
 import AlreadyRespondedCard from "../components/respondent/AlreadyRespondedCard";
 import { useRespondentFlow } from "../lib/useRespondentFlow";
@@ -235,6 +237,12 @@ export default function PublicFormPage() {
   // ── Respondent sign-in at submit ──
   // The identity flow (account, pending record, prompt, restore, auto-submit)
   // lives in useRespondentFlow; the page keeps owning the form state.
+  // "Who can respond": the access code / roll number the server accepted at the
+  // gate. It is sent again with the submit, order and draft calls (the server
+  // re-checks it every time) and kept in the pending record across the Google redirect.
+  const [accessChecked, setAccessChecked] = useState<AccessSupplied | null>(null);
+  const [gateError, setGateError] = useState("");
+  const [accessDenied, setAccessDenied] = useState<{ message: string; canSwitch: boolean } | null>(null);
   const pendingSnapshot = useMemo<PendingSnapshot>(
     () => ({
       answers,
@@ -244,8 +252,9 @@ export default function PublicFormPage() {
       respondentAmount,
       manualPay,
       resumeToken,
+      access: accessChecked,
     }),
-    [answers, email, history, shuffleSeed, respondentAmount, manualPay, resumeToken],
+    [answers, email, history, shuffleSeed, respondentAmount, manualPay, resumeToken, accessChecked],
   );
   const restoredFromPendingRef = useRef(false);
   const doSubmitRef = useRef<() => Promise<void>>(async () => {});
@@ -281,6 +290,7 @@ export default function PublicFormPage() {
       setRespondentAmount(record.respondentAmount);
       setManualPay(record.manualPay);
       if (record.resumeToken) setResumeToken(record.resumeToken);
+      if (record.access) setAccessChecked(record.access);
       const { history: restoredHistory } = clampResumeSection(
         loadedForm.schema.sections,
         restoredAnswers,
@@ -290,6 +300,10 @@ export default function PublicFormPage() {
     },
     autoSubmit: () => void doSubmitRef.current(),
   });
+  // Code and roll number forms show the gate instead of the questions until the
+  // server has accepted the value.
+  const showAccessGate =
+    !isEditing && (form?.access?.mode === "code" || form?.access?.mode === "roll_list") && accessChecked === null;
   // With "Shuffle question order" on, questions are reordered inside each
   // section only. Section order and jump rules are untouched.
   const sections = useMemo((): Section[] => {
@@ -628,6 +642,7 @@ export default function PublicFormPage() {
         currentSection: currentSectionIndex,
         ...(shuffleSeed ? { shuffleSeed } : {}),
         ...(resumeToken ? { token: resumeToken } : {}),
+        ...(accessChecked ? { access: accessChecked } : {}),
       });
       setResumeToken(result.token);
       setResumeLink(
@@ -701,6 +716,38 @@ export default function PublicFormPage() {
     );
   }
 
+  // A reused roll number is a 409 with no responseId (it belongs to someone else).
+  function isRollDuplicate(err: ApiRequestError): boolean {
+    const details = err.details as { responseId?: unknown } | undefined;
+    return form?.access?.mode === "roll_list" && typeof details?.responseId !== "string";
+  }
+  // Plain rejection from the "Who can respond" gate. A wrong code or roll number
+  // sends the respondent back to the gate with the message; for a Google
+  // account problem the card offers a different account.
+  function showAccessRejection(err: ApiRequestError) {
+    flow.hidePrompt();
+    const reason = (err.details as { reason?: string } | undefined)?.reason;
+    const viaGate = form?.access?.mode === "code" || form?.access?.mode === "roll_list";
+    if (viaGate && (err.code === "ALREADY_RESPONDED" || reason === "code" || reason === "roll")) {
+      setAccessChecked(null);
+      setGateError(err.message);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    setAccessDenied({ message: err.message, canSwitch: isIdentityMode(form?.access?.mode) });
+  }
+  async function verifyAccess(value: string): Promise<string | null> {
+    if (!slug || !form?.access) return null;
+    const supplied: AccessSupplied = form.access.mode === "code" ? { code: value } : { rollNumber: value };
+    try {
+      await publicAuthedPost(`/api/forms/public/${slug}/access-check`, { access: supplied });
+    } catch (err) {
+      return err instanceof ApiRequestError ? err.message : "Could not reach Qivo. Check your connection and try again.";
+    }
+    setGateError("");
+    setAccessChecked(supplied);
+    return null;
+  }
   // ALREADY_RESPONDED: show the already-responded screen with the stored response.
   async function showAlreadyResponded(err: ApiRequestError) {
     const details = err.details as { responseId?: string } | undefined;
@@ -770,6 +817,7 @@ export default function PublicFormPage() {
 
   async function doSubmit() {
     setSubmitError("");
+    setAccessDenied(null);
     setPaymentSaveFailed(false);
 
     // Format checks across every reached section's visible questions, plus the
@@ -849,8 +897,11 @@ export default function PublicFormPage() {
         manualPayment?: { utr: string; proofUrl?: string };
         turnstileToken?: string;
         submissionKey?: string;
+        access?: AccessSupplied;
       } = {
         answers: normalizeOtherAnswers(answers),
+        // Not sent on the edit route: the stored response already passed the gate.
+        ...(accessChecked && !isEditing ? { access: accessChecked } : {}),
         ...(form?.manualUpi?.enabled && !isEditing
           ? {
               manualPayment: {
@@ -997,6 +1048,7 @@ export default function PublicFormPage() {
           answers: normalizeOtherAnswers(answers),
           ...(collectEmail ? { email: normalizedEmail } : {}),
           ...(requestedAmount !== undefined ? { requestedAmount } : {}),
+          ...(accessChecked ? { access: accessChecked } : {}),
         });
         await loadRazorpayCheckout();
         if (!order.keyId || !window.Razorpay) {
@@ -1064,6 +1116,10 @@ export default function PublicFormPage() {
         const action = actionForSubmitError(err.code);
         if (action.kind === "prompt") {
           flow.promptFromServer(action.mode, action.message);
+          return;
+        }
+        if (action.kind === "access" || (action.kind === "already-responded" && isRollDuplicate(err))) {
+          showAccessRejection(err);
           return;
         }
         if (action.kind === "already-responded") {
@@ -1423,8 +1479,28 @@ export default function PublicFormPage() {
           </p>
         ) : null}
 
+        {/* Who can respond: what the respondent will be asked for. */}
+        {form.access?.mode === "domain" && form.access.domains.length > 0 ? (
+          <p className="access-note" role="note">
+            This form is only for people with a {form.access.domains.map((d) => `@${d}`).join(" or ")} email. You will
+            sign in with Google when you submit.
+          </p>
+        ) : null}
+        {form.access?.mode === "email_list" ? (
+          <p className="access-note" role="note">
+            This form is only for invited people. You will sign in with Google when you submit.
+          </p>
+        ) : null}
+        {showAccessGate && form.access ? (
+          <AccessGate
+            mode={form.access.mode === "code" ? "code" : "roll_list"}
+            onVerify={verifyAccess}
+            initialError={gateError}
+            accent={resolved.accent ?? form.branding?.primaryColor ?? null}
+          />
+        ) : null}
         {/* Form body */}
-        <form onSubmit={handleSubmit} noValidate className="public-form-body">
+        <form onSubmit={handleSubmit} noValidate className="public-form-body" hidden={showAccessGate || undefined}>
           {/* Section progress — themed to the form accent (see
               public-form-polish.css) and kept inside the form card so it reads
               as an intentional indicator, not a stray grey line at the top of
@@ -1665,6 +1741,23 @@ export default function PublicFormPage() {
             />
           ) : null}
 
+          {accessDenied ? (
+            <div className="access-denied" role="alert" data-testid="access-denied">
+              <p>{accessDenied.message}</p>
+              {accessDenied.canSwitch ? (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    setAccessDenied(null);
+                    void flow.notYou();
+                  }}
+                >
+                  Use a different account
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {/* Error */}
           {submitError ? (
             <p
@@ -1902,6 +1995,7 @@ export default function PublicFormPage() {
           redirectDisabledReason={flow.redirectDisabledReason}
           answersInMemoryOnly={flow.pending !== null && flow.redirectDisabledReason !== null}
           googleClientId={import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined}
+          googleOnly={form.access?.googleOnly === true}
           onAccept={() => {
             flow.onConsentAccepted();
             if (flow.promptMode === "consent") void submitAfterAuth();

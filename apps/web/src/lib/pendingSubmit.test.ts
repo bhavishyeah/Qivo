@@ -46,6 +46,20 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("pending record access field", () => {
+  it("keeps the verified access code / roll number through a write and read", () => {
+    const rec = createPending({
+      slug: "demo",
+      formId: "f1",
+      schemaVersion: 3,
+      snapshot: { ...snapshot, access: { rollNumber: "2021-CS-014" } },
+      promptOpen: true,
+    });
+    expect(persistPendingForNavigation(rec)).toBe(true);
+    expect(readPending(pendingKey("demo", rec.attemptId))?.access).toEqual({ rollNumber: "2021-CS-014" });
+    expect(withSnapshot(rec, { ...snapshot, access: null }).access).toBeNull();
+  });
+});
 describe("pending record", () => {
   it("round-trips every submission field and expires after 6 hours", () => {
     const rec = make();
