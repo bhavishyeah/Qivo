@@ -141,7 +141,11 @@ export function getActiveManualUpi(
   };
 }
 
-/** Own-key strip. Returns a NEW object without "manualPayment". Pure. */
+/**
+ * Own-key strip. Returns a NEW object without "manualPayment" (reported in
+ * `stripped`) and without "access" (server-built by the access gate, dropped
+ * silently). Pure.
+ */
 export function stripReservedMetadata(
   meta: Record<string, unknown> | undefined,
 ): { metadata: Record<string, unknown>; stripped: boolean } {
@@ -149,7 +153,7 @@ export function stripReservedMetadata(
   const stripped = Object.prototype.hasOwnProperty.call(meta, "manualPayment");
   const metadata: Record<string, unknown> = {};
   for (const key of Object.keys(meta)) {
-    if (key === "manualPayment") continue;
+    if (key === "manualPayment" || key === "access") continue;
     metadata[key] = meta[key];
   }
   return { metadata, stripped };

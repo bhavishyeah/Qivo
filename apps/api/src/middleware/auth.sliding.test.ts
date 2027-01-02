@@ -21,7 +21,7 @@ function row(overrides: Record<string, unknown>) {
     id: "s1",
     sliding: true,
     expiresAt: new Date(Date.now() + env.SESSION_SLIDING_DAYS * DAY),
-    user: { id: "u1", name: "Asha", email: "a@x.com", emailVerified: false, consentVersion: null },
+    user: { id: "u1", name: "Asha", email: "a@x.com", emailVerified: false, googleId: "g1", consentVersion: null },
     ...overrides,
   };
 }
@@ -32,6 +32,14 @@ beforeEach(() => {
 });
 
 describe("resolveSession", () => {
+  it("carries email and googleLinked for the access gate, and never the google id itself", async () => {
+    prismaMock.session.findUnique.mockResolvedValue(row({}));
+    const session = await resolveSession("raw-token");
+    expect(session!.user).toMatchObject({ email: "a@x.com", googleLinked: true });
+    expect(JSON.stringify(session)).not.toContain("g1");
+    prismaMock.session.findUnique.mockResolvedValue(row({ user: { id: "u1", name: "A", email: "a@x.com", emailVerified: true, googleId: null, consentVersion: null } }));
+    expect((await resolveSession("raw-token"))!.user.googleLinked).toBe(false);
+  });
   it("looks the session up by the SHA-256 hash of the token, never the raw token", async () => {
     prismaMock.session.findUnique.mockResolvedValue(row({}));
     await resolveSession("raw-token");

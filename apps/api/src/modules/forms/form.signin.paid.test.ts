@@ -10,6 +10,7 @@ vi.mock("./respondentSignin.js", async (importOriginal) => ({
 }));
 
 const prismaMock = vi.hoisted(() => ({
+  formAccess: { findUnique: vi.fn() },
   form: { findFirst: vi.fn() },
   formResponse: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), count: vi.fn() },
   formAnalytics: { create: vi.fn() },

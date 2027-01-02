@@ -32,6 +32,7 @@ import {
   trackEventSchema,
   responseCheckSchema,
   saveDraftSchema,
+  accessCheckSchema,
   loadDraftQuerySchema,
   deleteDraftBodySchema,
   emailDraftSchema,
@@ -112,7 +113,10 @@ import {
   deleteDraftByToken,
   getRespondentSigninState,
   getMyResponse,
+  checkFormAccess,
 } from "./form.service.js";
+import formAccessRouter from "./formAccess.routes.js";
+import { ACCESS_DENIED_FLAG, createAccessGuessLimiter } from "../../middleware/authRateLimits.js";
 import { recordSigninClientEvent, type ClientSigninEvent } from "./signinAnalytics.js";
 
 import { sendResumeLinkEmail } from "../../services/email.js";
@@ -121,6 +125,16 @@ const formRouter: ExpressRouter = Router();
 
 // Lucky draw (random winners): /api/forms/:formId/draws
 formRouter.use("/:formId/draws", drawRouter);
+// "Who can respond" organiser API: /api/forms/:formId/access
+formRouter.use("/:formId/access", formAccessRouter);
+// Failure-only limiter (wrong code / roll number) for the public gated endpoints.
+const accessGuessLimiter = createAccessGuessLimiter();
+/** Marks an ACCESS_DENIED so accessGuessLimiter counts this attempt as a failure. */
+function flagAccessDenied(res: { locals: Record<string, unknown> }, error: unknown): void {
+  if (error instanceof HttpError && error.code === "ACCESS_DENIED") {
+    res.locals[ACCESS_DENIED_FLAG] = true;
+  }
+}
 
 // List available templates for a workspace: built-ins + the workspace's custom
 // templates. Requires auth + a workspaceId. Kept FIRST (before GET /:formId) so
@@ -1699,11 +1713,38 @@ function callerOf(req: AuthenticatedRequest) {
   return req.user
     ? {
         id: req.user.id,
+        email: req.user.email,
+        googleLinked: req.user.googleLinked,
         emailVerified: req.user.emailVerified,
         consentVersion: req.user.consentVersion ?? null,
       }
     : undefined;
 }
+// Runs the sign-in and access gates without creating anything, so the page can
+// ask for the code or roll number before the form is filled.
+formRouter.post(
+  "/public/:slug/access-check",
+  accessGuessLimiter,
+  optionalAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const slug = req.params.slug;
+      if (typeof slug !== "string") {
+        res.status(400).json({
+          success: false,
+          error: { code: "INVALID_FORM_SLUG", message: "A valid form slug is required." },
+        });
+        return;
+      }
+      const input = accessCheckSchema.parse(req.body);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, data: await checkFormAccess(slug, input.access, callerOf(req)) });
+    } catch (error) {
+      flagAccessDenied(res, error);
+      next(error);
+    }
+  },
+);
 // Effective sign-in requirement for one form (platform switch AND form switch).
 // Lets an already-open page learn that a switch changed. Never cached.
 formRouter.get("/public/:slug/signin-state", async (req, res, next) => {
@@ -1803,7 +1844,9 @@ formRouter.post(
 // Save a draft. No token → create (returns a fresh token); valid token → update.
 formRouter.post(
   "/public/:slug/draft",
-  async (req, res, next) => {
+  accessGuessLimiter,
+  optionalAuth,
+  async (req: AuthenticatedRequest, res, next) => {
     try {
       const slug = req.params.slug;
       if (typeof slug !== "string") {
@@ -1814,10 +1857,11 @@ formRouter.post(
         return;
       }
       const input = saveDraftSchema.parse(req.body);
-      const data = await saveDraft(slug, input);
+      const data = await saveDraft(slug, input, callerOf(req));
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.status(201).json({ success: true, data });
     } catch (error) {
+      flagAccessDenied(res, error);
       next(error);
     }
   },
@@ -1909,6 +1953,7 @@ formRouter.post(
 // the amount is computed server-side from stored settings (never from the client).
 formRouter.post(
   "/public/:slug/payment/order",
+  accessGuessLimiter,
   optionalAuth,
   async (req: AuthenticatedRequest, res, next) => {
     try {
@@ -1927,10 +1972,12 @@ formRouter.post(
         ...(input.requestedAmount !== undefined
           ? { requestedAmount: input.requestedAmount }
           : {}),
+        ...(input.access !== undefined ? { access: input.access } : {}),
       }, callerOf(req));
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.json({ success: true, data });
     } catch (error) {
+      flagAccessDenied(res, error);
       next(error);
     }
   },
@@ -1990,6 +2037,7 @@ formRouter.post(
 
 formRouter.post(
   "/public/:slug/responses",
+  accessGuessLimiter,
   optionalAuth,
   verifyTurnstile,
   async (req: AuthenticatedRequest, res, next) => {
@@ -2028,6 +2076,7 @@ formRouter.post(
     ...(input.submissionKey !== undefined
       ? { submissionKey: input.submissionKey }
       : {}),
+    ...(input.access !== undefined ? { access: input.access } : {}),
   },
   callerOf(req),
 );
@@ -2045,6 +2094,7 @@ formRouter.post(
         },
       });
     } catch (error) {
+      flagAccessDenied(res, error);
       next(error);
     }
   },

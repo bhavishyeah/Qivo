@@ -9,6 +9,7 @@ export type AuthenticatedRequest = Request & {
     name: string;
     email: string;
     emailVerified?: boolean;
+    googleLinked?: boolean;
     consentVersion?: string | null;
   };
   sessionId?: string;
@@ -29,6 +30,7 @@ type ResolvedSession = {
     name: string;
     email: string;
     emailVerified: boolean;
+    googleLinked: boolean;
     consentVersion: string | null;
   };
 };
@@ -68,6 +70,7 @@ export async function resolveSession(token: string): Promise<ResolvedSession | n
       name: session.user.name,
       email: session.user.email,
       emailVerified: session.user.emailVerified,
+      googleLinked: Boolean(session.user.googleId),
       consentVersion: session.user.consentVersion,
     },
   };

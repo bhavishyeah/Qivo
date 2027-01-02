@@ -9,6 +9,7 @@ vi.hoisted(() => {
 const {
   createAuthFailLimiter,
   createAuthIpBackstop,
+  createAccessGuessLimiter,
   createPublicFormLimiters,
   createSignupLimiter,
 } = await import("./authRateLimits.js");
@@ -131,5 +132,37 @@ describe("public form limiters", () => {
     // ~5 anonymous calls per respondent at an event: 200 x 7 = 1400 > the old 1000.
     expect(env.RATE_LIMIT_PUBLIC_ANON_IP_MAX).toBeGreaterThanOrEqual(1400);
     expect(env.RATE_LIMIT_PUBLIC_IP_MAX).toBeGreaterThanOrEqual(env.RATE_LIMIT_PUBLIC_ANON_IP_MAX);
+  });
+});
+describe("accessGuessLimiter", () => {
+  function guessApp(limit: number) {
+    const app = express();
+    app.set("trust proxy", true);
+    app.use(express.json());
+    app.post("/public/:slug/check", createAccessGuessLimiter(limit), (req, res) => {
+      if ((req.body as { bad?: boolean }).bad) {
+        res.locals["accessDenied"] = true;
+        return void res.status(403).json({ success: false });
+      }
+      res.json({ success: true });
+    });
+    return app;
+  }
+  const send = (app: express.Express, slug: string, bad: boolean, ip = "10.1.1.1") =>
+    request(app).post(`/public/${slug}/check`).set("X-Forwarded-For", ip).send({ bad });
+  it("counts only access denials: successes never fill the bucket", async () => {
+    const app = guessApp(3);
+    for (let i = 0; i < 10; i++) expect((await send(app, "f", false)).status).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await send(app, "f", true)).status).toBe(403);
+    expect((await send(app, "f", true)).status).toBe(429);
+    expect((await send(app, "f", false)).status).toBe(429);
+  });
+  it("is keyed per IP and per form slug", async () => {
+    const app = guessApp(2);
+    await send(app, "one", true);
+    await send(app, "one", true);
+    expect((await send(app, "one", true)).status).toBe(429);
+    expect((await send(app, "two", true)).status).toBe(403);
+    expect((await send(app, "one", true, "10.9.9.9")).status).toBe(403);
   });
 });

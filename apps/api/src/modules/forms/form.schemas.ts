@@ -443,6 +443,13 @@ export const reorderQuestionsSchema = z.object({
 export const reorderSectionsSchema = z.object({
   sectionIds: z.array(z.string().min(1)).min(1).max(SECTIONS_PER_FORM_MAX),
 });
+// Respondent-supplied "who can respond" values (code or roll number).
+export const accessBodySchema = z
+  .strictObject({
+    code: z.string().max(40).optional(),
+    rollNumber: z.string().max(100).optional(),
+  })
+  .optional();
 export const submitResponseSchema = z.object({
   answers: z.record(z.string(), z.unknown()),
   email: z.email().optional(),
@@ -464,6 +471,9 @@ export const submitResponseSchema = z.object({
   // Client-minted idempotency key. Honoured only when the response is stored
   // with an account (sign-in required); ignored otherwise.
   submissionKey: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
+  // "Who can respond": access code or roll number. Checked by the server gate,
+  // never stored with the response.
+  access: accessBodySchema,
 });
 
 // Body for POST /public/:slug/payment/order. The respondent's answers + email
@@ -477,7 +487,10 @@ export const paymentOrderSchema = z.object({
   // authoritative per-form min/max check happens in the service (Zod can't see
   // stored settings). Ignored entirely in fixed mode.
   requestedAmount: PAISE.optional(),
+  access: accessBodySchema,
 });
+// Body for POST /public/:slug/access-check.
+export const accessCheckSchema = z.object({ access: accessBodySchema });
 
 // Body for the pre-Checkout duplicate pre-check (POST /public/:slug/response-check).
 // Boolean-only response; same email rule as submit.
@@ -488,7 +501,7 @@ export const responseCheckSchema = z.object({
 export type ResponseCheckInput = z.infer<typeof responseCheckSchema>;
 
 export const editResponseSchema = submitResponseSchema
-  .omit({ manualPayment: true })
+  .omit({ manualPayment: true, access: true })
   .extend({
   editToken: z.string().min(1).max(2000),
 });
@@ -534,6 +547,8 @@ export const saveDraftSchema = z
     token: z.string().min(1).max(200).optional(),
     // Per-respondent shuffle seed, so a resumed draft keeps the same order.
     shuffleSeed: z.string().min(1).max(100).optional(),
+    // "Who can respond": checked by the gate, never stored with the draft.
+    access: accessBodySchema,
   })
   .refine((b) => JSON.stringify(b.answers).length <= MAX_DRAFT_ANSWERS_CHARS, {
     message: "Draft is too large to save.",

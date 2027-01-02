@@ -8,6 +8,7 @@ vi.mock("./respondentSignin.js", async (importOriginal) => ({
   getPlatformRespondentSignin: vi.fn().mockResolvedValue({ enabled: false, requireVerifiedEmail: false }),
 }));
 const prismaMock = vi.hoisted(() => ({
+  formAccess: { findUnique: vi.fn() },
   form: { findFirst: vi.fn(), update: vi.fn() },
   formResponse: {
     findFirst: vi.fn(),

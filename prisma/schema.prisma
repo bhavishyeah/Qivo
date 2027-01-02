@@ -255,6 +255,8 @@ model Form {
   drafts    FormDraft[]
   reports   FormReport[]
   draws     FormDraw[]
+  access    FormAccess?
+  accessEntries FormAccessEntry[]
 
   @@index([workspaceId])
   @@index([folderId])
@@ -262,6 +264,31 @@ model Form {
   @@index([ownerId])
   @@index([status])
   @@index([deletedAt])
+}
+
+model FormAccess {
+  formId    String   @id
+  mode      String   @default("anyone")
+  domains   Json?
+  codeHash  String?
+  codeSalt  String?
+  updatedAt DateTime @updatedAt
+
+  form Form @relation(fields: [formId], references: [id], onDelete: Cascade)
+}
+
+model FormAccessEntry {
+  id        String   @id @default(cuid())
+  formId    String
+  kind      String
+  key       String
+  label     String
+  createdAt DateTime @default(now())
+
+  form Form @relation(fields: [formId], references: [id], onDelete: Cascade)
+
+  @@unique([formId, kind, key])
+  @@index([formId, kind])
 }
 
 model FormDraft {

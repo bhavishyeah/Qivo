@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // `form` and `formDraft` delegates; `payment` is included so we can assert the
 // save-draft path NEVER creates a payment order/row.
 const prismaMock = vi.hoisted(() => ({
+  formAccess: { findUnique: vi.fn() },
   form: { findFirst: vi.fn() },
   formDraft: {
     findUnique: vi.fn(),

@@ -80,6 +80,30 @@ export function createSignupLimiter(limit = env.RESPONDENT_SIGNUP_LIMIT_PER_HOUR
   });
 }
 
+/** Set on `res.locals` by public routes that caught an ACCESS_DENIED. */
+export const ACCESS_DENIED_FLAG = "accessDenied";
+const ACCESS_GUESS_WINDOW_MS = 10 * 60 * 1000;
+/**
+ * Failure-only limiter for guessing an access code or roll number: key is IP +
+ * form slug, and only responses flagged as access denials count, so a class of
+ * students who get in first time never fill the bucket.
+ */
+export function createAccessGuessLimiter(limit = 20): RequestHandler {
+  return rateLimit({
+    windowMs: ACCESS_GUESS_WINDOW_MS,
+    limit,
+    keyGenerator: (req) => {
+      const slug = (req.params as Record<string, string | undefined>)["slug"] ?? "";
+      return `${ipKeyGenerator(req.ip ?? "")}|${slug}`;
+    },
+    validate: { keyGeneratorIpFallback: false },
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (_req, res) => res.locals[ACCESS_DENIED_FLAG] !== true,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: body("ACCESS_RATE_LIMITED", "Too many wrong attempts. Please wait a few minutes and try again."),
+  });
+}
 /** Bearer token (hashed) when present, otherwise the normalised client IP. */
 export function publicLimiterKey(req: Request): string {
   const header = req.get("Authorization");

@@ -37,6 +37,14 @@ import {
   type SubmitCaller,
 } from "./respondentGuards.js";
 import { getSigninFunnel } from "./signinAnalytics.js";
+import {
+  accessAccountKey,
+  assertAccessSatisfied,
+  getFormAccess,
+  publicAccessBlock,
+  rollAlreadyUsed,
+  type AccessSupplied,
+} from "./formAccess.js";
 import { getGatedAllowance, lockActiveForms } from "../entitlements/entitlements.service.js";
 import { sanitizeSettingsForEntitlements } from "../entitlements/entitlements.sanitize.js";
 import { signUpload, type CloudinarySignature } from "../../services/cloudinary.js";
@@ -2102,9 +2110,11 @@ export async function getPublicForm(
   void requireRespondentSignin;
   // Effective sign-in requirement (platform switch AND form switch), computed here
   // so the public page and the submit endpoint agree.
+  const access = await getFormAccess(form.id);
   const respondentSignin = resolveRespondentSignin(
     await getPlatformRespondentSignin(),
     schema.settings,
+    access,
   );
   void responseNotification;
   void sendConfirmationEmail;
@@ -2138,6 +2148,9 @@ export async function getPublicForm(
       requireVerifiedEmail: respondentSignin.requireVerifiedEmail,
       consentVersion: CURRENT_CONSENT_VERSION,
     },
+    // Derived "who can respond" block: the mode and (for the domain mode) the
+    // domain names only. Never the approved list, the code or its hash.
+    access: publicAccessBlock(access),
     branding: {
       workspaceName: form.workspace.name,
       logoUrl: form.workspace.logoUrl,
@@ -2241,6 +2254,7 @@ export async function createPaymentOrder(
     answers: Record<string, unknown>;
     email?: string | undefined;
     requestedAmount?: number | undefined;
+    access?: AccessSupplied;
   },
   caller?: SubmitCaller,
 ) {
@@ -2261,9 +2275,13 @@ export async function createPaymentOrder(
   const payment = schema.settings.payment;
   // Sign-in gate BEFORE validation, Razorpay or any Payment row, so every
   // payment is tied to an account when sign-in is required.
-  const signin = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings);
+  const access = await getFormAccess(form.id);
+  const signin = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings, access);
   assertSigninSatisfied(signin, caller);
-  if (caller && guardsOneResponsePerAccount(signin, schema.settings)) {
+  // Access gate (also before the payment.enabled check): a rejected person never
+  // gets an order, a Payment row or any validation feedback.
+  await assertAccessSatisfied(access, form.id, caller, input.access);
+  if (caller && guardsOneResponsePerAccount(signin, schema.settings, access)) {
     const prior = await prisma.formResponse.findFirst({
       where: { formId: form.id, respondentId: caller.id },
       select: { id: true },
@@ -3665,6 +3683,7 @@ export async function submitFormResponse(
       | { utr: string; proofUrl?: string | undefined }
       | undefined;
     submissionKey?: string | undefined;
+    access?: AccessSupplied;
   },
   caller?: SubmitCaller,
 ) {
@@ -3714,15 +3733,26 @@ export async function submitFormResponse(
   // Respondent sign-in gate. The server recomputes the requirement from the
   // database on every call; the client never decides. Runs before any payment
   // verification, payment lookup or answer validation.
+  const access = await getFormAccess(form.id);
   const resolvedSignin: ResolvedRespondentSignin = resolveRespondentSignin(
     await getPlatformRespondentSignin(),
     schema.settings,
+    access,
   );
   assertSigninSatisfied(resolvedSignin, caller);
+  // Access gate, authoritative: runs before payment verification, validation
+  // and any write. The "roll already used" check is done below, after the
+  // idempotent replay lookup, so a retry of a stored response still replays.
+  const verifiedAccess = await assertAccessSatisfied(access, form.id, caller, input.access, {
+    skipUsedCheck: true,
+  });
   // The account is stored on the response ONLY when the requirement is effective.
   const respondentId = resolvedSignin.required && caller ? caller.id : undefined;
-  const accountKey =
-    caller && guardsOneResponsePerAccount(resolvedSignin, schema.settings) ? caller.id : null;
+  const oneResponsePerAccount = Boolean(
+    caller && guardsOneResponsePerAccount(resolvedSignin, schema.settings, access),
+  );
+  const rollAccountKey = accessAccountKey(access, input.access);
+  const accountKey = rollAccountKey ?? (oneResponsePerAccount && caller ? caller.id : null);
   const replayResult = (row: Awaited<ReturnType<typeof prisma.formResponse.create>>) => ({
     ...row,
     quizScore: computeQuizScore(schema, row.answers as Record<string, unknown>),
@@ -3970,7 +4000,7 @@ if (respondentId !== undefined) {
       throw submissionKeyConflict();
     }
   }
-  if (accountKey !== null) {
+  if (oneResponsePerAccount) {
     const prior = await prisma.formResponse.findFirst({
       where: { formId: form.id, respondentId },
       select: { id: true },
@@ -3985,6 +4015,13 @@ if (respondentId !== undefined) {
     }
   }
 }
+if (rollAccountKey !== null) {
+  const usedRoll = await prisma.formResponse.findUnique({
+    where: { formId_accountKey: { formId: form.id, accountKey: rollAccountKey } },
+    select: { id: true },
+  });
+  if (usedRoll) throw rollAlreadyUsed();
+}
 const responseMetadata: Record<
   string,
   unknown
@@ -3997,6 +4034,7 @@ const responseMetadata: Record<
     : {}),
   // Server-built, spread LAST so nothing from the client can override it.
   ...(manualRecord ? { manualPayment: manualRecord } : {}),
+  ...(verifiedAccess.mode !== "anyone" ? { access: verifiedAccess } : {}),
 };
 
 // For single-response forms, set respondentEmail so the DB unique index
@@ -4366,6 +4404,9 @@ function computeEditToken(
  * emails, no analytics submission event, and no respondentEmail/duplicate
  * changes — an edit is a correction, not a new submission.
  */
+// Access gate (plan decision 9): deliberately NOT re-checked here. The signed
+// edit token is bound to a response that already passed the gate, and the
+// verified roll key / account key are never writable from the edit body.
 export async function editFormResponse(
   slug: string,
   responseId: string,
@@ -5231,7 +5272,7 @@ export async function getTemplatePreviewForWorkspace(
     id: addCustomTemplatePrefix(row.id),
     name: row.name,
     description: row.description,
-    category: row.category,
+    category: row.category ?? "Custom",
     custom: true,
     schema: getFormSchema(row.schema),
   });
@@ -6274,8 +6315,13 @@ async function getPartialSaveForm(slug: string): Promise<{ id: string }> {
 export async function saveDraft(
   slug: string,
   input: SaveDraftInput,
+  caller?: SubmitCaller,
 ): Promise<{ token: string; expiresAt: Date }> {
   const form = await getPartialSaveForm(slug);
+  // Outsiders cannot use the draft storage of a restricted form. The access
+  // values are checked here and never stored with the draft.
+  const access = await getFormAccess(form.id);
+  await assertAccessSatisfied(access, form.id, caller, input.access);
 
   // The shuffle seed rides inside the stored answers JSON under a reserved key
   // (no migration). loadDraft strips it; it is never a real answer.
@@ -6422,7 +6468,7 @@ export async function deleteExpiredDrafts(): Promise<number> {
 export async function getRespondentSigninState(slug: string): Promise<{ required: boolean }> {
   const form = await prisma.form.findFirst({
     where: { slug, deletedAt: null, status: "PUBLISHED", ...NOT_ORG_SUSPENDED },
-    select: { schema: true },
+    select: { id: true, schema: true },
   });
   if (!form) {
     const error = new Error("Published form not found.");
@@ -6430,8 +6476,37 @@ export async function getRespondentSigninState(slug: string): Promise<{ required
     throw error;
   }
   const schema = getFormSchema(form.schema);
-  const resolved = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings);
+  const access = await getFormAccess(form.id);
+  const resolved = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings, access);
   return { required: resolved.required };
+}
+
+/**
+ * Pre-check for the respondent page: runs the same sign-in and access gates as
+ * submit (without creating anything) so the page can ask for the code or roll
+ * number before the form is filled. Returns `{ ok: true }` or throws the same
+ * 401/403/409 errors.
+ */
+export async function checkFormAccess(
+  slug: string,
+  supplied: AccessSupplied,
+  caller?: SubmitCaller,
+): Promise<{ ok: true }> {
+  const form = await prisma.form.findFirst({
+    where: { slug, deletedAt: null, status: "PUBLISHED", ...NOT_ORG_SUSPENDED },
+    select: { id: true, schema: true },
+  });
+  if (!form) {
+    const error = new Error("Published form not found.");
+    error.name = "PUBLIC_FORM_NOT_FOUND";
+    throw error;
+  }
+  const schema = getFormSchema(form.schema);
+  const access = await getFormAccess(form.id);
+  const resolved = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings, access);
+  assertSigninSatisfied(resolved, caller);
+  await assertAccessSatisfied(access, form.id, caller, supplied);
+  return { ok: true };
 }
 
 /**
@@ -6462,8 +6537,9 @@ export async function getMyResponse(slug: string, userId: string, responseId?: s
       throw error;
     }
   } else {
-    const resolved = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings);
-    if (!guardsOneResponsePerAccount(resolved, schema.settings)) return { responded: false as const };
+    const access = await getFormAccess(form.id);
+    const resolved = resolveRespondentSignin(await getPlatformRespondentSignin(), schema.settings, access);
+    if (!guardsOneResponsePerAccount(resolved, schema.settings, access)) return { responded: false as const };
     response = await prisma.formResponse.findFirst({
       where: { formId: form.id, respondentId: userId },
       orderBy: { submittedAt: "desc" },

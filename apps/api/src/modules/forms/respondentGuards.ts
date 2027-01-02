@@ -3,12 +3,16 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { HttpError } from "../../utils/httpError.js";
 import { hasCurrentConsent } from "../auth/consent.js";
 import type { ResolvedRespondentSignin } from "./respondentSignin.js";
+import { rollAlreadyUsed } from "./formAccess.js";
 
 /** The signed-in account behind a submit or order request (from optionalAuth). */
 export type SubmitCaller = {
   id: string;
   emailVerified?: boolean | undefined;
   consentVersion?: string | null | undefined;
+  /** Account email and whether a Google account is linked (for the access gate). */
+  email?: string | undefined;
+  googleLinked?: boolean | undefined;
 };
 
 type FormResponseRow = Awaited<ReturnType<typeof prisma.formResponse.create>>;
@@ -112,7 +116,11 @@ export async function classifyInsertConflict(
       where: { formId_accountKey: { formId: args.formId, accountKey: args.accountKey } },
       select: { id: true },
     });
-    if (row) throw alreadyResponded(row.id);
+    if (row) {
+      // A roll number key must never reveal another person's response id.
+      if (args.accountKey.startsWith("roll:")) throw rollAlreadyUsed();
+      throw alreadyResponded(row.id);
+    }
   }
 }
 

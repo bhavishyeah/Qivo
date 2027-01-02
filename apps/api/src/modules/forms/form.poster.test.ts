@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // form.service.ts returns the right typed error and leaves grandfathered paths open.
 const prismaMock = vi.hoisted(() => {
   const m = {
+    formAccess: { findUnique: vi.fn() },
     form: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), findMany: vi.fn() },
     formVersion: { create: vi.fn(), findFirst: vi.fn() },
     formTemplate: { findFirst: vi.fn(), create: vi.fn() },

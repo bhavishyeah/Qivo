@@ -1,8 +1,8 @@
-import { Router } from "express";
+import { Router, type Router as ExpressRouter } from "express";
 import { TEMPLATES, buildTemplatePreview, getBuiltInTemplate } from "./templates.js";
 // Public, read-only built-in template gallery (no auth). Mounted at
 // /api/templates behind the public rate limiters in app.ts.
-const templatesRouter = Router();
+const templatesRouter: ExpressRouter = Router();
 const CACHE = "public, max-age=300";
 templatesRouter.get("/", (_req, res) => {
   const templates = TEMPLATES.map((t) => {

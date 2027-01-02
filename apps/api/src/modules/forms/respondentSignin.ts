@@ -64,11 +64,19 @@ export function formRequiresSignin(settings: SettingsLike): boolean {
   return settings?.requireRespondentSignin !== false;
 }
 
+type AccessLike = { mode: string } | null | undefined;
+/** Domain and email-list forms identify people, so they are never anonymous. */
+function accessForcesSignin(access: AccessLike): boolean {
+  return access?.mode === "domain" || access?.mode === "email_list";
+}
 export function resolveRespondentSignin(
   platform: PlatformRespondentSignin,
   settings: SettingsLike,
+  access?: AccessLike,
 ): ResolvedRespondentSignin {
-  const required = platform.enabled && formRequiresSignin(settings);
+  // Fail closed: an identity-restricted form requires sign-in even when the
+  // per-form or the platform switch is off.
+  const required = accessForcesSignin(access) || (platform.enabled && formRequiresSignin(settings));
   return { required, requireVerifiedEmail: required && platform.requireVerifiedEmail };
 }
 
@@ -80,6 +88,9 @@ export function resolveRespondentSignin(
 export function guardsOneResponsePerAccount(
   resolved: ResolvedRespondentSignin,
   settings: SettingsLike,
+  access?: AccessLike,
 ): boolean {
+  // An approved email list allows one response per account, whatever the setting.
+  if (access?.mode === "email_list") return resolved.required;
   return resolved.required && settings?.allowMultipleResponses === false;
 }
