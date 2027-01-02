@@ -108,6 +108,9 @@ export default function LandingPage() {
               <li className="l-nav-anchor">
                 <a href="#india">India</a>
               </li>
+              <li className="l-nav-anchor">
+                <Link to="/templates">Templates</Link>
+              </li>
               <li>
                 <ThemeToggle />
               </li>

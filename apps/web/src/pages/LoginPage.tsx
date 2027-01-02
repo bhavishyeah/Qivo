@@ -2,6 +2,7 @@ import { useState, useEffect, type FormEvent } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { api, ApiRequestError, setToken } from "../lib/api";
 import AuthLayout from "../components/AuthLayout";
+import { authSearch, safeNext } from "../lib/safeNext";
 
 declare global {
   interface Window {
@@ -20,6 +21,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const inviteToken = new URLSearchParams(location.search).get("invite");
+  const nextPath = safeNext(new URLSearchParams(location.search).get("next"));
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -37,7 +39,7 @@ export default function LoginPage() {
       navigate(
         inviteToken
           ? `/accept-invite?token=${encodeURIComponent(inviteToken)}`
-          : "/dashboard",
+          : (nextPath ?? "/dashboard"),
       );
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "Google sign-in failed.");
@@ -108,9 +110,7 @@ export default function LoginPage() {
       navigate(
         inviteToken
           ? `/accept-invite?token=${encodeURIComponent(inviteToken)}`
-          : respondentOnly
-            ? "/me/registrations"
-            : "/dashboard",
+          : (nextPath ?? (respondentOnly ? "/me/registrations" : "/dashboard")),
       );
     } catch (err) {
       setError(
@@ -128,7 +128,7 @@ export default function LoginPage() {
       footer={
         <>
           Don't have an account?{" "}
-          <Link to={inviteToken ? `/signup?invite=${inviteToken}` : "/signup"}>Sign up</Link>
+          <Link to={`/signup${authSearch(inviteToken, nextPath)}`}>Sign up</Link>
           <span className="auth-sep" aria-hidden="true">
             /
           </span>

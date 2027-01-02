@@ -26,6 +26,7 @@ import { captureServerError } from "./services/monitoring.js";
 import { zodErrorMessage, zodIssueDetails } from "./utils/zodMessage.js";
 import authRouter from "./modules/auth/auth.routes.js";
 import formRouter from "./modules/forms/form.routes.js";
+import templatesRouter from "./modules/forms/templates.routes.js";
 import formShareRouter from "./modules/formShares/formShare.routes.js";
 import inviteRouter from "./modules/formShares/invite.routes.js";
 import folderRouter from "./modules/folders/folder.routes.js";
@@ -219,6 +220,8 @@ app.use("/api", csrfProtection(allowedOrigins));
 // GET /shared-with-me resolves before formRouter's parameterized GET /:formId.
 app.use("/api/forms", formShareRouter);
 app.use("/api/forms", formRouter);
+// Public read-only built-in templates gallery (same limiters as public forms).
+app.use("/api/templates", publicFormIpBackstop, publicFormLimiter, templatesRouter);
 app.use("/api/invites", inviteRouter);
 app.use("/api/folders", folderRouter);
 app.use("/api/members", memberRouter);

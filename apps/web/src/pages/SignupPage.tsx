@@ -3,11 +3,13 @@ import { Link, useNavigate, useLocation } from "react-router-dom";
 import { api, ApiRequestError, setToken } from "../lib/api";
 import AuthLayout from "../components/AuthLayout";
 import TurnstileWidget from "../components/TurnstileWidget";
+import { authSearch, safeNext } from "../lib/safeNext";
 
 export default function SignupPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const inviteToken = new URLSearchParams(location.search).get("invite");
+  const nextPath = safeNext(new URLSearchParams(location.search).get("next"));
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -33,7 +35,7 @@ export default function SignupPage() {
       navigate(
         inviteToken
           ? `/accept-invite?token=${encodeURIComponent(inviteToken)}`
-          : "/dashboard",
+          : (nextPath ?? "/dashboard"),
       );
     } catch (err) {
       setError(
@@ -55,7 +57,7 @@ export default function SignupPage() {
       footer={
         <>
           Already have an account?{" "}
-          <Link to={inviteToken ? `/login?invite=${inviteToken}` : "/login"}>Log in</Link>
+          <Link to={`/login${authSearch(inviteToken, nextPath)}`}>Log in</Link>
         </>
       }
     >

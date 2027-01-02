@@ -51,6 +51,9 @@ export default function LandingFooter({ home = "" }: LandingFooterProps) {
                 <li>
                   <Link to="/plans">Plans</Link>
                 </li>
+                <li>
+                  <Link to="/templates">Templates</Link>
+                </li>
               </ul>
             </div>
             <div>

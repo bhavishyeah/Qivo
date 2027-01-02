@@ -37,7 +37,6 @@ import {
   emailDraftSchema,
 } from "./form.schemas.js";
 
-import { TEMPLATES } from "./templates.js";
 import drawRouter from "./draw.routes.js";
 import { HttpError } from "../../utils/httpError.js";
 import { parseRuleFilterParams } from "./answerRules.js";
@@ -99,6 +98,8 @@ import {
   updateFormPoster,
   saveFormAsTemplate,
   listTemplatesForWorkspace,
+  createFormFromBuiltInTemplate,
+  getTemplatePreviewForWorkspace,
   createFormFromCustomTemplate,
   deleteTemplate,
   isCustomTemplateId,
@@ -155,6 +156,43 @@ formRouter.get(
   },
 );
 
+// Read-only preview of a built-in or workspace template for a workspace member.
+// Registered before GET /:formId (defensive: the literal `templates` segment).
+formRouter.get(
+  "/templates/:id/preview",
+  requireAuth,
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (!req.user) {
+        res.status(401).json({
+          success: false,
+          error: { code: "UNAUTHENTICATED", message: "Authentication is required." },
+        });
+        return;
+      }
+      const workspaceId = req.query.workspaceId;
+      if (typeof workspaceId !== "string" || workspaceId.length === 0) {
+        res.status(400).json({
+          success: false,
+          error: { code: "INVALID_WORKSPACE_ID", message: "A valid workspace ID is required." },
+        });
+        return;
+      }
+      const id = req.params.id;
+      if (typeof id !== "string" || id.length === 0 || id.length > 100) {
+        res.status(400).json({
+          success: false,
+          error: { code: "INVALID_TEMPLATE", message: "A valid template ID is required." },
+        });
+        return;
+      }
+      const template = await getTemplatePreviewForWorkspace(workspaceId, id, req.user.id);
+      res.json({ success: true, data: { template } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 // Delete a custom template. Registered BEFORE DELETE /:formId / GET /:formId so
 // the literal `templates` segment isn't captured by the :formId param.
 formRouter.delete(
@@ -262,40 +300,17 @@ formRouter.post(
         return;
       }
 
-      const template = TEMPLATES.find((t) => t.id === templateId);
-      if (!template) {
-        res.status(404).json({
-          success: false,
-          error: { code: "TEMPLATE_NOT_FOUND", message: "Template not found." },
-        });
-        return;
-      }
-
-      // Create the form
-      const form = await createForm({
+      // Built-in template: full schema copy with fresh ids and plan entitlements.
+      const { form, notice } = await createFormFromBuiltInTemplate({
+        templateId,
         workspaceId: input.workspaceId,
         ownerId: req.user.id,
         title: input.title,
         ...(input.description !== undefined ? { description: input.description } : {}),
       });
-
-      // Add questions from template
-      for (const q of template.questions) {
-        await createQuestion(form.id, req.user.id, {
-          label: q.label,
-          type: q.type,
-          required: q.required,
-          ...(q.options ? { options: q.options } : {}),
-          ...(q.settings ? { settings: q.settings } : {}),
-        });
-      }
-
-      // Re-fetch the form to get updated schema
-      const updatedForm = await getForm(form.id, req.user.id);
-
       res.status(201).json({
         success: true,
-        data: { form: updatedForm },
+        data: { form, ...(notice !== undefined ? { notice } : {}) },
       });
     } catch (error) {
       next(error);

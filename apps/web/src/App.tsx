@@ -30,6 +30,7 @@ const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const SharedWithMePage = lazy(() => import("./pages/SharedWithMePage"));
 const CreateFormPage = lazy(() => import("./pages/CreateFormPage"));
+const TemplatesPage = lazy(() => import("./pages/TemplatesPage"));
 const FormEditorPage = lazy(() => import("./pages/FormEditorPage"));
 const FormSharePage = lazy(() => import("./pages/FormSharePage"));
 const FormPreviewPage = lazy(() => import("./pages/FormPreviewPage"));
@@ -118,6 +119,7 @@ function App() {
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/plans" element={<PlansPage />} />
+        <Route path="/templates" element={<TemplatesPage />} />
 
         {/* Public form routes */}
         <Route path="/f/:slug" element={<PublicFormPage />} />

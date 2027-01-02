@@ -100,7 +100,7 @@ import {
   type ManualPaymentRecord,
   type ManualPaymentStatus,
 } from "./manualPayment.js";
-import { TEMPLATES } from "./templates.js";
+import { TEMPLATES, buildTemplatePreview, getBuiltInTemplate } from "./templates.js";
 import { winnerIds as drawWinnerIds } from "./draw.service.js";
 import {
   assertRulesMatchQuestions,
@@ -307,7 +307,7 @@ function normalizeTheme(theme: {
   };
 }
 
-type FormSchema = {
+export type FormSchema = {
   version: number;
   sections: FormSection[];
   settings: {
@@ -5020,7 +5020,9 @@ export async function listTemplatesForWorkspace(
     name: t.name,
     description: t.description,
     category: t.category,
-    questionCount: t.questions.length,
+    questionCount: countSnapshotQuestions(t.schema),
+    hasPayment: t.hasPayment,
+    posterTagline: t.schema.settings.poster?.tagline ?? null,
     custom: false as const,
   }));
 
@@ -5130,6 +5132,110 @@ export async function createFormFromCustomTemplate(input: {
   return form;
 }
 
+const BUILT_IN_PAYMENT_NOTICE =
+  "This template has a registration fee. Payments are off on your plan, so the fee is kept as text only. Turn payments on later in the form settings.";
+/**
+ * Create a new DRAFT form from a built-in template. Mirrors
+ * createFormFromCustomTemplate: membership, VIEWER block, workspace writable,
+ * fresh ids, plan entitlements. Razorpay also needs the payments allow-list;
+ * when the fee ends up switched off the result carries a `notice`. The form is a
+ * DRAFT, so the active-form cap still applies when it is published.
+ */
+export async function createFormFromBuiltInTemplate(input: {
+  templateId: string;
+  workspaceId: string;
+  ownerId: string;
+  title: string;
+  description?: string | undefined;
+}): Promise<{ form: Awaited<ReturnType<typeof prisma.form.create>>; notice?: string }> {
+  const membership = await getMembership(input.workspaceId, input.ownerId);
+  if (!membership) {
+    const error = new Error("Workspace not found.");
+    error.name = "WORKSPACE_NOT_FOUND";
+    throw error;
+  }
+  if (membership.role === "VIEWER") {
+    throw forbiddenError("You do not have permission to create forms.");
+  }
+  await assertWorkspaceWritable(prisma, input.workspaceId, { id: input.ownerId });
+  const template = getBuiltInTemplate(input.templateId);
+  if (!template) {
+    throw templateNotFoundError();
+  }
+  const rebuilt = rebuildSchemaWithFreshIds(template.schema);
+  const allowance = await getGatedAllowance(prisma, input.workspaceId, { id: input.ownerId });
+  const paymentsAllowed = await isWorkspacePaymentsAllowed(input.workspaceId);
+  const schema: FormSchema = {
+    ...rebuilt,
+    settings: sanitizeSettingsForEntitlements(rebuilt.settings, {
+      manualUpi: allowance.manualUpi,
+      razorpay: allowance.razorpay && paymentsAllowed,
+    }),
+  };
+  const form = await prisma.form.create({
+    data: {
+      workspaceId: input.workspaceId,
+      ownerId: input.ownerId,
+      title: input.title.trim(),
+      description: input.description?.trim() || null,
+      slug: createFormSlug(input.title),
+      status: "DRAFT",
+      schema: toPrismaJson(schema),
+    },
+  });
+  void logAction({
+    workspaceId: input.workspaceId,
+    userId: input.ownerId,
+    action: "FORM_CREATED",
+    entityType: "form",
+    entityId: form.id,
+    metadata: { title: form.title },
+  }).catch((err) => console.error("logAction FORM_CREATED failed:", err));
+  const paymentOff = template.hasPayment && schema.settings.payment?.enabled !== true;
+  return paymentOff ? { form, notice: BUILT_IN_PAYMENT_NOTICE } : { form };
+}
+/**
+ * Read-only preview of a built-in or workspace template for a member of the
+ * workspace. A non-member gets WORKSPACE_NOT_FOUND; an unknown id or one from
+ * another workspace gets TEMPLATE_NOT_FOUND.
+ */
+export async function getTemplatePreviewForWorkspace(
+  workspaceId: string,
+  rawId: string,
+  userId: string,
+) {
+  const membership = await getMembership(workspaceId, userId);
+  if (!membership) {
+    const error = new Error("Workspace not found.");
+    error.name = "WORKSPACE_NOT_FOUND";
+    throw error;
+  }
+  if (!isCustomTemplateId(rawId)) {
+    const builtIn = getBuiltInTemplate(rawId);
+    if (!builtIn) throw templateNotFoundError();
+    return buildTemplatePreview({
+      id: builtIn.id,
+      name: builtIn.name,
+      description: builtIn.description,
+      category: builtIn.category,
+      custom: false,
+      paymentNote: builtIn.paymentNote,
+      schema: builtIn.schema,
+    });
+  }
+  const row = await prisma.formTemplate.findFirst({
+    where: { id: stripCustomTemplatePrefix(rawId), workspaceId },
+  });
+  if (!row) throw templateNotFoundError();
+  return buildTemplatePreview({
+    id: addCustomTemplatePrefix(row.id),
+    name: row.name,
+    description: row.description,
+    category: row.category,
+    custom: true,
+    schema: getFormSchema(row.schema),
+  });
+}
 /**
  * Delete a custom template. Only non-VIEWER members of the template's own
  * workspace may delete. A non-member gets TEMPLATE_NOT_FOUND (no cross-workspace

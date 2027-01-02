@@ -10,7 +10,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, ApiRequestError, publicGet } from "../lib/api";
 import { PIPING_TOKEN_RE } from "../lib/piping";
 import { buildEditorThemeVars, readableTextOn } from "../lib/editorTheme";
@@ -233,6 +233,13 @@ export default function FormEditorPage({ userId = "" }: { userId?: string } = {}
   // Transient confirmations go to the toast region (visible wherever the user is
   // working), not to a banner pinned at the top of the page.
   const toast = useToast();
+  // A template copy that had to switch its fee off hands its notice over in router state.
+  const templateNotice = (useLocation().state as { notice?: unknown } | null)?.notice;
+  useEffect(() => {
+    if (typeof templateNotice === "string" && templateNotice) toast.show(templateNotice, "info");
+    // Show once per arrival; the toast api identity is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templateNotice]);
   const setMessage = useCallback((text: string) => { if (text) toast.show(text); }, [toast]);
 
   // ─── Plan entitlements (workspace-scoped once the form is loaded) ──────────
